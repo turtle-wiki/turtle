@@ -202,6 +202,18 @@ async fn many_people_editing_at_the_same_time() {
     let mut save_times: Vec<Duration> = saves.iter().map(|save| save.took).collect();
     save_times.sort();
 
+    // Once everyone has left and a round of saving has passed, Turtle holds
+    // none of the Pages any more.
+    println!("Everyone leaves...");
+    let leaving: Vec<TestClient> = editors.drain(..).map(|editor| editor.client).collect();
+    stream::iter(leaving)
+        .map(TestClient::disconnect)
+        .buffer_unordered(SETUP_CONCURRENCY)
+        .collect::<Vec<()>>()
+        .await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let memory_after_leaving = server.memory_reader()();
+
     println!();
     println!("== Load test");
     println!(
@@ -224,10 +236,11 @@ async fn many_people_editing_at_the_same_time() {
         ms(percentile(&latencies, 100)),
     );
     println!(
-        "Server memory: {} after setting up, {} at most, {} at the end",
+        "Server memory: {} after setting up, {} at most, {} at the end, {} once everyone left",
         mib(memory.first),
         mib(memory.peak),
-        mib(memory.last)
+        mib(memory.last),
+        mib(memory_after_leaving)
     );
     println!(
         "Saves: {}, Pages per save at most {}, took median {}, p95 {}, max {}",
