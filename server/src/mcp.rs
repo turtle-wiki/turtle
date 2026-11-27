@@ -8,6 +8,7 @@
 
 use crate::http_api::{bearer_token, error_response, principal_for_bearer, unauthorized, Refusal};
 use crate::ops::{self, Catalogue, Core, OpError, Principal};
+use axum::extract::rejection::StringRejection;
 use axum::extract::State;
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -37,7 +38,10 @@ struct Mcp {
 }
 
 pub fn router(core: Arc<Core>) -> Router {
-    let limit = crate::http_api::input_limit(&core);
+    // One endpoint serves every tool, so it takes what an import takes; a
+    // tool that is not an import is held to the smaller limit once its name
+    // is read (`call_tool`), as the HTTP API holds it by route.
+    let limit = crate::http_api::import_input_limit(&core);
     let mcp = Arc::new(Mcp {
         core,
         catalogue: ops::catalogue(),
@@ -47,7 +51,7 @@ pub fn router(core: Arc<Core>) -> Router {
     Router::new().route("/mcp", post(receive)).layer(limit).with_state(mcp)
 }
 
-async fn receive(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: String) -> Response {
+async fn receive(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: Result<String, StringRejection>) -> Response {
     // A page of another site is refused even before its Token is looked at.
     // DNS rebinding can make Origin and Host agree, so the real guard is the
     // Token, which such a page does not have.
@@ -65,6 +69,17 @@ async fn receive(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: String) 
         let refused = unauthorized("Send a Token as Authorization: Bearer <token>. A Member creates one in Turtle.");
         return with_challenge(refused, &mcp.core, false);
     };
+    let body = match body {
+        Ok(body) => body,
+        // Only an import may come near this limit, so that is what is told.
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            let mut response = error_response(ops::import::too_large_to_send(&mcp.core));
+            *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
+            return response;
+        }
+        Err(rejection) => return rejection.into_response(),
+    };
+    let size = body.len();
     let message: Value = match serde_json::from_str(&body) {
         Ok(message) => message,
         Err(_) => {
@@ -72,13 +87,15 @@ async fn receive(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: String) 
             return (StatusCode::BAD_REQUEST, Json(answer)).into_response();
         }
     };
+    // The message holds what the body did; an import's ZIP need not be kept twice.
+    drop(body);
 
     // Operations wait for the database and may hash, so they run off the
     // async workers, as in the HTTP API.
     let core = mcp.core.clone();
     let outcome = tokio::task::spawn_blocking(move || {
         let principal = principal_for_bearer(&mcp.core, &token)?;
-        Ok::<_, Refusal>(answer(&mcp.core, &mcp.catalogue, &principal, message))
+        Ok::<_, Refusal>(answer(&mcp.core, &mcp.catalogue, &principal, message, size))
     })
     .await;
 
@@ -110,11 +127,11 @@ fn same_origin(headers: &HeaderMap) -> bool {
     origin_host.is_some() && origin_host == host
 }
 
-/// The answer to one JSON-RPC message, or `None` for a notification or a
-/// response, which are not answered.
-fn answer(core: &Core, catalogue: &Catalogue, principal: &Principal, message: Value) -> Option<Value> {
+/// The answer to one JSON-RPC message of `size` bytes, or `None` for a
+/// notification or a response, which are not answered.
+fn answer(core: &Core, catalogue: &Catalogue, principal: &Principal, mut message: Value, size: usize) -> Option<Value> {
     let id = message.get("id").cloned();
-    let Some(method) = message.get("method").and_then(Value::as_str) else {
+    let Some(method) = message.get("method").and_then(Value::as_str).map(str::to_string) else {
         // A response to something Turtle asked is not answered; anything
         // else without a method is not a JSON-RPC message Turtle accepts.
         let is_response = message.get("result").is_some() || message.get("error").is_some();
@@ -124,12 +141,13 @@ fn answer(core: &Core, catalogue: &Catalogue, principal: &Principal, message: Va
     };
     // A notification is not answered.
     let id = id?;
-    let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
-    let outcome = match method {
+    // Taken out rather than copied: an import's ZIP is in it.
+    let params = message.get_mut("params").map(Value::take).unwrap_or_else(|| json!({}));
+    let outcome = match method.as_str() {
         "initialize" => Ok(initialize(&params)),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools(catalogue) })),
-        "tools/call" => call_tool(core, catalogue, principal, &params),
+        "tools/call" => call_tool(core, catalogue, principal, params, size),
         _ => Err((METHOD_NOT_FOUND, format!("Turtle has no method {method}."))),
     };
     Some(match outcome {
@@ -181,17 +199,25 @@ fn is_object_schema(schema: &Value) -> bool {
     schema.get("type") == Some(&json!("object"))
 }
 
-fn call_tool(core: &Core, catalogue: &Catalogue, principal: &Principal, params: &Value) -> Result<Value, (i64, String)> {
+fn call_tool(core: &Core, catalogue: &Catalogue, principal: &Principal, mut params: Value, size: usize) -> Result<Value, (i64, String)> {
+    let arguments = params.get_mut("arguments").map(Value::take).unwrap_or_else(|| json!({}));
     let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
     let operation = catalogue
         .operations()
         .iter()
         .find(|operation| operation.name == name && !operation.browser_only)
         .ok_or_else(|| (INVALID_PARAMS, format!("Turtle has no tool named {name}.")))?;
-    let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    // Only an import takes a ZIP; every other tool has the limit it has in
+    // the HTTP API.
+    let refused_as_too_large = !crate::http_api::is_import(name) && size > crate::http_api::input_bytes(core);
+    let outcome = if refused_as_too_large {
+        Err(crate::http_api::too_large_input())
+    } else {
+        catalogue.call(core, principal, name, arguments)
+    };
     // An operation that does not happen is the tool's result, so the Agent
     // reads the message and can act on it.
-    Ok(match catalogue.call(core, principal, name, arguments) {
+    Ok(match outcome {
         Ok(reply) => {
             let text = serde_json::to_string_pretty(&reply.output).unwrap_or_default();
             let mut result = json!({ "content": [{ "type": "text", "text": text }], "isError": false });

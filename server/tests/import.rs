@@ -132,3 +132,44 @@ async fn an_upload_is_refused_when_too_large_from_nobody_or_as_a_form_and_leaves
     assert_eq!(uploads_kept(&server), 0);
     server.stop().await;
 }
+
+/// Calls an MCP tool with a Token, as an MCP client does, and returns the
+/// status and the body.
+async fn mcp_tool(server: &TestServer, token: &str, name: &str, arguments: serde_json::Value) -> (u16, String) {
+    let bearer = format!("Bearer {token}");
+    let message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": arguments } });
+    let response = support::http::request(
+        server.addr(),
+        "POST",
+        "/mcp",
+        &[("Content-Type", "application/json"), ("Accept", "application/json, text/event-stream"), ("Authorization", &bearer)],
+        &message.to_string(),
+    )
+    .await;
+    (response.status, response.body)
+}
+
+#[tokio::test]
+async fn an_import_through_mcp_has_the_import_limit_and_every_other_tool_keeps_the_smaller_one() {
+    let mut server = TestServer::start_with_limits(1, 3).await;
+    let ada = server.sign_up().await;
+    let area = ada.call("create_area", json!({ "name": "Engineering" })).await["id"].as_str().unwrap().to_string();
+    let page = ada.create_page("Notes").await;
+    let token = ada.call("create_token", json!({ "name": "Importer" })).await["value"].as_str().unwrap().to_string();
+
+    let (imported_status, imported) = mcp_tool(&server, &token, "import", json!({ "area_id": area, "content": zip_of_one_page(2 * MB) })).await;
+    let (other_status, other) = mcp_tool(&server, &token, "replace_page", json!({ "page_id": page, "markdown": "a".repeat(2 * MB) })).await;
+    let (too_large_status, too_large) = mcp_tool(&server, &token, "import", json!({ "area_id": area, "content": zip_of_one_page(3 * MB + 100 * 1024) })).await;
+
+    assert_eq!(imported_status, 200);
+    let imported: serde_json::Value = serde_json::from_str(&imported).unwrap();
+    assert_eq!(imported["result"]["isError"], false, "{imported}");
+    assert_eq!(imported["result"]["structuredContent"]["entries"][0]["title"], "Runbook");
+    assert_eq!(other_status, 200);
+    let other: serde_json::Value = serde_json::from_str(&other).unwrap();
+    assert_eq!(other["result"]["isError"], true, "{other}");
+    assert_eq!(other["result"]["content"][0]["text"], "This request is larger than Turtle accepts. Send less at once.");
+    assert_eq!(too_large_status, 413);
+    assert!(too_large.contains("This ZIP is larger than 3 MB"), "{too_large}");
+    server.stop().await;
+}
