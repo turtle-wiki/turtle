@@ -14,6 +14,10 @@ _Avoid_: Tenant, Mandant, organisation, instance
 A Turtle its settings declare a demo: every screen says so and how often the hosting resets it. Its demo Member is a Member without Workspace Admin whose email address and password the settings name and Turtle shows to everyone, so anyone can sign in as them.
 _Avoid_: Sandbox, trial, playground
 
+**Public Turtle**:
+A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
+_Avoid_: Published wiki, open Turtle, public mode
+
 **Area**:
 A top-level container in the Workspace that holds one tree of Pages and Folders and is the unit permissions are granted on.
 _Avoid_: Space, Bereich, project, wiki
