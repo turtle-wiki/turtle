@@ -135,7 +135,7 @@
 
         <h3 id="your-wiki-runs-where-your-data-should-live">Your wiki runs where your data should live</h3>
         <p>Turtle is one binary that stores data in SQLite plus a data directory. There is no database server and no external service.</p>
-        <p>You start it with <code>docker compose up -d</code>. For a backup, you stop Turtle and copy the data directory.</p>
+        <p>You <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">start it</a> with <code>docker compose up -d</code>. For a <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">backup</a>, you stop Turtle and copy the data directory.</p>
 
         <h3 id="open-source-without-a-paid-tier">Open source without a paid tier</h3>
         <p>Turtle is AGPL-3.0 with no paid edition and no CLA. Every feature is in the repository, so you can audit and change the code.</p>
@@ -144,11 +144,11 @@
         <figure class="shot">
           <img src="/assets/screenshots/03-connect-ai-mcp-address.webp" alt="Turtle Connect AI dialog with the MCP address and setup steps for Claude" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
-        <p>Turtle has an MCP server at <code>&lt;your-address&gt;/mcp</code>. Claude and other MCP clients connect with OAuth. An agent never gets more access than the member who connected it, and its edits show up under that member's name, for example "Demo Member via Claude".</p>
+        <p>Turtle has an <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">MCP server</a> at <code>&lt;your-address&gt;/mcp</code>. Claude and other MCP clients connect with OAuth. An agent never gets more access than the member who connected it, and its edits show up under that member's name, for example "Demo Member via Claude".</p>
         <p>You can limit access to read-only or single areas, and admins can switch AI off workspace-wide.</p>
 
         <h2 id="moving-from-notion-to-turtle">Moving from Notion to Turtle</h2>
-        <p>Notion exports pages as Markdown, and Turtle imports Markdown. That covers wiki pages. Databases export as CSV, and Turtle has no place for them. Test a few pages in the demo before you move everything.</p>
+        <p>Notion exports pages as Markdown, and Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a>. That covers wiki pages. Databases export as CSV, and Turtle has no place for them. Test a few pages in the demo before you move everything.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>

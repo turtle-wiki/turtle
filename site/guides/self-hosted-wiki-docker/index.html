@@ -135,8 +135,8 @@
         <h3>1. Get the compose file</h3>
         <p>Images are published at <code>ghcr.io/turtle-wiki/turtle</code>. The repository at <a href="https://github.com/turtle-wiki/turtle">github.com/turtle-wiki/turtle</a> provides a <code>compose.yml</code>. Copy it to the server into an empty folder.</p>
         <h3>2. Set the configuration</h3>
-        <p>Turtle is configured with environment variables. The ones you will set first are the data directory, the public URL and your SMTP settings for invitation emails. Set them under <code>environment:</code> in <code>compose.yml</code>: <code>TURTLE_PUBLIC_URL</code> for the public address (it also enables OAuth for AI clients), <code>TURTLE_SMTP_URL</code> and <code>TURTLE_MAIL_FROM</code> for invitation and password-reset email, and <code>TURTLE_DATA</code> if you want a different data directory. <a href="https://github.com/turtle-wiki/turtle/blob/main/docs/settings.md">docs/settings.md</a> lists every variable with its default.</p>
-        <p>Set the public URL to the HTTPS address your reverse proxy serves. AI clients connect to the built-in MCP server at that address plus <code>/mcp</code>, so it has to be reachable from where your team works.</p>
+        <p>Turtle is configured with environment variables. The ones you will set first are the data directory, the public URL and your SMTP settings for invitation emails. Set them under <code>environment:</code> in <code>compose.yml</code>: <code>TURTLE_PUBLIC_URL</code> for the public address (it also enables OAuth for AI clients), <code>TURTLE_SMTP_URL</code> and <code>TURTLE_MAIL_FROM</code> for invitation and password-reset email, and <code>TURTLE_DATA</code> if you want a different data directory. The <a href="https://docs.turtle-wiki.app/p/c0f78b64978a0fee4394af55714617eb/settings">Settings page of the documentation</a> lists every variable with its default.</p>
+        <p>Set the public URL to the HTTPS address your reverse proxy serves. AI clients connect to the <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">built-in MCP server</a> at that address plus <code>/mcp</code>, so it has to be reachable from where your team works. <a href="https://docs.turtle-wiki.app/p/886771e0007cdcd7138acf58a90e1c8e/running-behind-a-reverse-proxy">Running behind a reverse proxy</a> in the documentation shows what the proxy needs.</p>
         <h3>3. Start it</h3>
         <pre><code>docker compose up -d</code></pre>
         <p>Turtle listens on port 4100. Point your reverse proxy at that port and open your public URL in a browser. The first visit asks you to create the first account, which becomes the Workspace Admin.</p>
@@ -144,22 +144,22 @@
           <img src="/assets/screenshots/01-home-quick-note-recently-edited.webp" alt="Turtle home page with Quick Note and recently edited pages after sign-in" width="1450" height="840" decoding="async">
         </figure>
         <h3>4. Invite your team</h3>
-        <p>Create an Area for each team or topic and invite members by email. Workspace Admins manage the workspace. Each Area has its own roles, for example Read, Write and Admin.</p>
+        <p>Create an Area for each team or topic and <a href="https://docs.turtle-wiki.app/p/5e5b18b410225dabe5717e6e7c30ad83/members-and-agents">invite members by email</a>. Workspace Admins manage the workspace. Each Area has its own <a href="https://docs.turtle-wiki.app/p/6dc069f946c77ed6d53f6297255c7e3f/roles-and-grants">roles</a>, for example Read, Write and Admin.</p>
         <figure class="shot">
           <img src="/assets/screenshots/05-area-overview-start-here.webp" alt="Area overview in Turtle showing the start page and the member's role" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
         <p>Not available yet: page-level or folder-level permissions, guests and public share links (planned for 0.4), and groups and OIDC/SSO (planned for 0.5). If you need any of these today, Turtle is not ready for you.</p>
         <h3>Other ways to run Turtle</h3>
-        <p>If you prefer not to use Docker, prebuilt binaries exist for Linux (x86-64 and ARM64) and macOS on Apple Silicon. You can also build from source.</p>
+        <p>If you prefer not to use Docker, <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">prebuilt binaries</a> exist for Linux (x86-64 and ARM64) and macOS on Apple Silicon. You can also build from source.</p>
 
         <h2 id="backups">Backups</h2>
-        <p>For Turtle, a backup means stopping Turtle and copying the data directory. Because everything sits in that one folder, a copy taken while Turtle is stopped is a complete backup.</p>
+        <p>For Turtle, a <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">backup</a> means stopping Turtle and copying the data directory. Because everything sits in that one folder, a copy taken while Turtle is stopped is a complete backup.</p>
         <pre><code>docker compose stop
 # copy the data directory to your backup target
 docker compose start</code></pre>
         <p>With the provided <code>compose.yml</code>, the data directory is the <code>turtle-data</code> volume.</p>
         <p>Schedule this with cron or your backup tool and keep several generations off the server. To restore, stop Turtle, put the copied data directory back and start it again.</p>
-        <p>As a second, human-readable safety net, you can export an Area or a subtree as a ZIP of Markdown plus attachments, or as PDF. This is useful before a large reorganisation. Treat it as a complement to the data directory backup, not a replacement.</p>
+        <p>As a second, human-readable safety net, you can <a href="https://docs.turtle-wiki.app/p/8e8db9f7c9699d608ae594f92c2d5838/exporting">export an Area or a subtree</a> as a ZIP of Markdown plus attachments, or as PDF. This is useful before a large reorganisation. Treat it as a complement to the data directory backup, not a replacement.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Area menu in Turtle with export as PDF or Markdown and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>
@@ -169,7 +169,7 @@ docker compose start</code></pre>
         <p>To update Turtle, pull the new image and recreate the container:</p>
         <pre><code>docker compose pull
 docker compose up -d</code></pre>
-        <p>Turtle migrates its database automatically on start. Take a backup of the data directory first. Before 1.0 the data format can change between releases, so a backup is the only clean way back if an update goes wrong.</p>
+        <p>Turtle migrates its database automatically on start. Take a backup of the data directory first. Before 1.0 the data format can change between releases, so a backup is the only clean way back if an update goes wrong. <a href="https://docs.turtle-wiki.app/p/203cd1c8a685bc6433a30b38e21357e2/updating">Updating</a> in the documentation covers Compose, <code>docker run</code> and the binary.</p>
         <p>If you pin a version tag in <code>compose.yml</code>, change the tag first, then pull. The image tags are <code>latest</code> for the newest release, <code>X.Y</code> or <code>X.Y.Z</code> for a release line or a single release, and <code>edge</code> for the <code>main</code> branch.</p>
         <p>The same pattern applies to the other wikis, with one extra step. When the app depends on PostgreSQL or Redis, those images also need updates, and a major PostgreSQL upgrade needs a dump and restore of its own.</p>
 

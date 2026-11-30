@@ -135,17 +135,17 @@
         <h3>Sign in with email and password</h3>
         <p>Outline does not store passwords. Sign-in goes through an identity provider, a passkey or an emailed link that needs SMTP. In Turtle, members sign in with email and password. No Google, Microsoft or OIDC server required.</p>
         <h3>One binary instead of a stack</h3>
-        <p>Self-hosted Outline needs PostgreSQL and Redis, with storage on disk or S3. Turtle keeps everything in SQLite plus a data directory. Start it with <code>docker compose up -d</code>. To back up, stop Turtle and copy the data directory.</p>
+        <p>Self-hosted Outline needs PostgreSQL and Redis, with storage on disk or S3. Turtle keeps everything in SQLite plus a data directory. <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">Start it</a> with <code>docker compose up -d</code>. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">To back up</a>, stop Turtle and copy the data directory.</p>
         <figure class="shot">
           <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with page tree, toolbar and tags" width="1450" height="840" decoding="async">
         </figure>
-        <p>Both tools offer MCP. In Turtle, an agent never has more access than the member who connected it, and edits appear as, for example, "Demo Member via Claude". You can limit a connection to reading or single areas.</p>
+        <p>Both tools offer MCP. In Turtle, an agent never has more access than the member who connected it, and edits appear as, for example, "Demo Member via Claude". You can <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">limit a connection</a> to reading or single areas.</p>
         <figure class="shot">
           <img src="/assets/screenshots/03-connect-ai-mcp-address.webp" alt="Connect AI dialog in Turtle showing the MCP address and setup steps for Claude" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
 
         <h2 id="moving-from-outline">Moving from Outline to Turtle</h2>
-        <p>Outline exports collections as Markdown, and Turtle imports Markdown into an area. Check links, images and nesting afterwards.</p>
+        <p>Outline exports collections as Markdown, and Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a> into an area. Check links, images and nesting afterwards.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>
