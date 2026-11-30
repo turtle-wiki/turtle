@@ -9,13 +9,14 @@ The number comes from one place, `version` in `server/Cargo.toml`. Turtle shows 
 1. Bump the version in `server/Cargo.toml`, `server/Cargo.lock` and `web/package.json`. `scripts/cargo check --manifest-path server/Cargo.toml` updates the lock file.
 2. Write the notes in `docs/releases/vX.Y.Z.md` from the template below.
 3. Merge both into `main` through a pull request.
-4. Tag `main` and push the tag:
+4. Check the [documentation](https://docs.turtle-wiki.app) against the changes of this Release: describe what is new, saying since which Release ("Since 0.3"), and correct what changed. Replace each screenshot whose caption names an older Turtle and whose screen has changed, with one taken from a Turtle seeded by `scripts/try.sh` and captioned with this Release's number. Settings are described in [settings.md](settings.md), which a test holds to Turtle's defaults.
+5. Tag `main` and push the tag:
 
    ```bash
    git switch main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z
    ```
 
-5. Check what the tag published:
+6. Check what the tag published:
    - the Release, with the notes as its body, three archives and `SHA256SUMS`, under [Releases](https://github.com/turtle-wiki/turtle/releases)
    - that a downloaded archive passes `sha256sum -c SHA256SUMS --ignore-missing` and its binary prints `turtle X.Y.Z` with `--version`
    - the image `ghcr.io/turtle-wiki/turtle:X.Y.Z`, built by the Image workflow
@@ -24,7 +25,7 @@ The number comes from one place, `version` in `server/Cargo.toml`. Turtle shows 
 
 ## The binaries
 
-Each Release ships Turtle for three targets, each packed as `turtle-X.Y.Z-<target>.tar.gz` with `LICENSE` and the README:
+Each Release ships Turtle for three targets, each packed as `turtle-X.Y.Z-<target>.tar.gz` with `LICENSE`, the README and `docs/settings.md`:
 
 - `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, statically linked, so they run on any Linux without a matching glibc
 - `aarch64-apple-darwin`

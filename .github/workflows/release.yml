@@ -71,10 +71,11 @@ jobs:
           printed=$(server/target/${{ matrix.target }}/release/turtle --version)
           echo "$printed"
           [ "$printed" = "turtle ${{ needs.verify.outputs.number }}" ]
-      - name: Pack the binary with the licence and the README
+      - name: Pack the binary with the licence, the README and the settings
         run: |
-          mkdir "$ARCHIVE"
+          mkdir -p "$ARCHIVE/docs"
           cp server/target/${{ matrix.target }}/release/turtle LICENSE README.md "$ARCHIVE/"
+          cp docs/settings.md "$ARCHIVE/docs/"
           tar -czf "$ARCHIVE.tar.gz" "$ARCHIVE"
       - uses: actions/upload-artifact@v4
         with:

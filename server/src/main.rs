@@ -776,10 +776,11 @@ fn megabytes(name: &str, default: u64) -> anyhow::Result<u64> {
 mod tests {
     use super::*;
 
-    /// The Default column of the README's table of settings, by setting.
-    fn defaults_in_the_readme() -> std::collections::HashMap<String, String> {
-        let readme = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md")).unwrap();
-        readme
+    /// The Default column of the table in `docs/settings.md`, by setting.
+    fn defaults_in_the_settings_docs() -> std::collections::HashMap<String, String> {
+        let settings =
+            std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/settings.md")).unwrap();
+        settings
             .lines()
             .filter_map(|line| {
                 let mut cells = line.strip_prefix("| `")?.splitn(3, " | ");
@@ -790,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn the_readme_tells_the_defaults_turtle_starts_with() {
+    fn the_settings_docs_tell_the_defaults_turtle_starts_with() {
         let mb = |bytes: u64| bytes / (1024 * 1024);
         let expected = [
             ("TURTLE_DATA", format!("`{DEFAULT_DATA_DIR}` in the directory Turtle is started from")),
@@ -803,10 +804,10 @@ mod tests {
                 format!("`{}`, `{}` for a demo", mb(ops::import::DEFAULT_IMPORT_LIMIT), mb(ops::import::DEMO_IMPORT_LIMIT)),
             ),
         ];
-        let told = defaults_in_the_readme();
+        let told = defaults_in_the_settings_docs();
 
         for (setting, default) in expected {
-            assert_eq!(told.get(setting), Some(&default), "the README's default for {setting}");
+            assert_eq!(told.get(setting), Some(&default), "the default docs/settings.md tells for {setting}");
         }
     }
 
