@@ -1,17 +1,120 @@
-//! Reading a ZIP of Markdown files, as Turtle exports them or from anywhere else.
+//! Reading a ZIP of Markdown files, as Turtle exports them or from anywhere
+//! else, and the report on what did not come across (`report`).
 
-use super::{Archive, Bundle, Incoming, IncomingAttachment, Problem, Target};
+use super::{Archive, Bundle, Imported, Incoming, IncomingAttachment, Problem, Progress, Target};
 use crate::model::{Block, Inline, Marks};
 use crate::ops::tree::Kind;
-use crate::ops::OpError;
+use crate::ops::{Core, OpError, Principal};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Read;
 
+mod report;
+
+/// A ZIP of Markdown files as it was read: what to create, and what of it
+/// will not come across as it was, beside the files that cannot be read.
+pub(super) struct ReadZip {
+    bundle: Bundle,
+    /// Each file that is neither a Page nor an Attachment, by its path.
+    left_out: Vec<String>,
+    /// What to look at on each Page that needs it, by the Page's key.
+    on_pages: HashMap<String, OnPage>,
+}
+
+/// What on a Page does not come across as it should.
+#[derive(Default)]
+struct OnPage {
+    /// Each link and image whose address leads to no file in the ZIP, in
+    /// the order they come, once each.
+    nowhere: Vec<Nowhere>,
+    /// Whether it holds HTML Turtle does not read, kept as visible text.
+    html_kept: bool,
+}
+
+impl OnPage {
+    fn needs_checking(&self) -> bool {
+        !self.nowhere.is_empty() || self.html_kept
+    }
+}
+
+/// A link or image whose relative address leads to no file in the ZIP.
+#[derive(Clone, PartialEq, Eq)]
+struct Nowhere {
+    address: String,
+    image: bool,
+}
+
+/// Creates what was read, then, if anything did not come across, the
+/// report on it as a Page beside it.
+pub(super) fn write(
+    core: &Core,
+    principal: &Principal,
+    area_id: &str,
+    parent_id: Option<&str>,
+    read: ReadZip,
+    import_id: &str,
+    progress: Progress,
+) -> Result<Imported, OpError> {
+    let ReadZip { bundle, left_out, mut on_pages } = read;
+    let mut to_check = Vec::new();
+    pages_to_check(&bundle.entries, &mut Vec::new(), &mut on_pages, &mut to_check);
+    let written = super::write_bundle(core, principal, area_id, parent_id, bundle, import_id, progress)?;
+    let mut imported = written.imported;
+    let not_across = std::mem::take(&mut imported.problems);
+    let pages: Vec<report::Checked> = to_check
+        .into_iter()
+        .filter_map(|(key, path, on_page)| Some(report::Checked { key: key.clone(), page_id: written.pages.get(&key)?.clone(), path, on_page }))
+        .collect();
+    let mut problems = not_across.clone();
+    problems.extend(left_out.iter().map(|path| {
+        Problem::new(path.clone(), "It is not Markdown, no Page links to it and it is in no Page's _attachments directory, so it was left out.")
+    }));
+    for page in &pages {
+        problems.extend(page.on_page.nowhere.iter().map(|nowhere| Problem::new(page.key.clone(), nowhere.told())));
+    }
+    if not_across.is_empty() && left_out.is_empty() && pages.is_empty() {
+        imported.problems = problems;
+        return Ok(imported);
+    }
+    let date = super::record::date_of(core.now());
+    let came_across = report::CameAcross::count(&imported.entries, written.attachments);
+    let markdown = report::markdown(&came_across, &pages, &not_across, &left_out, &date);
+    imported.problems = problems;
+    let entry = crate::ops::tree::NewEntry { area_id: area_id.into(), parent_id: parent_id.map(Into::into), title: report::title(&date) };
+    super::write_report(core, principal, import_id, entry, markdown, &mut imported)?;
+    Ok(imported)
+}
+
+/// Takes what to check on each Page that needs it, in tree order, with the
+/// titles above it, from the top down.
+fn pages_to_check(entries: &[Incoming], above: &mut Vec<String>, on_pages: &mut HashMap<String, OnPage>, to_check: &mut Vec<(String, Vec<String>, OnPage)>) {
+    for entry in entries {
+        if let Some(on_page) = on_pages.remove(&entry.key).filter(OnPage::needs_checking) {
+            to_check.push((entry.key.clone(), above.clone(), on_page));
+        }
+        above.push(entry.title.clone());
+        pages_to_check(&entry.children, above, on_pages, to_check);
+        above.pop();
+    }
+}
+
+impl Nowhere {
+    /// What is wrong with it, as a sentence.
+    fn told(&self) -> String {
+        if self.image {
+            format!("Its image {} leads to no file in the ZIP, so it shows nothing.", self.address)
+        } else {
+            format!("Its link to {} leads to no file in the ZIP, so it leads nowhere.", self.address)
+        }
+    }
+}
+
 /// Reads a ZIP of Markdown files. Only the Markdown is read here: every
 /// other file stays in the ZIP, listed by its path, until it is attached.
-pub(super) fn read(mut archive: Archive) -> Result<Bundle, OpError> {
+pub(super) fn read(mut archive: Archive) -> Result<ReadZip, OpError> {
     let mut files = Files::new();
     let mut problems = Vec::new();
+    // Markdown that was left out: a link to it is not one that leads nowhere.
+    let mut unreadable = HashSet::new();
     for index in 0..archive.len() {
         let name = archive.name_for_index(index).and_then(Result::ok).map(|name| name.to_string()).unwrap_or_else(|| format!("file {}", index + 1));
         let mut content = Vec::new();
@@ -35,16 +138,31 @@ pub(super) fn read(mut archive: Archive) -> Result<Bundle, OpError> {
             }
         };
         if path.ends_with(".md") && std::str::from_utf8(&content).is_err() {
-            problems.push(Problem::new(path, "It is not Markdown in UTF-8, so it was left out."));
+            problems.push(Problem::new(path.clone(), "It is not Markdown in UTF-8, so it was left out."));
+            unreadable.insert(path);
             continue;
         }
         files.insert(path, content);
     }
-    let mut entries = entries_in("", &files);
+    let mut on_pages = HashMap::new();
+    let mut entries = entries_in("", &files, &unreadable, &mut on_pages);
     let mut attached = HashSet::new();
     collect_attached(&entries, &mut attached);
     attach_linked(&mut entries, &mut attached);
-    Ok(Bundle { source: "a ZIP of Markdown files".into(), entries, problems, archive })
+    let mut taken = attached;
+    collect_keys(&entries, &mut taken);
+    let left_out = files.keys().filter(|path| !taken.contains(*path)).cloned().collect();
+    let bundle = Bundle { source: "a ZIP of Markdown files".into(), entries, problems, archive };
+    Ok(ReadZip { bundle, left_out, on_pages })
+}
+
+/// Adds the key of each Page and Folder, which for one read from a file is
+/// that file's path.
+fn collect_keys(entries: &[Incoming], keys: &mut HashSet<String>) {
+    for entry in entries {
+        keys.insert(entry.key.clone());
+        collect_keys(&entry.children, keys);
+    }
 }
 
 /// The files of a ZIP by path: a Markdown file with its content, any other
@@ -95,7 +213,7 @@ fn attach_linked(entries: &mut [Incoming], attached: &mut HashSet<String>) {
 /// in `/`, or empty for the top. A Markdown file is a Page and a directory
 /// of the same name holds what is beneath it; a directory without one is a
 /// Folder.
-fn entries_in(within: &str, files: &Files) -> Vec<Incoming> {
+fn entries_in(within: &str, files: &Files, unreadable: &HashSet<String>, on_pages: &mut HashMap<String, OnPage>) -> Vec<Incoming> {
     let mut names = BTreeSet::new();
     for path in files.keys() {
         let Some(rest) = path.strip_prefix(within) else { continue };
@@ -121,7 +239,7 @@ fn entries_in(within: &str, files: &Files) -> Vec<Incoming> {
     let mut placed: Vec<(Option<u64>, Incoming)> = names
         .into_iter()
         .map(|name| {
-            let children = entries_in(&format!("{within}{name}/"), files);
+            let children = entries_in(&format!("{within}{name}/"), files, unreadable, on_pages);
             let Some(file) = files.get(&format!("{within}{name}.md")) else {
                 let key = format!("{within}{name}/");
                 let folder = Incoming { key, kind: Kind::Folder, title: name, id: None, content: Vec::new(), tags: Vec::new(), links: HashMap::new(), attachments: Vec::new(), children };
@@ -134,11 +252,15 @@ fn entries_in(within: &str, files: &Files) -> Vec<Incoming> {
                 Some("folder") => Kind::Folder,
                 _ => Kind::Page,
             };
-            let (mut content, tags) = match kind {
-                Kind::Page => (crate::markdown::from_markdown(body), frontmatter.list("tags")),
-                Kind::Folder => (Vec::new(), Vec::new()),
+            let ((mut content, html_kept), tags) = match kind {
+                Kind::Page => (crate::markdown::from_markdown_telling_html(body), frontmatter.list("tags")),
+                Kind::Folder => ((Vec::new(), false), Vec::new()),
             };
-            let links = links_in(&mut content, within, files);
+            let (links, nowhere) = links_in(&mut content, within, files, unreadable);
+            let on_page = OnPage { nowhere, html_kept };
+            if on_page.needs_checking() {
+                on_pages.insert(key.clone(), on_page);
+            }
             let title = frontmatter.scalar("title").map_or_else(|| name.clone(), str::to_string);
             let position = frontmatter.scalar("position").and_then(|position| position.parse().ok());
             let attachments = match kind {
@@ -268,17 +390,30 @@ fn attachments_in(within: &str, files: &Files) -> Vec<IncomingAttachment> {
 }
 
 /// What the relative links in a file in the directory `within` point to
-/// among the ZIP's files, by the address they are written with.
-fn links_in(content: &mut [Block], within: &str, files: &Files) -> HashMap<String, Target> {
+/// among the ZIP's files, by the address they are written with, and those
+/// whose address leads to no file in it. A link to a file that could not
+/// be read is neither: that file is told on its own.
+fn links_in(content: &mut [Block], within: &str, files: &Files, unreadable: &HashSet<String>) -> (HashMap<String, Target>, Vec<Nowhere>) {
     let mut links = HashMap::new();
+    let mut nowhere = Vec::new();
     crate::ops::export::for_each_inline(content, &mut |inline| {
-        let (Inline::Image { src: address, .. } | Inline::Text { marks: Marks { link: Some(address), .. }, .. }) = inline else {
-            return;
+        let (image, address) = match inline {
+            Inline::Image { src, .. } => (true, src),
+            Inline::Text { marks: Marks { link: Some(href), .. }, .. } => (false, href),
+            _ => return,
         };
-        let Some(path) = resolve(within, address) else { return };
-        if !files.contains_key(&path) {
-            return;
-        }
+        let path = match resolve(within, address) {
+            Resolved::NotChecked => return,
+            Resolved::Path(path) if unreadable.contains(&path) => return,
+            Resolved::Path(path) if files.contains_key(&path) => path,
+            Resolved::Path(_) | Resolved::Outside => {
+                let lost = Nowhere { address: address.clone(), image };
+                if !nowhere.contains(&lost) {
+                    nowhere.push(lost);
+                }
+                return;
+            }
+        };
         let target = if path.ends_with(".md") && !path.contains(&format!("/{ATTACHMENTS}/")) {
             Target::Entry(path)
         } else {
@@ -286,17 +421,27 @@ fn links_in(content: &mut [Block], within: &str, files: &Files) -> HashMap<Strin
         };
         links.insert(address.clone(), target);
     });
-    links
+    (links, nowhere)
 }
 
-/// The path in the ZIP a relative address in a file in the directory
-/// `within` leads to, without what follows a `#`. None for an address with
-/// a scheme, such as `https:` or `turtle:`, or from the top of a site.
-fn resolve(within: &str, address: &str) -> Option<String> {
+/// Where an address in a file leads among the ZIP's files.
+enum Resolved {
+    /// It is not relative, such as one with a scheme, from the top of a
+    /// site or an anchor alone, so it leads nowhere in the ZIP to look at.
+    NotChecked,
+    /// It climbs above the top of the ZIP.
+    Outside,
+    /// The path in the ZIP it leads to, which may hold no file.
+    Path(String),
+}
+
+/// Where a relative address in a file in the directory `within` leads, its
+/// path in the ZIP without what follows a `#`.
+fn resolve(within: &str, address: &str) -> Resolved {
     let address = address.split('#').next().unwrap_or_default();
     let has_scheme = address.split_once(':').is_some_and(|(scheme, _)| !scheme.contains('/'));
     if address.is_empty() || has_scheme || address.starts_with('/') {
-        return None;
+        return Resolved::NotChecked;
     }
     let mut parts: Vec<&str> = within.split('/').filter(|part| !part.is_empty()).collect();
     let decoded = percent_decoded(address);
@@ -304,12 +449,14 @@ fn resolve(within: &str, address: &str) -> Option<String> {
         match part {
             "" | "." => {}
             ".." => {
-                parts.pop()?;
+                if parts.pop().is_none() {
+                    return Resolved::Outside;
+                }
             }
             part => parts.push(part),
         }
     }
-    Some(parts.join("/"))
+    Resolved::Path(parts.join("/"))
 }
 
 /// The address with each `%` and two hex digits turned into the byte they

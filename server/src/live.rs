@@ -6,7 +6,7 @@ use crate::ops::Clock;
 use anyhow::Context;
 use rusqlite::{Connection, OptionalExtension};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::broadcast;
 use yrs::updates::decoder::Decode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
@@ -55,8 +55,6 @@ pub struct OpenPage {
     /// The Agents that changed the Page, in the order they first did; each
     /// appears to the editors under a presence client of its own.
     agents: Mutex<Vec<Author>>,
-    /// The clock of the latest presence sent for an Agent.
-    agent_clock: Mutex<u64>,
 }
 
 /// Presence clients of Agents are numbered from here. Editors pick 32-bit
@@ -118,11 +116,16 @@ pub struct Pages {
     db: Mutex<Connection>,
     open: Mutex<HashMap<String, Arc<OpenPage>>>,
     clock: Clock,
+    /// The clock of the latest presence sent for an Agent, on any Page. An
+    /// editor remembers the clock of every presence it saw, across
+    /// reconnecting, and ignores one that is not newer; kept with each Page
+    /// it would start anew whenever a Page is let go of and opened again.
+    agent_clock: Mutex<u64>,
 }
 
 impl Pages {
     pub fn new(db: Connection, clock: Clock) -> Pages {
-        Pages { db: Mutex::new(db), open: Mutex::new(HashMap::new()), clock }
+        Pages { db: Mutex::new(db), open: Mutex::new(HashMap::new()), clock, agent_clock: Mutex::new(0) }
     }
 
     /// The Page, loaded from the database the first time it is asked for.
@@ -154,7 +157,6 @@ impl Pages {
             state: Mutex::new(PageState::default()),
             recording: Mutex::new(()),
             agents: Mutex::new(Vec::new()),
-            agent_clock: Mutex::new(0),
         });
         open.insert(id.to_string(), page.clone());
         Ok(page)
@@ -188,16 +190,8 @@ impl Pages {
         // opens it next reads what is saved here.
         let mut open = self.open.lock().unwrap();
         let Some(page) = open.get(id) else { return Ok(false) };
-        // Someone else holds it: an editing connection, or an operation
-        // changing it. Nobody new can, while the open Pages are held.
-        if Arc::strong_count(page) > 1 {
-            return Ok(false);
-        }
         let saved = {
-            let mut state = page.state.lock().unwrap();
-            if state.connections > 0 || state.unrecorded.is_some() {
-                return Ok(false);
-            }
+            let Some(mut state) = unused(page) else { return Ok(false) };
             if state.unsaved {
                 self.store(page)?;
             }
@@ -207,10 +201,26 @@ impl Pages {
         Ok(saved)
     }
 
+    /// Lets go of every open Page that nobody uses and that has nothing left
+    /// to save, so memory does not grow with every Page ever opened. Meant
+    /// for after a round of saving and recording: a Page changed since waits
+    /// for the next round.
+    pub fn let_go_of_unused(&self) {
+        // Held throughout, as in `let_go`. Nothing is written here, so opening
+        // a Page never waits on the database for this.
+        self.open.lock().unwrap().retain(|_, page| unused(page).is_none_or(|state| state.unsaved));
+    }
+
     /// How many Pages are open in memory.
     #[cfg(test)]
     pub fn open_count(&self) -> usize {
         self.open.lock().unwrap().len()
+    }
+
+    /// Whether the Page is open in memory.
+    #[cfg(test)]
+    pub fn is_open(&self, id: &str) -> bool {
+        self.open.lock().unwrap().contains_key(id)
     }
 
     /// Drops a Page removed for good from memory with any changes not yet
@@ -359,7 +369,7 @@ impl Pages {
         // Version is there.
         let announce = || {
             if let (true, Some(user)) = (changed, &agent) {
-                announce_presence(page, by, user.clone());
+                announce_presence(page, &self.agent_clock, by, user.clone());
             }
         };
         let now = (self.clock)();
@@ -517,6 +527,21 @@ impl Pages {
     }
 }
 
+/// The state of an open Page nobody uses, locked: nobody else holds it, no
+/// editing connection is open on it and no changes to it wait to be
+/// recorded. Its caller holds the open Pages, so nobody can take it up
+/// meanwhile, and decides about changes that wait to be saved.
+fn unused(page: &Arc<OpenPage>) -> Option<MutexGuard<'_, PageState>> {
+    // Whoever else holds it, an editing connection or an operation changing
+    // it, got it from the open Pages, so nobody new can now. Asked first: the
+    // state of a Page nobody else holds is never locked by anyone else.
+    if Arc::strong_count(page) > 1 {
+        return None;
+    }
+    let state = page.state.lock().unwrap();
+    (state.connections == 0 && state.unrecorded.is_none()).then_some(state)
+}
+
 /// A `FRAME_AGENT_UPDATE` frame: the Agent, then its update.
 fn agent_update_frame(agent: &serde_json::Value, update: &[u8]) -> Vec<u8> {
     let agent = agent.to_string();
@@ -531,7 +556,7 @@ fn agent_update_frame(agent: &serde_json::Value, update: &[u8]) -> Vec<u8> {
 /// a cursor: Agents have none. An Agent acting for a Member is named with
 /// them. Editors forget it after a while unless the Agent writes again,
 /// which is what an Agent being there means.
-fn announce_presence(page: &OpenPage, author: &Author, user: serde_json::Value) {
+fn announce_presence(page: &OpenPage, agent_clock: &Mutex<u64>, author: &Author, user: serde_json::Value) {
     let client = {
         let mut agents = page.agents.lock().unwrap();
         let index = match agents.iter().position(|known| known == author) {
@@ -544,7 +569,7 @@ fn announce_presence(page: &OpenPage, author: &Author, user: serde_json::Value) 
         FIRST_AGENT_CLIENT + index as u64
     };
     let clock = {
-        let mut clock = page.agent_clock.lock().unwrap();
+        let mut clock = agent_clock.lock().unwrap();
         *clock += 1;
         *clock
     };

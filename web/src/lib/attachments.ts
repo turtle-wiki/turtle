@@ -1,9 +1,11 @@
 /*
  * Attachments: images and files that belong to a Page. They are sent to
  * Turtle in base64 through attach_file, and fetched back from their `url`.
+ * A file larger than this Turtle accepts is refused before it is sent.
  */
-import { call } from './ops'
+import { call, OperationError } from './ops'
 import type { Attachment } from './operations.gen'
+import { session } from './session.svelte'
 
 /** "1.5 KB", "25 MB": a size as people read it. */
 export function fileSize(bytes: number): string {
@@ -25,8 +27,15 @@ export function base64Of(content: Uint8Array): string {
   return btoa(binary)
 }
 
-/** Attaches a file to a Page. */
+/** Attaches a file to a Page. A file larger than this Turtle accepts fails at once, with what to do. */
 export async function attach(pageId: string, file: File): Promise<Attachment> {
+  const limit = session.limits?.attachment_bytes
+  if (limit !== undefined && file.size > limit) {
+    throw new OperationError(
+      'invalid_input',
+      `${file.name || 'This file'} is ${fileSize(file.size)}, larger than ${fileSize(limit)}, the most this Turtle accepts for one file. Choose a smaller file, or ask whoever runs Turtle to raise the limit with TURTLE_MAX_ATTACHMENT_MB.`,
+    )
+  }
   const content = base64Of(new Uint8Array(await file.arrayBuffer()))
   return call('attach_file', { page_id: pageId, name: file.name || `image.${file.type.split('/')[1] ?? 'png'}`, content })
 }

@@ -10,7 +10,7 @@
 - Each editor adds a paragraph of its own, then types into it one character per change, as the web editor sends keystrokes. The pause between keystrokes is random, between half and one and a half times the average.
 - Measures:
   - the time from sending a change to its arrival, applied, at each other editor of the Page;
-  - the server's resident memory, once a second while people edit;
+  - the server's resident memory, once a second while people edit, and once more after everyone has left and a round of saving has passed;
   - how long each save takes, as the server reports with `TURTLE_LOG_SAVES` set.
 - Afterwards it waits until every editor has every change. It then checks that all editors of a Page hold exactly the same document, and that someone who opens the Page then gets that document too.
 - Fails if Turtle did not keep up, meaning any of these is not true:
@@ -48,6 +48,25 @@ The default is deliberately harsh: everyone typing two characters a second witho
 Verdict: Turtle kept up, with a wide margin on every measure.
 
 Memory after setting up includes what accepting 500 invitations left behind: hashing a password with Argon2 takes memory, which the allocator returned later. While people edited, memory barely grew.
+
+## Run of 2026-11-27
+
+Since this run, Turtle lets go of an open Page nobody uses once it is saved and recorded, at the end of each round of saving. Before, every Page ever opened or written stayed in memory until Turtle stopped, about 100 KB each.
+
+Same hardware, software, setup and load as the run of 2026-11-21.
+
+| Measure | Result |
+| --- | --- |
+| Changes | 59,886 (998 per second) |
+| Deliveries to the other editors | 239,544 of 239,544 |
+| Change reaches the other editors | median 0.6 ms, p95 1.8 ms, p99 19.5 ms, max 90.8 ms |
+| Server memory | 202.4 MiB after setting up, 206.7 MiB at most, 135.8 MiB at the end, 136.9 MiB once everyone left |
+| Saves | 31, writing up to 100 Pages each; median 6.6 ms, p95 8.7 ms, max 9.1 ms |
+| Content | every editor of each Page ended with the same content, and the server held it too |
+
+Verdict: Turtle kept up, as before.
+
+The 100 Pages of this run held about 10 MB, too little to show when everyone left: the allocator keeps memory it was given back for later. Where letting go shows is in writing many Pages. Outside the load test, the same release build had 5,000 Pages created and written one after another through `replace_page`, about 1,000 a second. It held 48.6 MiB before, 124.0 MiB after 1,000 Pages, and from 2,000 Pages on it stayed at about 200 MiB: 202.3 MiB after all 5,000. That is what one save interval of writing holds, not every Page written. An import measured before this change held about 560 MB after writing 5,000 Pages.
 
 ## What it does not cover
 

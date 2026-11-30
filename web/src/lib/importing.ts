@@ -5,8 +5,8 @@
  * uploaded as the file it is, and the import of it started, which then runs
  * on the server while a toast tells how far the upload and then the import
  * have got; at the end,
- * the toast tells what did not come across, and for Confluence leads to the
- * report Page.
+ * the toast tells what did not come across, and leads to the report Page
+ * when the import left one.
  */
 import { toast } from 'svelte-sonner'
 import { fileSize } from './attachments'
@@ -42,8 +42,15 @@ export function chooseZip(): Promise<File | null> {
 export async function importFromFile(input: Where, file: File, into: string): Promise<boolean> {
   const ended = await run(file, upload_id => call('start_import', { ...input, upload_id }))
   if (!ended) return false
-  const { problems } = ended.imported
-  if (problems.length === 0) {
+  const { problems, report_page_id: report } = ended.imported
+  if (report) {
+    toast.warning(`Imported ${file.name}, but not all of it came across`, {
+      id: ended.toast,
+      description: 'The report beside the import lists what did not and the Pages to check.',
+      duration: 15_000,
+      action: openReport(report),
+    })
+  } else if (problems.length === 0) {
     toast.success(`Imported ${file.name}`, { id: ended.toast, description: `Into ${into}` })
   } else {
     const files = problems.length === 1 ? 'one file' : `${problems.length} files`
@@ -97,9 +104,14 @@ export async function importConfluenceFromFile(input: Where, file: File, into: s
     id: ended.toast,
     description: lines.join('\n'),
     duration: 15_000,
-    action: report ? { label: 'Open report', onClick: () => router.navigate(pageAddress(report, REPORT_LABEL)) } : undefined,
+    action: report ? openReport(report) : undefined,
   })
   return true
+}
+
+/** The toast's action that leads to an import's report Page. */
+function openReport(reportPageId: string) {
+  return { label: 'Open report', onClick: () => router.navigate(pageAddress(reportPageId, REPORT_LABEL)) }
 }
 
 /** The attachments a space holds that are larger than this Turtle accepts, in one line; empty if there are none. */

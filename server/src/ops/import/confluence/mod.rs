@@ -178,18 +178,7 @@ fn write(
     let date = super::record::date_of(core.now());
     let markdown = report::markdown(&coverage, &pages, &imported.problems, &date);
     let entry = crate::ops::tree::NewEntry { area_id: area_id.into(), parent_id: parent_id.map(Into::into), title: report::title(&coverage, &date) };
-    // Everything is created by now: a report that cannot be is told, and the import stands.
-    match crate::ops::tree::create_page(core, principal, crate::ops::tree::NewPage { entry, markdown: Some(markdown) }) {
-        Ok(page) => {
-            super::record::created(core, import_id, &page.output.id)?;
-            super::record::report(core, import_id, &page.output.id)?;
-            imported.report_page_id = Some(page.output.id);
-        }
-        Err(OpError::InvalidInput(message) | OpError::NotPermitted(message)) => {
-            imported.problems.push(super::Problem::new("Import report", format!("The report could not be created as a Page: {message}")));
-        }
-        Err(error) => return Err(error),
-    }
+    super::write_report(core, principal, import_id, entry, markdown, &mut imported)?;
     Ok(imported)
 }
 
