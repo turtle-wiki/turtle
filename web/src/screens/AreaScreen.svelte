@@ -11,6 +11,7 @@
   import Grants from '../components/Grants.svelte'
   import Icon from '../components/Icon.svelte'
   import NameDialog from '../components/NameDialog.svelte'
+  import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
   import PdfExportDialog from '../components/PdfExportDialog.svelte'
   import { toast } from 'svelte-sonner'
@@ -91,6 +92,7 @@
   let renameDialog = $state<NameDialog>()
   let pdfDialog = $state<PdfExportDialog>()
   let importsDialog = $state<ImportsDialog>()
+  let confluenceDialog = $state<ConfluenceImportDialog>()
   let moreMenu = $state() as HTMLDivElement
   let newPageDialog = $state<NameDialog>()
   let menu = $state<EntryMenu>()
@@ -156,11 +158,18 @@
     router.navigate(pageAddress(page.id, page.title))
   }
 
-  /** Imports a ZIP the person chooses at the top of the Area with `importing`. */
-  async function importIntoArea(importing: typeof importFromFile) {
+  /** Imports a ZIP of Markdown files the person chooses at the top of the Area. */
+  async function importIntoArea() {
     if (!area) return
     const file = await chooseZip()
-    if (file && (await importing({ area_id: id }, file, area.name))) await reload()
+    if (file && (await importFromFile({ area_id: id }, file, area.name))) await reload()
+  }
+
+  /** Imports a Confluence space at the top of the Area, from what the person gives in the dialog. */
+  async function importConfluenceIntoArea() {
+    if (!area) return
+    const source = await confluenceDialog?.ask(area.name)
+    if (source && (await importConfluenceFromFile({ area_id: id }, source.file, area.name, source.confluenceUrl))) await reload()
   }
 
   /** A Folder has no screen of its own: it opens in the sidebar's tree. */
@@ -213,9 +222,9 @@
               Export as Markdown
             </button>
             {#if writable}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => importIntoArea(importFromFile))}>Import Markdown</button>
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => importIntoArea(importConfluenceFromFile))}>
-                Import from Confluence
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importIntoArea)}>Import Markdown</button>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importConfluenceIntoArea)}>
+                Import from Confluence…
               </button>
             {/if}
             <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>Imports</button>
@@ -276,6 +285,7 @@
   <EntryMenu bind:this={menu} onclose={() => (menuFor = null)} />
   <PdfExportDialog bind:this={pdfDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
+  <ConfluenceImportDialog bind:this={confluenceDialog} />
   <NameDialog bind:this={renameDialog} label="Name of the Area" action="Rename" onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}

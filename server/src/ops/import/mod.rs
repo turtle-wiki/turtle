@@ -360,6 +360,9 @@ pub(super) enum Target {
     Entry(String),
     /// The Attachment with this key, which becomes its address.
     Attachment(String),
+    /// The Page with this ID, which was there before the import and becomes
+    /// a Page link.
+    Page(String),
 }
 
 /// How far writing a bundle has got, as it goes.
@@ -473,6 +476,7 @@ fn point_links(content: &mut [Block], links: &HashMap<String, Target>, created: 
                     Some(page_id) => *inline = Inline::PageLink { page_id: page_id.clone() },
                     None => marks.link = None,
                 },
+                Target::Page(page_id) => *inline = Inline::PageLink { page_id: page_id.clone() },
                 Target::Attachment(key) => marks.link = created.attachments.get(key).cloned(),
             }
         }

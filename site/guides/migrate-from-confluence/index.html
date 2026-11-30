@@ -162,9 +162,13 @@
           <li>Export format: export the space as CSV or XML, with its attachments. Confluence Cloud recommends CSV.</li>
           <li>Macros: of the 54 kinds of Confluence content the import knows, 25 come across exactly, 25 approximately and 4 are left out. A macro it does not know becomes a placeholder naming the macro.</li>
           <li>Attachments, page links, labels and mentions come across. Comments and earlier versions of pages stay in Confluence.</li>
+          <li>Links between spaces: import the spaces one after another. A link to a page you imported before becomes a link to that Page. A link to a page you have not imported leads to it in Confluence, if you enter the address of your Confluence when you import.</li>
           <li>Page restrictions and space permissions are not imported. The Grants of the Area decide who may read and change the Pages.</li>
         </ul>
-        <p>Every import leaves an Import report as a Page, listing what to check and what was left out. You can undo an import from the Area's Imports menu.</p>
+        <figure class="shot">
+          <img src="/assets/screenshots/07-confluence-import-dialog-address.webp" alt="Turtle's Import from Confluence dialog with the chosen ZIP and the optional address of your Confluence" width="1450" height="840" loading="lazy" decoding="async">
+        </figure>
+        <p>Every import leaves an Import report as a Page, listing what to check and what was left out. Links that still lead to Confluence are on that list. You can undo an import from the Area's Imports menu.</p>
         <p>Some things are certain. Every page in Turtle can be read and written as Markdown. Links between pages stay intact when you rename or move a page. You can export an Area or a subtree as a ZIP of Markdown plus attachments, or as PDF, and import Markdown. So your content does not get locked in a second time.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle Area menu with export as PDF or Markdown and Markdown import" width="1450" height="840" loading="lazy" decoding="async">

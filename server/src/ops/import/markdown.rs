@@ -73,7 +73,7 @@ fn attach_linked(entries: &mut [Incoming], attached: &mut HashSet<String>) {
             .values()
             .filter_map(|target| match target {
                 Target::Attachment(key) => Some(key),
-                Target::Entry(_) => None,
+                Target::Entry(_) | Target::Page(_) => None,
             })
             .collect();
         linked.sort();

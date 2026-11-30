@@ -57,14 +57,27 @@ export async function importFromFile(input: Where, file: File, into: string): Pr
   return true
 }
 
+/** What an import from Confluence reads: the ZIP of the exported space, and the address of its Confluence, empty if the person gave none. */
+export type ConfluenceSource = { file: File; confluenceUrl: string }
+
+/** What is wrong with an address given for a Confluence, as a sentence; null if nothing is, or none was given. */
+export function confluenceAddressProblem(address: string): string | null {
+  const given = address.trim()
+  if (!given || /^https?:\/\/[^\s/?#<>"]+[^\s?#<>"]*$/i.test(given)) return null
+  return 'Enter the address of your Confluence as its web address, such as https://example.atlassian.net/wiki, or leave it empty.'
+}
+
 /**
  * Imports a Confluence space exported as CSV or XML where `input` says, `into`
- * naming that place. The report on it is a Page beside the import; the
- * toast tells how much came across and leads there.
+ * naming that place. With `confluenceUrl`, the address of the Confluence it
+ * was exported from, links to pages that are not imported lead there. The
+ * report on it is a Page beside the import; the toast tells how much came
+ * across and leads there.
  * Returns whether anything was imported, so the tree is loaded again.
  */
-export async function importConfluenceFromFile(input: Where, file: File, into: string): Promise<boolean> {
-  const ended = await run(file, upload_id => call('start_import_confluence', { ...input, upload_id }))
+export async function importConfluenceFromFile(input: Where, file: File, into: string, confluenceUrl = ''): Promise<boolean> {
+  const address = confluenceUrl.trim()
+  const ended = await run(file, upload_id => call('start_import_confluence', { ...input, upload_id, ...(address ? { confluence_url: address } : {}) }))
   if (!ended?.coverage) return false
   const { coverage, imported } = ended
   const toCheck = coverage.pages - coverage.exact_pages

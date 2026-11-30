@@ -2,7 +2,7 @@
   /*
    * The menu of an Entry, shared by the sidebar's tree and the Area screen:
    * a new Page or Folder beneath it, renaming it, moving it elsewhere,
-   * importing Markdown beneath it, copying its link, exporting it as a PDF or as Markdown, and moving it to the Trash. What
+   * importing Markdown or a Confluence space beneath it, copying its link, exporting it as a PDF or as Markdown, and moving it to the Trash. What
    * it offers depends on the Role held on the Area (entryMenuItems). Creating
    * and renaming ask for the name in a dialog, then load the Area's tree
    * again, which both the sidebar and the Area screen show.
@@ -20,6 +20,7 @@
   import { createEntry, findEntry, renameEntry } from '../lib/tree'
   import { moveToTrash } from '../lib/trash'
   import { collapsed } from '../lib/ui.svelte'
+  import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
   import MoveDialog from './MoveDialog.svelte'
   import NameDialog from './NameDialog.svelte'
   import PdfExportDialog from './PdfExportDialog.svelte'
@@ -45,6 +46,7 @@
   /** The Entry the menu is open for, and the Area it is in. */
   let target = $state.raw<{ entry: Entry; area: Area } | null>(null)
   let pdfDialog: PdfExportDialog
+  let confluenceDialog: ConfluenceImportDialog
   type DialogPurpose = Exclude<EntryMenuItem, 'move' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
   /** What the dialog asks for, what its button says, and what it creates. */
   const DIALOGS: Record<DialogPurpose, { label: (title: string) => string; action: string; kind?: Kind }> = {
@@ -86,7 +88,7 @@
       return
     }
     if (item === 'import-markdown' || item === 'import-confluence') {
-      void importBeneath(target.entry, target.area, item === 'import-confluence' ? importConfluenceFromFile : importFromFile)
+      void importBeneath(target.entry, target.area, item === 'import-confluence' ? 'confluence' : 'markdown')
       return
     }
     if (item === 'move') {
@@ -118,10 +120,18 @@
     if (created?.kind === 'page') router.navigate(pageAddress(created.id, created.title))
   }
 
-  /** Imports a ZIP the person chooses beneath an Entry with `importing`, and shows it there. */
-  async function importBeneath(entry: Entry, area: Area, importing: typeof importFromFile) {
-    const file = await chooseZip()
-    if (!file || !(await importing({ area_id: area.id, parent_id: entry.id }, file, entry.title))) return
+  /** Imports a ZIP the person chooses beneath an Entry, of Markdown files or of a Confluence space, and shows it there. */
+  async function importBeneath(entry: Entry, area: Area, from: 'markdown' | 'confluence') {
+    const where = { area_id: area.id, parent_id: entry.id }
+    let imported: boolean
+    if (from === 'confluence') {
+      const source = await confluenceDialog.ask(entry.title)
+      imported = !!source && (await importConfluenceFromFile(where, source.file, entry.title, source.confluenceUrl))
+    } else {
+      const file = await chooseZip()
+      imported = !!file && (await importFromFile(where, file, entry.title))
+    }
+    if (!imported) return
     collapsed.delete(entry.id)
     try {
       await navigation.loadTree(area.id)
@@ -171,6 +181,8 @@
 <MoveDialog bind:this={moveDialog} />
 
 <PdfExportDialog bind:this={pdfDialog} />
+
+<ConfluenceImportDialog bind:this={confluenceDialog} />
 
 <NameDialog bind:this={dialog} label={shownDialog.label(target?.entry.title ?? '')} action={shownDialog.action} onsubmit={submit} />
 

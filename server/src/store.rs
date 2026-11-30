@@ -381,6 +381,19 @@ const MIGRATIONS: &[&str] = &[
          node_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
          PRIMARY KEY (import_id, node_id)
      );",
+    // Where each Page an import from Confluence created came from: the
+    // space's key, and the page's title and ID in Confluence, so a later
+    // import can point a link to that page at the Page. It stays with the
+    // Page whatever becomes of the import's record, so it holds when it was
+    // imported itself.
+    "CREATE TABLE confluence_origins (
+         node_id TEXT PRIMARY KEY REFERENCES nodes (id) ON DELETE CASCADE,
+         import_id TEXT REFERENCES imports (id) ON DELETE SET NULL,
+         imported_at INTEGER NOT NULL,
+         space_key TEXT NOT NULL,
+         title TEXT NOT NULL,
+         page_id TEXT NOT NULL
+     );",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

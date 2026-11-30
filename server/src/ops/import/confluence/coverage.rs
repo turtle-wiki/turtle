@@ -61,7 +61,11 @@ pub const ELEMENTS: &[Known] = &[
     known("link to a page", Exact, "A Page link."),
     known("link to a page with its own text", Approximate, "A Page link, shown with the Page's title instead of its own text."),
     known("link to a folder", Approximate, "Its text, without the link: Turtle links only to Pages."),
-    known("link to a page outside the space", Approximate, "Its text, without the link: the page is not imported."),
+    known(
+        "link to a page outside the space",
+        Approximate,
+        "A link to the page in Confluence, which works as long as Confluence does, if the import was given Confluence's address; otherwise its text, without the link. The page is not imported.",
+    ),
     known("link to an attachment", Exact, "A link to the Attachment."),
     known("link to something else in Confluence", Approximate, "Its text, without the link."),
     known("image", Exact, "An image, its file an Attachment of the Page."),

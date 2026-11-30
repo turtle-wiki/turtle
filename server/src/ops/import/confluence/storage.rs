@@ -2,11 +2,13 @@
 
 use super::coverage::Tally;
 use super::dom::{self, Element, Node};
+use super::origin::Earlier;
 use crate::model::{Block, CalloutKind, Inline, Marks, StatusColor, TaskItem};
 use crate::ops::import::Target;
 use std::collections::HashMap;
 
-/// What the content of a Page can point at in the space it comes from.
+/// What the content of a Page can point at: in the space it comes from, in
+/// Turtle, and in the Confluence the space was exported from.
 #[derive(Debug, Default)]
 pub(super) struct Lookup {
     /// The space's key, such as `KB`.
@@ -26,6 +28,12 @@ pub(super) struct Lookup {
     /// The ID of each Member or Guest the importer may see, by their e-mail
     /// address in lower case.
     pub people_in_turtle: HashMap<String, String>,
+    /// The Pages that earlier imports created, which a link to a page that
+    /// is not in this export may point at.
+    pub earlier: Earlier,
+    /// The address of the Confluence the space was exported from, without a
+    /// slash at its end, if the importer gave it.
+    pub confluence_url: Option<String>,
 }
 
 /// A Page's content, the links in it and what was found in it.
@@ -42,6 +50,35 @@ pub(super) struct Converted {
 /// import points it at the Page.
 pub(super) fn page_address(id: &str) -> String {
     format!("confluence:page/{id}")
+}
+
+/// The address a link to a Page of an earlier import is written with until
+/// the import makes it a Page link.
+pub(super) fn earlier_page_address(page_id: &str) -> String {
+    format!("confluence:imported/{page_id}")
+}
+
+/// The address in Confluence of the page with this title in the space with
+/// this key. Atlassian documents `/display/<KEY>/<Title>`, which fails for a
+/// title holding `/` or `+`; this form opens every title, and key and title
+/// can be read back out of it exactly.
+pub(super) fn confluence_address(confluence_url: &str, space_key: &str, title: &str) -> String {
+    format!("{confluence_url}/pages/viewpage.action?spaceKey={}&title={}", query_value(space_key), query_value(title))
+}
+
+/// Text as the value of a query parameter: letters, digits and `-._~` as
+/// they are, a space as `+`, anything else as its bytes in UTF-8, each
+/// percent-encoded.
+fn query_value(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => out.push(byte as char),
+            b' ' => out.push('+'),
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
 }
 
 /// The address an image or link to the attachment with this ID is written
@@ -273,15 +310,19 @@ impl Converter<'_> {
     }
 
     /// An HTML link, which becomes a Page link when it points at a page of
-    /// the space.
+    /// the space, or at one an earlier import brought in.
     fn link(&mut self, element: &Element, marks: &Marks, out: &mut Out) {
         let href = element.attribute("href").unwrap_or_default().to_string();
-        match linked_page_id(&href).filter(|id| self.lookup.pages.contains_key(id)) {
-            Some(id) => {
-                self.found.add(self.page_link_kind(&id, &element.text()));
-                self.links.insert(href.clone(), Target::Entry(self.lookup.pages[&id].clone()));
-            }
-            None => self.found.add("link"),
+        let id = linked_page_id(&href);
+        let lookup = self.lookup;
+        if let Some((id, key)) = id.as_ref().and_then(|id| Some((id, lookup.pages.get(id)?))) {
+            self.found.add(self.page_link_kind(id, &element.text()));
+            self.links.insert(href.clone(), Target::Entry(key.clone()));
+        } else if let Some(page) = id.as_ref().and_then(|id| lookup.earlier.by_page_id.get(id)).filter(|page| names_no_other_space(&href, &page.space_key)) {
+            self.found.add(titled_link_kind(&page.title, &element.text()));
+            self.links.insert(href.clone(), Target::Page(page.page_id.clone()));
+        } else {
+            self.found.add("link");
         }
         let linked = Marks { link: (!href.is_empty()).then_some(href), ..marks.clone() };
         self.walk(&element.children, &linked, out);
@@ -295,7 +336,9 @@ impl Converter<'_> {
         let (address, text) = match target {
             Some(page) if page.name == "ri:page" => {
                 let title = page.attribute("ri:content-title").unwrap_or_default();
-                let in_space = page.attribute("ri:space-key").is_none_or(|key| key == self.lookup.key);
+                // A link that names no space is to a page of this one.
+                let space_key = page.attribute("ri:space-key").unwrap_or(&self.lookup.key);
+                let in_space = space_key == self.lookup.key;
                 let id = self.lookup.titles.get(title).filter(|_| in_space);
                 match id.and_then(|id| Some((id, self.lookup.pages.get(id)?))) {
                     Some((id, key)) => {
@@ -309,10 +352,21 @@ impl Converter<'_> {
                         self.found.add("link to a folder");
                         (None, title.to_string())
                     }
-                    None => {
-                        self.found.add("link to a page outside the space");
-                        (None, title.to_string())
-                    }
+                    // Not in this export: another space's page, or one of
+                    // this space that is not imported, such as an archived one.
+                    None => match self.lookup.earlier.by_title.get(&(space_key.to_string(), title.to_string())) {
+                        Some(page_id) => {
+                            self.found.add(titled_link_kind(title, &body.map(Element::text).unwrap_or_default()));
+                            let address = earlier_page_address(page_id);
+                            self.links.insert(address.clone(), Target::Page(page_id.clone()));
+                            (Some(address), title.to_string())
+                        }
+                        None => {
+                            self.found.add("link to a page outside the space");
+                            let confluence_url = self.lookup.confluence_url.as_deref().filter(|_| !title.is_empty());
+                            (confluence_url.map(|url| confluence_address(url, space_key, title)), title.to_string())
+                        }
+                    },
                 }
             }
             Some(attachment) if attachment.name == "ri:attachment" => {
@@ -585,6 +639,24 @@ impl Converter<'_> {
                 }
             }
         }
+    }
+}
+
+/// What a link to a page with this title in Confluence is counted as, once
+/// it is a Page link: one whose text is not the title loses its text.
+fn titled_link_kind(title: &str, text: &str) -> &'static str {
+    let text = text.trim();
+    if text.is_empty() || text == title { "link to a page" } else { "link to a page with its own text" }
+}
+
+/// Whether a web address with a page ID in it can be to a page of the space
+/// with this key: an address that names its space, as `…/spaces/<KEY>/pages/<ID>`
+/// does, names this one. A page ID alone is only unique within one
+/// Confluence, so an address naming another space is to some other page.
+fn names_no_other_space(href: &str, space_key: &str) -> bool {
+    match href.split_once("/spaces/") {
+        Some((_, rest)) => rest.split('/').next() == Some(space_key),
+        None => true,
     }
 }
 
@@ -861,6 +933,62 @@ mod tests {
                 ("link to a page with its own text", 3),
                 ("paragraph", 1)
             ])
+        );
+    }
+
+    /// The space, imported into a Turtle where an earlier import brought in
+    /// "Deploy" (ID 77) of the space OPS as the Page `p-deploy`, and
+    /// "Archived" of KB itself as the Page `p-archived`.
+    fn space_after_an_earlier_import() -> Lookup {
+        let mut space = space();
+        space.earlier.by_title.insert(("OPS".into(), "Deploy".into()), "p-deploy".into());
+        let deploy = super::super::origin::EarlierPage { page_id: "p-deploy".into(), space_key: "OPS".into(), title: "Deploy".into() };
+        space.earlier.by_page_id.insert("77".into(), deploy);
+        space.earlier.by_title.insert(("KB".into(), "Archived".into()), "p-archived".into());
+        space
+    }
+
+    #[test]
+    fn a_link_to_a_page_an_earlier_import_brought_in_points_at_that_page() {
+        let storage = "<p><ac:link><ri:page ri:space-key=\"OPS\" ri:content-title=\"Deploy\" /></ac:link>, \
+            <ac:link><ri:page ri:space-key=\"OPS\" ri:content-title=\"Deploy\" /><ac:link-body>how to ship</ac:link-body></ac:link>, \
+            <a href=\"https://wiki.example/wiki/spaces/OPS/pages/77/Deploy\">Deploy</a>, \
+            <a href=\"https://other.example/wiki/spaces/FIN/pages/77/Budget\">Budget</a>, \
+            <ac:link><ri:page ri:content-title=\"Archived\" /></ac:link> and \
+            <ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let converted = convert(storage, "1", &space_after_an_earlier_import()).unwrap();
+        assert_eq!(
+            crate::markdown::to_markdown(&crate::model::normalize(converted.content)),
+            "[Deploy](<confluence:imported/p-deploy>), [how to ship](<confluence:imported/p-deploy>), [Deploy](<https://wiki.example/wiki/spaces/OPS/pages/77/Deploy>), [Budget](<https://other.example/wiki/spaces/FIN/pages/77/Budget>), [Archived](<confluence:imported/p-archived>) and Deploy\n"
+        );
+        let to_deploy = Target::Page("p-deploy".into());
+        assert_eq!(converted.links.get("confluence:imported/p-deploy"), Some(&to_deploy));
+        assert_eq!(converted.links.get("https://wiki.example/wiki/spaces/OPS/pages/77/Deploy"), Some(&to_deploy));
+        assert_eq!(converted.links.get("confluence:imported/p-archived"), Some(&Target::Page("p-archived".into())));
+        assert_eq!(
+            converted.found.0.into_iter().collect::<Vec<_>>(),
+            tally(&[("link", 1), ("link to a page", 3), ("link to a page outside the space", 1), ("link to a page with its own text", 1), ("paragraph", 1)])
+        );
+    }
+
+    #[test]
+    fn a_link_to_a_page_that_is_not_imported_leads_to_it_in_confluence_when_its_address_is_known() {
+        let storage = "<p><ac:link><ri:page ri:space-key=\"OPS\" ri:content-title=\"Q&amp;A: R/3 + SAP? Über uns\" /></ac:link> \
+            <ac:link><ri:page ri:content-title=\"Old plan\" /><ac:link-body>the plan</ac:link-body></ac:link> \
+            <ac:link><ri:page ri:content-title=\"Guides\" /></ac:link> <ac:link><ri:space ri:space-key=\"OPS\" /></ac:link> \
+            <ac:link><ri:blog-post ri:content-title=\"News\" /></ac:link> <ac:link ac:anchor=\"top\" /></p>";
+        let lookup = Lookup { confluence_url: Some("https://example.atlassian.net/wiki".into()), ..space() };
+        let converted = convert(storage, "1", &lookup).unwrap();
+        // Markdown writes the `&` of an address with a backslash before it.
+        assert_eq!(
+            crate::markdown::to_markdown(&crate::model::normalize(converted.content)),
+            "[Q\\&A: R/3 + SAP? Über uns](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=OPS\\&title=Q%26A%3A+R%2F3+%2B+SAP%3F+%C3%9Cber+uns>) \
+             [the plan](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB\\&title=Old+plan>) Guides OPS News top\n"
+        );
+        assert!(converted.links.is_empty(), "{:?}", converted.links);
+        assert_eq!(
+            converted.found.0.into_iter().collect::<Vec<_>>(),
+            tally(&[("link to a folder", 1), ("link to a page outside the space", 2), ("link to something else in Confluence", 3), ("paragraph", 1)])
         );
     }
 
