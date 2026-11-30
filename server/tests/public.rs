@@ -73,8 +73,8 @@ async fn a_turtle_that_is_not_public_answers_nobody_signed_in_as_before_and_refu
     let robots = get(&server, "/robots.txt").await;
     assert_eq!(robots.body, "User-agent: *\nDisallow: /\n");
     assert_eq!(get(&server, "/sitemap.xml").await.status, 404);
+    // The web app as it is, or a note that this build lacks it: nothing of the Page either way.
     let page = get(&server, &format!("/p/{}/install-run", written.install)).await;
-    assert_eq!(page.status, 200);
     assert!(!page.body.contains("Install Turtle in five minutes"), "{}", page.body);
 }
 

@@ -129,10 +129,14 @@ struct Written {
     body: String,
 }
 
+/// A page to write into when Turtle was built without the web app, as a
+/// debug build may be: search engines still get the content.
+const WITHOUT_WEB_APP: &str = "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"utf-8\" />\n    <title>Turtle</title>\n  </head>\n  <body>\n    <div id=\"app\"></div>\n  </body>\n</html>\n";
+
 /// The web app with the title, description, canonical address and content
 /// written into it. The web app replaces the content as it starts.
 fn written(published: &Published, headers: &HeaderMap, written: &Written) -> Response {
-    let Some(shell) = web_app::shell_html(published.files) else { return web_app::shell(published.files) };
+    let shell = web_app::shell_html(published.files).unwrap_or_else(|| WITHOUT_WEB_APP.to_string());
     let canonical = format!("{}{}", base_address(&published.core, headers), written.path);
     let head = format!(
         "<title>{} · Turtle</title>\n    <meta name=\"description\" content=\"{}\" />\n    <link rel=\"canonical\" href=\"{}\" />",
@@ -366,6 +370,27 @@ mod tests {
         assert_eq!(readable_address('p', "8f2c", "Release Notes 2.0!"), "/p/8f2c/release-notes-2-0");
         assert_eq!(readable_address('a', "a1", "Über uns"), "/a/a1/%C3%BCber-uns");
         assert_eq!(readable_address('p', "8f2c", "?!"), "/p/8f2c");
+    }
+
+    #[tokio::test]
+    async fn a_build_without_the_web_app_still_gives_search_engines_a_page() {
+        use crate::ops::testing::{fresh, member};
+        use tower::ServiceExt;
+        let mut core = fresh();
+        core.core.set_public(true);
+        let grace = member(&core, "Grace", false);
+        let area = crate::ops::areas::create_area(&core, &grace, crate::ops::areas::NewArea { name: "Handbook".into() }).unwrap().output;
+        let entry = crate::ops::tree::NewEntry { area_id: area.id, parent_id: None, title: "Install".into() };
+        let page = crate::ops::tree::create_page(&core, &grace, crate::ops::tree::NewPage { entry, markdown: Some("Run it.".into()) }).unwrap().output;
+        let shared = core.shared();
+
+        let request = axum::http::Request::builder().uri(format!("/p/{}", page.id)).body(axum::body::Body::empty()).unwrap();
+        let response = router(shared.core.clone(), &[]).oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert!(html.contains("<title>Install · Turtle</title>") && html.contains("<p>Run it.</p>"), "{html}");
     }
 
     #[test]
