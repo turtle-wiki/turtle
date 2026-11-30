@@ -360,7 +360,8 @@ export type Language = "en" | "de"
 export type LastEdited = {
   /** Seconds since the Unix epoch. */
   at: number
-  /** Members, Agents acting for a Member, and standalone Agents, told apart. */
+  /** Members, Agents acting for a Member, and standalone Agents, told apart.
+Empty for nobody signed in to a Public Turtle, who is not told. */
   by: Author[]
 }
 
@@ -682,6 +683,9 @@ can refuse a larger one before sending it. Told only to those signed in. */
   limits?: Limits | null
   /** The signed-in Member, if anyone is signed in. */
   member?: Member | null
+  /** Whether this is a Public Turtle: anyone may read every Area but the
+Personal Areas without an account, and search engines find it. */
+  public: boolean
   /** Which Release of Turtle this is, told only to those signed in: a
 stranger would learn which Release to attack. */
   release?: Release | null

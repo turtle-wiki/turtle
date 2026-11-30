@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { session } from '../lib/session.svelte'
   /*
    * The menu of an Entry, shared by the sidebar's tree and the Area screen:
    * a new Page or Folder beneath it, renaming it, moving it elsewhere,
@@ -61,7 +62,7 @@
   const groupOf = (item: EntryMenuItem) =>
     item === 'trash' ? 2 : item === 'copy-link' || item === 'export-pdf' || item === 'export-markdown' ? 1 : 0
 
-  const items = $derived(target ? entryMenuItems(target.entry.kind, target.area.role) : [])
+  const items = $derived(target ? entryMenuItems(target.entry.kind, target.area.role, !session.reader) : [])
 
   /** Opens the menu of an Entry beside `trigger`, with its first item focused. */
   export async function open(entry: Entry, area: Area, trigger: HTMLElement) {

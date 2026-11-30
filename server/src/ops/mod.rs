@@ -26,6 +26,7 @@ pub mod pdf_export;
 pub mod pdf_styles;
 pub mod permissions;
 pub mod profiles;
+pub mod public;
 pub mod quick_notes;
 pub mod recent;
 pub mod search;
@@ -86,6 +87,9 @@ pub struct Core {
     mailer: Option<Arc<dyn crate::mail::Mailer>>,
     /// Set when this Turtle is a Demo.
     demo: Option<crate::demo::DemoSettings>,
+    /// Whether this is a Public Turtle (ADR-0015): anyone may read every Area
+    /// but the Personal Areas without an account.
+    public: bool,
     /// Whether the operator has been told, this start, that the demo
     /// Member is a Workspace Admin and so is not shown.
     demo_warning: std::sync::Once,
@@ -135,6 +139,7 @@ impl Core {
             intranet_only: OnceLock::new(),
             mailer: None,
             demo: None,
+            public: false,
             demo_warning: std::sync::Once::new(),
             attempts: attempts::Attempts::default(),
             imports: import::Imports::default(),
@@ -192,6 +197,16 @@ impl Core {
     /// The demo settings, when this Turtle is a Demo.
     pub fn demo(&self) -> Option<&crate::demo::DemoSettings> {
         self.demo.as_ref()
+    }
+
+    /// Makes this a Public Turtle, or not.
+    pub fn set_public(&mut self, public: bool) {
+        self.public = public;
+    }
+
+    /// Whether this is a Public Turtle, readable by anyone without an account.
+    pub fn is_public(&self) -> bool {
+        self.public
     }
 
     /// Tells the operator, once per start, that the demo Member is a
@@ -382,8 +397,12 @@ pub(crate) fn may_change(principal: &Principal) -> Result<(), OpError> {
 /// Who is acting.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Principal {
-    /// Nobody is signed in.
+    /// Nobody is signed in, to a Turtle that is not public.
     Anonymous,
+    /// Nobody is signed in, to a Public Turtle (ADR-0015): reads every Area
+    /// but the Personal Areas, and does nothing else an Anonymous caller
+    /// could not. Never sees Versions, Profiles or the Trash.
+    PublicReader,
     Member {
         id: String,
         workspace_admin: bool,
@@ -413,8 +432,13 @@ impl Principal {
         match self {
             Principal::Member { token, .. } => token.as_ref(),
             Principal::Agent { token, .. } => Some(token),
-            Principal::Anonymous => None,
+            Principal::Anonymous | Principal::PublicReader => None,
         }
+    }
+
+    /// Whether nobody is signed in, in a Public Turtle or not.
+    pub fn is_anonymous(&self) -> bool {
+        matches!(self, Principal::Anonymous | Principal::PublicReader)
     }
 
     /// Whether the caller may manage Members. A Token limited to chosen Areas
@@ -424,7 +448,7 @@ impl Principal {
             Principal::Member { workspace_admin, token, .. } => {
                 *workspace_admin && token.as_ref().is_none_or(|token| token.areas.is_none())
             }
-            Principal::Agent { .. } | Principal::Anonymous => false,
+            Principal::Agent { .. } | Principal::Anonymous | Principal::PublicReader => false,
         }
     }
 }
@@ -943,7 +967,7 @@ mod tests {
         let reply = catalogue()
             .call(&core, &Principal::Anonymous, "get_session", json!({}))
             .unwrap();
-        assert_eq!(reply.output, json!({"setup_required": true, "sends_mail": false, "member": null}));
+        assert_eq!(reply.output, json!({"setup_required": true, "sends_mail": false, "member": null, "public": false}));
     }
 
     #[test]

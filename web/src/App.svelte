@@ -3,6 +3,7 @@
   import { Toaster } from 'svelte-sonner'
   import ConfirmDialog from './components/ConfirmDialog.svelte'
   import DemoNotice from './components/DemoNotice.svelte'
+  import PublicNotice from './components/PublicNotice.svelte'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import { appearance } from './lib/appearance.svelte'
@@ -40,6 +41,9 @@
   /** Where a person who had to sign in first was going. */
   let returnTo = $state('/')
 
+  /** The screens someone reading a Public Turtle without an account may see. */
+  const READING: Route['screen'][] = ['home', 'area', 'page', 'search', 'not-found']
+
   /** The address someone must be sent to instead of the one they asked for, if any. */
   function redirect(route: Route): string | null {
     if (session.setupRequired) return route.screen === 'setup' ? null : '/setup'
@@ -49,12 +53,19 @@
     if (route.screen === 'invitation' || route.screen === 'password-reset') return null
     // Without mail, a reset link can only come from a Workspace Admin.
     if (route.screen === 'forgot-password' && !session.sendsMail) return session.member ? '/' : '/sign-in'
+    // In a Public Turtle someone without an account reads Areas and Pages, and searches them.
+    if (session.reader && READING.includes(route.screen)) return null
     if (!session.member) return route.screen === 'sign-in' || route.screen === 'forgot-password' ? null : '/sign-in'
     if (route.screen === 'sign-in' || route.screen === 'forgot-password') return '/'
     return null
   }
 
   const target = $derived(session.loaded ? redirect(route) : null)
+
+  // Someone reading without an account who goes to sign in comes back to what they were reading.
+  $effect(() => {
+    if (session.reader && target === null && inShell(route)) returnTo = location.pathname + location.search
+  })
 
   $effect(() => {
     if (target === null) return
@@ -128,6 +139,9 @@
 <div class="frame">
 {#if session.demo}
   <DemoNotice resetsEveryHours={session.demo.resets_every_hours ?? null} />
+{/if}
+{#if session.public && session.member}
+  <PublicNotice />
 {/if}
 {#if failed}
   <main class="message">Turtle cannot be reached. Reload the page to try again.</main>

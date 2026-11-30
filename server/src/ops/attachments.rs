@@ -213,7 +213,7 @@ pub fn read_attachment(core: &Core, principal: &Principal, input: AttachmentId) 
 /// An Attachment the caller may read, with its content, for adapters that
 /// hand out the file itself.
 pub fn open_attachment(core: &Core, principal: &Principal, id: &str) -> Result<(Attachment, Vec<u8>), OpError> {
-    super::areas::signed_in(principal)?;
+    super::areas::reading(principal)?;
     let found = find(&core.db(), id)?;
     let Some((attachment, content_hash)) = found else {
         return Err(OpError::NotFound(NO_SUCH_ATTACHMENT.into()));

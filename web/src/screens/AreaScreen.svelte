@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { session } from '../lib/session.svelte'
   /*
    * An Area on its own: its name, the Role the person holds there, and its
    * top-level Entries, each with the Entry menu. An empty Area offers the one
@@ -218,16 +219,20 @@
             <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && pdfDialog?.open(id, undefined, area.name))}>
               Export as PDF
             </button>
-            <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && exportToFile({ area_id: id }, area.name))}>
-              Export as Markdown
-            </button>
+            {#if !session.reader}
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && exportToFile({ area_id: id }, area.name))}>
+                Export as Markdown
+              </button>
+            {/if}
             {#if writable}
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importIntoArea)}>Import Markdown</button>
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importConfluenceIntoArea)}>
                 Import from Confluence…
               </button>
             {/if}
-            <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>Imports</button>
+            {#if !session.reader}
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>Imports</button>
+            {/if}
             {#if area.role === 'admin' && !area.personal}
               <hr />
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>Rename</button>
@@ -238,6 +243,8 @@
       </div>
       {#if area.personal}
         <p class="sub">Only you can see this Area. To share Pages, create them in another Area.</p>
+      {:else if session.reader}
+        <p class="sub">Anyone can read this Area. Sign in to change it.</p>
       {:else}
         <p class="sub">{ROLE_SENTENCES[area.role]}</p>
       {/if}

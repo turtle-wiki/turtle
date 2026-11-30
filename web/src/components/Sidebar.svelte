@@ -272,22 +272,29 @@
       {#each navigation.areas.filter(area => !area.personal) as area (area.id)}
         {@render areaRow(area)}
       {/each}
-      <button type="button" class="new-area" onclick={() => areaDialog.open()}>
-        <Icon name="plus" size={14} /> New Area
-      </button>
+      {#if !session.reader}
+        <button type="button" class="new-area" onclick={() => areaDialog.open()}>
+          <Icon name="plus" size={14} /> New Area
+        </button>
+      {/if}
     {/if}
   </div>
 
   <div class="foot">
-    <button
-      type="button"
-      class="account"
-      aria-haspopup="menu"
-      onclick={event => openMenu(accountMenu, event.currentTarget, 'above')}
-    >
-      <span class="title">{session.member?.name}</span>
-      <Icon name="chevron" size={14} />
-    </button>
+    {#if session.reader}
+      <!-- Someone reading a Public Turtle without an account signs in to change anything. -->
+      <a class="btn sign-in" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>Sign in</a>
+    {:else}
+      <button
+        type="button"
+        class="account"
+        aria-haspopup="menu"
+        onclick={event => openMenu(accountMenu, event.currentTarget, 'above')}
+      >
+        <span class="title">{session.member?.name}</span>
+        <Icon name="chevron" size={14} />
+      </button>
+    {/if}
   </div>
 </nav>
 
@@ -622,6 +629,12 @@
     font-size: var(--text-s);
     font-weight: var(--weight-normal);
     transition: background var(--dur-fast) var(--ease-out);
+  }
+
+  .sign-in {
+    width: 100%;
+    justify-content: center;
+    text-decoration: none;
   }
 
   .account:hover {

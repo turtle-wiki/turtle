@@ -80,6 +80,9 @@ pub struct Written {
 }
 
 pub fn get_page_markdown(core: &Core, principal: &Principal, input: OfPage) -> OpResult<PageMarkdown> {
+    // A Public Turtle gives its Pages' Markdown to those signed in only, as it
+    // does the Markdown Export.
+    super::areas::signed_in(principal)?;
     let page = get_page(core, principal, PageId { id: input.page_id })?.output;
     let open = core.live().open(&page.id)?;
     let markdown = super::links::markdown_for(core, principal, &crate::ydoc::read(&open.doc))?;

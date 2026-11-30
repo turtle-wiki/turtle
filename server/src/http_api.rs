@@ -269,15 +269,19 @@ impl Refusal {
 
 /// Who is calling. A Token in the `Authorization` header wins over the
 /// session cookie; without either, or with a session that is unknown or
-/// expired, that is nobody.
+/// expired, that is nobody, who reads a Public Turtle.
 pub fn principal(core: &Core, headers: &HeaderMap) -> Result<Principal, Refusal> {
     if let Some(token) = bearer_token(headers) {
         return principal_for_bearer(core, token);
     }
-    match session_secret(headers) {
-        Some(secret) => ops::accounts::principal_for_session(core, &secret).map_err(Refusal::Op),
-        None => Ok(Principal::Anonymous),
-    }
+    let principal = match session_secret(headers) {
+        Some(secret) => ops::accounts::principal_for_session(core, &secret).map_err(Refusal::Op)?,
+        None => Principal::Anonymous,
+    };
+    Ok(match principal {
+        Principal::Anonymous if core.is_public() => Principal::PublicReader,
+        principal => principal,
+    })
 }
 
 /// Who acts through a Token value; refused if it is not valid.

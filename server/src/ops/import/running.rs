@@ -180,7 +180,7 @@ pub(super) fn owner_of(principal: &Principal) -> Result<String, OpError> {
     Ok(match principal {
         Principal::Member { id, .. } => format!("member:{id}"),
         Principal::Agent { id, .. } => format!("agent:{id}"),
-        Principal::Anonymous => unreachable!("signed_in refuses nobody signed in"),
+        Principal::Anonymous | Principal::PublicReader => unreachable!("signed_in refuses nobody signed in"),
     })
 }
 

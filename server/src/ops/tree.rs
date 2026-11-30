@@ -134,6 +134,7 @@ pub struct LastEdited {
     /// Seconds since the Unix epoch.
     pub at: i64,
     /// Members, Agents acting for a Member, and standalone Agents, told apart.
+    /// Empty for nobody signed in to a Public Turtle, who is not told.
     pub by: Vec<Author>,
 }
 
@@ -319,14 +320,15 @@ fn rename(core: &Core, principal: &Principal, input: RenameEntry, kind: Kind) ->
 }
 
 pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<Page> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     let db = core.db();
     let found = readable_entry(&db, principal, &input.id, Some(Kind::Page))?;
     let area = areas::readable_area(&db, principal, &found.area_id)?;
     let path = path_to(&db, principal, &input.id)?;
+    // Nobody signed in learns who wrote a Page, only when (ADR-0015).
     let last_edited = versions::newest(&db, &input.id)?.map(|newest| LastEdited {
         at: newest.recorded_at,
-        by: newest.authors,
+        by: if principal.is_anonymous() { Vec::new() } else { newest.authors },
     });
     let tags = super::tags::tags_of(&db, &input.id)?;
     Ok(Page {
@@ -375,6 +377,7 @@ pub(super) fn path_to(db: &Connection, principal: &Principal, id: &str) -> Resul
 /// operation of its own; the editing connection and the Markdown endpoint ask
 /// it before they let a change through.
 pub fn page_to_change(core: &Core, principal: &Principal, id: &str) -> Result<Page, OpError> {
+    areas::signed_in(principal)?;
     let page = get_page(core, principal, PageId { id: id.to_string() })?.output;
     if page.role < Role::Write {
         return Err(OpError::NotPermitted(
@@ -385,7 +388,7 @@ pub fn page_to_change(core: &Core, principal: &Principal, id: &str) -> Result<Pa
 }
 
 pub fn get_tree(core: &Core, principal: &Principal, input: TreeOfArea) -> OpResult<Tree> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     let db = core.db();
     let area = areas::readable_area(&db, principal, &input.area_id)?;
     let root_id = root_of(&db, &area.id)?;
