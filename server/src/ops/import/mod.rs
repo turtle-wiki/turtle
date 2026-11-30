@@ -38,12 +38,12 @@ pub use uploads::{forget_old as forget_old_uploads, receive as receive_upload, r
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "import",
-        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. Needs the Write Role.",
+        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role.",
         import,
     );
     catalogue.add(
         "start_import",
-        "Starts what import does and answers at once, before anything is read, with the import's ID; get_import_progress then tells how far it has got and, once it is done, what import answers with. Meant for large ZIPs, which take a while to bring in. Needs the Write Role.",
+        "Starts what import does and answers at once, before anything is read, with the import's ID; get_import_progress then tells how far it has got and, once it is done, what import answers with, the Import report Page among it when something did not come across. Meant for large ZIPs, which take a while to bring in. Needs the Write Role.",
         start_import,
     );
     catalogue
@@ -259,9 +259,12 @@ pub struct Imported {
     /// The Pages and Folders created at the top of the import, with what is
     /// beneath them.
     pub entries: Vec<Entry>,
-    /// Each file that did not come across, with the reason. Empty when all did.
+    /// Each file that did not come across, with the reason; for an import
+    /// from Markdown also each file left out and each link that leads to no
+    /// file in the ZIP. Empty when all came across.
     pub problems: Vec<Problem>,
-    /// The Page holding the import's report, for an import from Confluence.
+    /// The Page holding the import's report: for an import from Confluence,
+    /// and for one from Markdown when something did not come across.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report_page_id: Option<String>,
 }
@@ -271,6 +274,8 @@ pub struct Imported {
 pub(super) struct Written {
     pub imported: Imported,
     pub pages: HashMap<String, String>,
+    /// How many Attachments came across.
+    pub attachments: usize,
 }
 
 /// A file that did not come across, and why.
@@ -291,9 +296,9 @@ impl Problem {
 pub fn import(core: &Core, principal: &Principal, input: ToImport) -> OpResult<Imported> {
     // Access is checked before the ZIP is read, so a refused import reads nothing.
     check_target(core, principal, &input.area_id, input.parent_id.as_deref())?;
-    let bundle = markdown::read(open_zip(core, principal, input.zip, uploads::For::Importing)?)?;
+    let read = markdown::read(open_zip(core, principal, input.zip, uploads::For::Importing)?)?;
     let import_id = record::new_id()?;
-    Ok(write_bundle(core, principal, &input.area_id, input.parent_id.as_deref(), bundle, &import_id, &|_| {})?.imported.into())
+    Ok(markdown::write(core, principal, &input.area_id, input.parent_id.as_deref(), read, &import_id, &|_| {})?.into())
 }
 
 pub fn start_import(core: &Core, principal: &Principal, input: ToImport) -> OpResult<running::ImportProgress> {
@@ -301,9 +306,9 @@ pub fn start_import(core: &Core, principal: &Principal, input: ToImport) -> OpRe
     check_target(core, principal, &input.area_id, input.parent_id.as_deref())?;
     let zip = take_zip(core, principal, input.zip, uploads::For::Importing)?;
     running::start(core, principal, move |core, principal, following| {
-        let bundle = markdown::read(open_taken(core, zip)?)?;
+        let read = markdown::read(open_taken(core, zip)?)?;
         let step = |step| following.step(step);
-        Ok(write_bundle(core, principal, &input.area_id, input.parent_id.as_deref(), bundle, following.import_id(), &step)?.imported)
+        markdown::write(core, principal, &input.area_id, input.parent_id.as_deref(), read, following.import_id(), &step)
     })
 }
 
@@ -412,7 +417,25 @@ pub(super) fn write_bundle(
         progress(Step::Writing { done: written as u32 + 1, total: to_write });
     }
     let imported = Imported { import_id: import_id.to_string(), entries, problems: created.problems, report_page_id: None };
-    Ok(Written { imported, pages: created.pages })
+    Ok(Written { imported, pages: created.pages, attachments: created.attachments.len() })
+}
+
+/// Creates an import's report as the Page `entry` beside what it imported,
+/// and records it as the import's report. Everything is created by then,
+/// so a report that cannot be is told in the answer, and the import stands.
+pub(super) fn write_report(core: &Core, principal: &Principal, import_id: &str, entry: NewEntry, markdown: String, imported: &mut Imported) -> Result<(), OpError> {
+    match tree::create_page(core, principal, tree::NewPage { entry, markdown: Some(markdown) }) {
+        Ok(page) => {
+            record::created(core, import_id, &page.output.id)?;
+            record::report(core, import_id, &page.output.id)?;
+            imported.report_page_id = Some(page.output.id);
+        }
+        Err(OpError::InvalidInput(message) | OpError::NotPermitted(message)) => {
+            imported.problems.push(Problem::new("Import report", format!("The report could not be created as a Page: {message}")));
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 /// How many Pages and Folders there are, with everything beneath them.
@@ -790,7 +813,9 @@ mod tests {
         );
 
         let (deploy, runbook) = (&imported.entries[0].id, &imported.entries[1].id);
-        assert_eq!(outline(&core, &grace, &area_id), ["Deploy", "Runbook"]);
+        // The file nobody refers to is left out, which the report tells.
+        assert_eq!(outline(&core, &grace, &area_id), ["Deploy", "Runbook", "Import report: Markdown files (2023-11-14)"]);
+        assert_eq!(problem_files(&imported), ["images/unused/old.png"]);
         let flow = attachments_of(&core, &grace, deploy);
         assert_eq!((flow[0].0.as_str(), flow[0].1.as_str()), ("flow.png", "a diagram"));
         let spec = attachments_of(&core, &grace, runbook);
@@ -823,7 +848,7 @@ mod tests {
 
         let imported = import(&core, &grace, ToImport { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content) }).unwrap().output;
 
-        assert_eq!(outline(&core, &grace, &area_id), ["Runbook"]);
+        assert_eq!(outline(&core, &grace, &area_id), ["Runbook", "Import report: Markdown files (2023-11-14)"]);
         let problems: Vec<_> = imported.problems.iter().map(|problem| problem.file.as_str()).collect();
         assert_eq!(problems, ["Guides/Broken.md"]);
         assert_eq!(imported.problems[0].message, "It is not Markdown in UTF-8, so it was left out.");
@@ -894,6 +919,8 @@ mod tests {
         let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported(&original)) }).unwrap().output;
 
         assert!(imported.problems.is_empty());
+        // An Export comes across without loss, so it leaves no report.
+        assert_eq!(imported.report_page_id, None);
         assert_eq!(outline(&core, &grace, &copy), outline(&core, &grace, &original));
         // The IDs are taken in this installation, so the copy has its own;
         // everything else reads the same.
@@ -931,6 +958,156 @@ mod tests {
 
         assert_eq!(outline(&core, &grace, &area_id), ["Runbook"]);
         assert!(imported.problems.is_empty());
+        assert_eq!(imported.report_page_id, None);
+    }
+
+    /// The report of an import from Markdown, which must have one.
+    fn report_of(core: &Core, reader: &Principal, imported: &Imported) -> String {
+        markdown_of(core, reader, imported.report_page_id.as_deref().expect("a report"))
+    }
+
+    /// The report's section under this heading, without the heading.
+    fn section<'a>(report: &'a str, heading: &str) -> Option<&'a str> {
+        let start = report.find(&format!("## {heading}\n\n"))? + heading.len() + 5;
+        let rest = &report[start..];
+        Some(rest[..rest.find("\n## ").unwrap_or(rest.len())].trim_end())
+    }
+
+    fn problem_files(imported: &Imported) -> Vec<&str> {
+        imported.problems.iter().map(|problem| problem.file.as_str()).collect()
+    }
+
+    #[test]
+    fn a_file_no_page_links_to_is_left_out_and_listed_in_a_report_beside_the_import() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let parent = tree::create_folder(&core, &grace, NewEntry { area_id: area_id.clone(), parent_id: None, title: "Imported".into() }).unwrap().output.id;
+        let files = [
+            ("Runbook.md", "Hi"),
+            ("notes.pdf", "a pdf"),
+            ("img/", ""),
+            ("__MACOSX/._notes.pdf", "mac"),
+            (".DS_Store", "mac"),
+            ("img/.DS_Store", "mac"),
+        ];
+
+        let imported = import(&core, &grace, ToImport { area_id: area_id.clone(), parent_id: Some(parent), zip: ZipGiven::sent(zip_of(&files)) }).unwrap().output;
+
+        assert_eq!(outline(&core, &grace, &area_id), ["Imported (folder)", "  Runbook", "  Import report: Markdown files (2023-11-14)"]);
+        assert_eq!(problem_files(&imported), ["notes.pdf"]);
+        let report = report_of(&core, &grace, &imported);
+        assert!(
+            report.starts_with("This Page tells what did not come across when a ZIP of Markdown files was imported on 2023-11-14. To undo the import, choose **Imports** in the menu of this Area."),
+            "{report}"
+        );
+        assert_eq!(
+            section(&report, "Summary"),
+            Some("- 1 Page, 0 Folders and 0 Attachments came across.\n- 0 files did not come across, 1 file was left out, 0 links lead nowhere and 0 Pages hold HTML kept as text.")
+        );
+        assert!(section(&report, "Files left out").unwrap().ends_with("\n\n- `notes.pdf`"), "{report}");
+        assert_eq!(section(&report, "Pages to check"), None);
+        assert_eq!(section(&report, "Did not come across"), None);
+    }
+
+    #[test]
+    fn a_page_with_links_that_lead_nowhere_or_html_kept_as_text_is_to_be_checked_and_keeps_its_content() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let runbook = "See [the list](./missing.md) and ![](img/gone.png).\n\n[Up](../../outside.md), [web](https://example.com), [mail](mailto:a@b.c), [](turtle:abc), [top](/api/x), [here](#top), [ok](ok.png).\n";
+        let files = [
+            ("Guides/Runbook.md", runbook),
+            ("Guides/ok.png", "png"),
+            ("Guides/Boxed.md", "A <div>box</div> and <span>x</span>."),
+            ("Guides/Plain.md", "<strong>a</strong> <em>b</em> <del>c</del> one<br>two <!-- note -->"),
+        ];
+
+        let imported = import_into(&core, &grace, &area_id, &files);
+
+        let page_id = |title: &str| imported.entries[0].children.iter().find(|entry| entry.title == title).unwrap().id.clone();
+        assert!(markdown_of(&core, &grace, &page_id("Runbook")).starts_with("See [the list](<./missing.md>) and ![](<img/gone.png>)."));
+        assert_eq!(markdown_of(&core, &grace, &page_id("Boxed")), "A \\<div\\>box\\</div\\> and \\<span\\>x\\</span\\>.\n");
+        let report = report_of(&core, &grace, &imported);
+        let to_check: Vec<&str> = section(&report, "Pages to check").unwrap().lines().filter(|line| line.starts_with("- [ ]")).collect();
+        assert_eq!(
+            to_check,
+            [
+                format!("- [ ] [Boxed](turtle:{}) (in Guides): Holds HTML kept as text.", page_id("Boxed")),
+                format!("- [ ] [Runbook](turtle:{}) (in Guides): Leads nowhere: `./missing.md`, `img/gone.png`, `../../outside.md`.", page_id("Runbook")),
+            ]
+        );
+        assert_eq!(problem_files(&imported), ["Guides/Runbook.md"; 3]);
+        assert_eq!(imported.problems[0].message, "Its link to ./missing.md leads to no file in the ZIP, so it leads nowhere.");
+        assert_eq!(imported.problems[1].message, "Its image img/gone.png leads to no file in the ZIP, so it shows nothing.");
+        assert!(section(&report, "Summary").unwrap().contains("3 links lead nowhere and 1 Page holds HTML kept as text."), "{report}");
+    }
+
+    #[test]
+    fn every_file_that_did_not_come_across_is_in_the_report_with_its_reason() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let content = zip_of_bytes(&[("Guides/Broken.md", b"caf\xe9 au lait"), ("Runbook.md", b"See [it](Guides/Broken.md)."), ("odd`name.csv", b"x")]);
+
+        let imported = import(&core, &grace, ToImport { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content) }).unwrap().output;
+
+        // The link to the file left out is not told again as leading nowhere.
+        assert_eq!(problem_files(&imported), ["Guides/Broken.md", "odd`name.csv"]);
+        let report = report_of(&core, &grace, &imported);
+        assert_eq!(section(&report, "Did not come across"), Some("- `Guides/Broken.md`: It is not Markdown in UTF-8, so it was left out."));
+        // A path holding a backtick still reads as written.
+        assert!(section(&report, "Files left out").unwrap().ends_with("- ``odd`name.csv``"), "{report}");
+    }
+
+    #[test]
+    fn the_report_lists_two_hundred_files_left_out_and_tells_how_many_more_while_the_answer_holds_all() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let names: Vec<String> = (0..250).map(|n| format!("data/{n:03}.csv")).collect();
+        let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x")).collect();
+        files.push(("Runbook.md", "Hi"));
+
+        let imported = import_into(&core, &grace, &area_id, &files);
+
+        assert_eq!(imported.problems.len(), 250);
+        let listed = section(&report_of(&core, &grace, &imported), "Files left out").unwrap().to_string();
+        assert_eq!(listed.lines().filter(|line| line.starts_with("- `")).count(), 200);
+        assert!(listed.ends_with("- `data/199.csv`\n\nAnd 50 more files were left out."), "{listed}");
+    }
+
+    #[test]
+    fn the_report_of_an_import_from_markdown_is_listed_and_stays_marked_once_the_import_is_undone() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let imported = import_into(&core, &grace, &area_id, &[("Runbook.md", "Hi"), ("notes.pdf", "a pdf")]);
+        let report_page_id = imported.report_page_id.clone().unwrap();
+
+        let listed = record::list_imports(&core, &grace, record::ImportsOfArea { area_id: area_id.clone() }).unwrap().output.imports;
+        record::undo_import(&core, &grace, record::ImportToUndo { import_id: imported.import_id.clone() }).unwrap();
+
+        assert_eq!(listed[0].report_page_id.as_deref(), Some(report_page_id.as_str()));
+        assert_eq!(listed[0].created_count, 1);
+        assert_eq!(outline(&core, &grace, &area_id), ["Import report: Markdown files (2023-11-14)"]);
+        assert!(markdown_of(&core, &grace, &report_page_id).starts_with("> [!WARNING]\n> This import was undone on 2023-11-14."));
+    }
+
+    #[test]
+    fn a_started_import_from_markdown_tells_the_same_report_and_problems_once_done() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let files = [("Runbook.md", "See [gone](gone.md)."), ("notes.pdf", "a pdf")];
+
+        let started = start_import(&core, &grace, ToImport { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(zip_of(&files)) }).unwrap().output;
+        let progress = get_import_progress(&core, &grace, running::OfImport { import_id: started.import_id }).unwrap().output;
+
+        let imported = progress.imported.unwrap();
+        assert!(imported.report_page_id.is_some());
+        assert_eq!(problem_files(&imported), ["notes.pdf", "Runbook.md"]);
+        assert!(report_of(&core, &grace, &imported).contains("`gone.md`"));
     }
 
     // What follows goes to `write_bundle` directly: it is the seam every
