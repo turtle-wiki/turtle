@@ -626,6 +626,8 @@ struct Builder {
     /// as `stand_in`, their number, and `stand_in` again.
     directives: Vec<String>,
     stand_in: char,
+    /// Whether HTML Turtle does not read was kept as visible text.
+    html_kept: bool,
 }
 
 impl Builder {
@@ -716,7 +718,11 @@ impl Builder {
             "</del>" => self.marks.strike = self.marks.strike.saturating_sub(1),
             "<br>" | "<br/>" | "<br />" => self.hard_break(),
             // Any other HTML is kept as visible text instead of being dropped.
-            _ => self.text(html, false),
+            _ => {
+                // What a Page link or Mention says is not shown, so HTML in it is not seen either.
+                self.html_kept |= self.turtle_link.is_none();
+                self.text(html, false)
+            }
         }
     }
 }
@@ -787,14 +793,26 @@ fn top_level(markdown: &str) -> Vec<TopLevel<'_>> {
 }
 
 pub fn from_markdown(markdown: &str) -> Vec<Block> {
+    from_markdown_telling_html(markdown).0
+}
+
+/// The Markdown read as `from_markdown` reads it, and whether it held HTML
+/// Turtle does not read, which is kept as visible text: anything but
+/// `<strong>`, `<em>`, `<del>`, `<br>` and comments.
+pub fn from_markdown_telling_html(markdown: &str) -> (Vec<Block>, bool) {
     let mut blocks = Vec::new();
+    let mut html_kept = false;
     for part in top_level(markdown) {
         match part {
-            TopLevel::Markdown(markdown) => blocks.extend(read_markdown(markdown)),
+            TopLevel::Markdown(markdown) => {
+                let (read, kept) = read_markdown(markdown);
+                blocks.extend(read);
+                html_kept |= kept;
+            }
             TopLevel::BlockDirective(source) => blocks.push(Block::UnknownDirective { source: source.to_string() }),
         }
     }
-    normalize(blocks)
+    (normalize(blocks), html_kept)
 }
 
 const OPTIONS: Options = Options::ENABLE_STRIKETHROUGH
@@ -837,7 +855,7 @@ fn inline_directives(markdown: &str) -> Vec<std::ops::Range<usize>> {
 
 /// Reads Markdown without block directives. Each directive in running text
 /// is read as a stand-in, so that what it holds is not read as Markdown.
-fn read_markdown(markdown: &str) -> Vec<Block> {
+fn read_markdown(markdown: &str) -> (Vec<Block>, bool) {
     let stand_in = ('\u{E000}'..='\u{F8FF}').find(|c| !markdown.contains(*c)).unwrap_or('\u{E000}');
     let mut replaced = markdown.to_string();
     let mut directives = Vec::new();
@@ -872,6 +890,7 @@ fn read_markdown(markdown: &str) -> Vec<Block> {
         callout_marker_end: None,
         directives,
         stand_in,
+        html_kept: false,
     };
 
     for (event, range) in Parser::new_ext(markdown, OPTIONS).into_offset_iter() {
@@ -1050,9 +1069,10 @@ fn read_markdown(markdown: &str) -> Vec<Block> {
     }
 
     b.close_implicit_paragraph();
+    let html_kept = b.html_kept;
     match b.stack.into_iter().next() {
-        Some(Frame::Root(blocks)) => blocks,
-        _ => Vec::new(),
+        Some(Frame::Root(blocks)) => (blocks, html_kept),
+        _ => (Vec::new(), html_kept),
     }
 }
 
@@ -1352,6 +1372,16 @@ mod tests {
                 text: String::new(),
             },
         ]);
+    }
+
+    #[test]
+    fn html_turtle_does_not_read_is_told_and_kept_as_text() {
+        for kept in ["A <div>box</div>.", "<span>x</span>", "<div>\nblock\n</div>\n", "| a |\n| --- |\n| <u>b</u> |\n"] {
+            assert!(from_markdown_telling_html(kept).1, "{kept}");
+        }
+        for read in ["<strong>a</strong> <em>b</em> <del>c</del>", "one<br>two", "a <!-- note --> b", "<!-- -->", "# <em>x</em>", "`<div>`", "&lt;div&gt;", "![<span>alt</span>](a.png)", "plain"] {
+            assert!(!from_markdown_telling_html(read).1, "{read}");
+        }
     }
 
     #[test]

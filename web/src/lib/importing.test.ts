@@ -210,3 +210,18 @@ test('what did not come across from Markdown is named file by file', async () =>
     duration: 30_000,
   })
 })
+
+test('when an import from Markdown leaves a report, the toast leads to it instead of listing what did not come across', async () => {
+  const problems = [{ file: 'notes.pdf', message: 'It is not Markdown, …' }]
+  const imported = { import_id: 'i1', entries: [], problems, report_page_id: 'r1' }
+  call.mockResolvedValueOnce(progress({})).mockResolvedValueOnce(progress({ stage: 'done', imported }))
+
+  await ended(importFromFile({ area_id: 'a1' }, zip, 'Wiki'))
+
+  const [title, options] = toast.warning.mock.calls[0] as [string, { id: string; description: string; action: { label: string; onClick: () => void } }]
+  expect(title).toBe('Imported KB.zip, but not all of it came across')
+  expect(options.description).toBe('The report beside the import lists what did not and the Pages to check.')
+  expect(options.action.label).toBe('Open report')
+  options.action.onClick()
+  expect(router.navigate).toHaveBeenCalledWith('/p/r1/import-report')
+})

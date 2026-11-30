@@ -286,9 +286,12 @@ beneath them. */
   entries: Entry[]
   /** The import as list_imports names it, to undo it with undo_import. */
   import_id: string
-  /** Each file that did not come across, with the reason. Empty when all did. */
+  /** Each file that did not come across, with the reason; for an import
+from Markdown also each file left out and each link that leads to no
+file in the ZIP. Empty when all came across. */
   problems: Problem[]
-  /** The Page holding the import's report, for an import from Confluence. */
+  /** The Page holding the import's report: for an import from Confluence,
+and for one from Markdown when something did not come across. */
   report_page_id?: string | null
 }
 
@@ -1378,7 +1381,7 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Export
   }
-  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. Needs the Write Role. */
+  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role. */
   import: {
     input: {
       area_id: string
@@ -1398,7 +1401,7 @@ kept for an hour, and an import uses it up. */
     }
     output: Imported
   }
-  /** Starts what import does and answers at once, before anything is read, with the import's ID; get_import_progress then tells how far it has got and, once it is done, what import answers with. Meant for large ZIPs, which take a while to bring in. Needs the Write Role. */
+  /** Starts what import does and answers at once, before anything is read, with the import's ID; get_import_progress then tells how far it has got and, once it is done, what import answers with, the Import report Page among it when something did not come across. Meant for large ZIPs, which take a while to bring in. Needs the Write Role. */
   start_import: {
     input: {
       area_id: string
