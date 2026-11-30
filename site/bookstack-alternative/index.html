@@ -67,6 +67,7 @@
       <nav class="site-nav" aria-label="Main">
         <a href="/alternatives" aria-current="page">Alternatives</a>
         <a href="/guides">Guides</a>
+        <a href="https://docs.turtle-wiki.app">Docs</a>
         <a href="https://github.com/turtle-wiki/turtle">GitHub</a>
         <a class="btn btn-primary btn-sm" href="https://demo.turtle-wiki.app">Try the demo</a>
       </nav>
@@ -140,18 +141,18 @@
         </figure>
 
         <h3>AI agents as first-class members</h3>
-        <p>Turtle has a built-in MCP server at <code>&lt;your-address&gt;/mcp</code>. Claude and other MCP clients connect through OAuth. An agent never gets more access than the member who connected it, and its edits show as, for example, "Demo Member via Claude". You can limit an agent to reading or to single areas.</p>
+        <p>Turtle has a <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">built-in MCP server</a> at <code>&lt;your-address&gt;/mcp</code>. Claude and other MCP clients connect through OAuth. An agent never gets more access than the member who connected it, and its edits show as, for example, "Demo Member via Claude". You can limit an agent to reading or to single areas.</p>
         <p>BookStack has a REST API. Community projects build MCP servers on it, but none ships with BookStack.</p>
         <figure class="shot">
           <img src="/assets/screenshots/03-connect-ai-mcp-address.webp" alt="Turtle Connect AI dialog with the MCP address and setup steps for Claude" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
 
         <h2 id="moving-from-bookstack">Moving from BookStack to Turtle</h2>
-        <p>BookStack exports books, chapters and pages as Markdown, and Turtle imports Markdown. Pages from BookStack's WYSIWYG editor can still contain some HTML after export, so check them after the move.</p>
+        <p>BookStack exports books, chapters and pages as Markdown, and Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a>. Pages from BookStack's WYSIWYG editor can still contain some HTML after export, so check them after the move.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with export as PDF or Markdown and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>
-        <p>Turtle runs as one binary or with <code>docker compose up -d</code>. To back up, stop Turtle and copy the data directory.</p>
+        <p>Turtle <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">runs as one binary</a> or with <code>docker compose up -d</code>. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">To back up</a>, stop Turtle and copy the data directory.</p>
 
         <h3>When BookStack is the better choice</h3>
         <ul>
@@ -240,6 +241,7 @@
           <h2 id="foot-product">Product</h2>
           <ul>
             <li><a href="https://demo.turtle-wiki.app">Try the demo</a></li>
+            <li><a href="https://docs.turtle-wiki.app">Documentation</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle">GitHub</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle/releases">Releases</a></li>
             <li><a href="/#waitlist">Hosted waitlist</a></li>

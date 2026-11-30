@@ -66,6 +66,7 @@
       <nav class="site-nav" aria-label="Main">
         <a href="/alternatives" aria-current="page">Alternatives</a>
         <a href="/guides">Guides</a>
+        <a href="https://docs.turtle-wiki.app">Docs</a>
         <a href="https://github.com/turtle-wiki/turtle">GitHub</a>
         <a class="btn btn-primary btn-sm" href="https://demo.turtle-wiki.app">Try the demo</a>
       </nav>
@@ -130,7 +131,7 @@
         <p>Turtle has one edition. Roles per area, export, the HTTP API and the MCP server all ship in the same AGPL code. No feature sits behind a licence key.</p>
 
         <h3>One binary instead of three services</h3>
-        <p>Turtle stores everything in SQLite plus a data folder. Start it with <code>docker compose up -d</code> or a ready-made binary. A backup means stopping Turtle and copying one directory. Docmost's compose file runs the app, PostgreSQL 18 and Redis 8, which means more to operate.</p>
+        <p>Turtle stores everything in SQLite plus a data folder. <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">Start it</a> with <code>docker compose up -d</code> or a ready-made binary. A <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">backup</a> means stopping Turtle and copying one directory. Docmost's compose file runs the app, PostgreSQL 18 and Redis 8, which means more to operate.</p>
 
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Area menu in Turtle with export as PDF or Markdown and Markdown import" width="870" height="504" loading="lazy" decoding="async">
@@ -144,7 +145,7 @@
         </figure>
 
         <h2 id="moving-from-docmost-to-turtle">Moving from Docmost to Turtle</h2>
-        <p>Docmost exports Markdown and HTML. Turtle imports Markdown into an area. Diagrams and comments have no counterpart in Turtle today. If you are coming from Confluence instead, see <a href="/guides/migrate-from-confluence">how to migrate from Confluence</a>.</p>
+        <p>Docmost exports Markdown and HTML. Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a> into an area. Diagrams and comments have no counterpart in Turtle today. If you are coming from Confluence instead, see <a href="/guides/migrate-from-confluence">how to migrate from Confluence</a>.</p>
 
         <h3>When Docmost is the better choice</h3>
         <p>Choose Docmost if your team lives in comments, draws diagrams inside pages, or needs groups and page-level permissions now. Its paid editions add databases (Bases), templates and integrations such as Jira and Microsoft 365. If you need SSO, SCIM or audit logs and can pay for a licence, Docmost covers that today. It is the more mature product with a larger community. Turtle is in an early phase, and its data format and API may change between releases until 1.0.</p>
@@ -228,6 +229,7 @@
           <h2 id="foot-product">Product</h2>
           <ul>
             <li><a href="https://demo.turtle-wiki.app">Try the demo</a></li>
+            <li><a href="https://docs.turtle-wiki.app">Documentation</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle">GitHub</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle/releases">Releases</a></li>
             <li><a href="/#waitlist">Hosted waitlist</a></li>

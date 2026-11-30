@@ -66,6 +66,7 @@
       <nav class="site-nav" aria-label="Main">
         <a href="/alternatives" aria-current="page">Alternatives</a>
         <a href="/guides">Guides</a>
+        <a href="https://docs.turtle-wiki.app">Docs</a>
         <a href="https://github.com/turtle-wiki/turtle">GitHub</a>
         <a class="btn btn-primary btn-sm" href="https://demo.turtle-wiki.app">Try the demo</a>
       </nav>
@@ -130,11 +131,11 @@
 
         <h2 id="why-teams-choose-turtle">Why teams choose Turtle</h2>
         <h3>You keep the wiki and the data</h3>
-        <p>Turtle is one binary. Data lives in SQLite plus an attachments folder, with no database server or external services. Backup means copying that folder.</p>
+        <p>Turtle is one binary. Data lives in SQLite plus an attachments folder, with no database server or external services. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">Backup</a> means copying that folder.</p>
         <p>You start it with <code>docker compose up -d</code> or a prebuilt binary for Linux or macOS.</p>
 
         <h3>AI agents work under your rules</h3>
-        <p>Turtle has a built-in MCP server. Claude and other MCP clients connect through OAuth. An agent never gets more access than the member who connected it, and its edits appear as, for example, "Demo Member via Claude".</p>
+        <p>Turtle has a <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">built-in MCP server</a>. Claude and other MCP clients connect through OAuth. An agent never gets more access than the member who connected it, and its edits appear as, for example, "Demo Member via Claude".</p>
         <p>You can limit an agent to reading or to specific areas. Rovo, by contrast, needs a paid Confluence Cloud plan and counts usage in credits.</p>
         <figure class="shot">
           <img src="/assets/screenshots/03-connect-ai-mcp-address.webp" alt="Connect AI screen in Turtle with the MCP address and setup steps for Claude" width="1450" height="840" loading="lazy" decoding="async">
@@ -144,7 +145,7 @@
         <p>Every page reads and writes as Markdown. Export an area as a Markdown ZIP with attachments, or as PDF. Editing is live, and versions can be restored.</p>
 
         <h2 id="moving-from-confluence">Moving from Confluence</h2>
-        <p>Turtle imports spaces from Confluence Data Center and from Confluence Cloud. The importer is part of release 0.3, "Moving in", which comes next, and you can already try the import in the <a href="https://demo.turtle-wiki.app">demo</a>.</p>
+        <p>Turtle imports spaces from Confluence Data Center and from Confluence Cloud. The importer is part of release 0.3, "Moving in", which comes next, and you can already try the import in the <a href="https://demo.turtle-wiki.app">demo</a>. The documentation explains <a href="https://docs.turtle-wiki.app/p/d1f210ed81fad2021692da1010a198c4/importing-from-confluence">how to import a space</a>.</p>
         <p>Pages and folders keep their tree, with attachments, links between pages, labels and mentions; some macros come across only approximately, and every import leaves an Import report and can be undone. In release 0.3, links between spaces come along too: to the Pages of a space you imported before, or back to Confluence for a space you have not moved yet, if you give the import the address of your Confluence.</p>
         <p>Timing matters on Data Center. Atlassian stopped selling it to new customers on 30 March 2026. Existing customers can buy or expand until 30 March 2028. On 28 March 2029 it reaches end of life and becomes read-only. Server support already ended on 15 February 2024. See the <a href="/guides/confluence-data-center-end-of-life">Confluence Data Center end-of-life guide</a> and the <a href="/guides/migrate-from-confluence">migration guide</a>.</p>
 
@@ -225,6 +226,7 @@
           <h2 id="foot-product">Product</h2>
           <ul>
             <li><a href="https://demo.turtle-wiki.app">Try the demo</a></li>
+            <li><a href="https://docs.turtle-wiki.app">Documentation</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle">GitHub</a></li>
             <li><a href="https://github.com/turtle-wiki/turtle/releases">Releases</a></li>
             <li><a href="/#waitlist">Hosted waitlist</a></li>
