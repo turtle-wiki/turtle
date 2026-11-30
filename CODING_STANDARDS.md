@@ -32,6 +32,10 @@ An import brings in all it can. What is wrong with one file, Page, Attachment, T
 
 People's edits arrive at an open Page at any moment. Code that reads a Page's content, changes it, and takes its unrecorded changes for a Version does all three under one `state` lock in `live.rs`, so an edit arriving in between can neither be undone nor credited to the wrong author.
 
+## The site says what a Release does
+
+`site/` is published when it is merged, ahead of the Release that holds the code merged with it. A claim on it about what Turtle does is true of a Release that is out, or names the Release it comes with. It promises no more than the feature gives: where something works only under a condition, such as an import order or an input the person has to give, the sentence says so or leaves the promise out.
+
 ## Comments say why
 
 A comment explains a reason, a constraint or a decision the code cannot show. Doc comments on operations and their input and output say what a caller needs to know, because they become the API and MCP descriptions.

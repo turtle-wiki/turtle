@@ -8,13 +8,14 @@ Confluence can hold more than Turtle does. Turtle keeps a Page to what Markdown 
 
 1. In Confluence, export the space as **CSV** or **XML**, with its attachments. Confluence Cloud recommends CSV. Both give a ZIP.
 2. In Turtle, open the menu of the Area, or of the Page or Folder to import beneath, and choose **Import from Confluence**. This needs the Write Role there.
-3. Choose the ZIP. Turtle shows how far the import has got while it runs.
+3. Choose the ZIP. If the space links to pages you are not importing, also enter the **Address of your Confluence**, such as `https://example.atlassian.net/wiki`: those links then lead to the pages in Confluence. [Links between spaces](#links-between-spaces) says more.
+4. Choose **Import**. Turtle shows how far the import has got while it runs.
 
 When the import is done, an **Import report** lies beside what it created, as a Page. It tells how much of the space came across, lists each Page that holds content to check, with what to look for, and names every file that was left out. Check a Page off in the list once you have looked at it.
 
 To undo an import, choose **Imports** in the menu of the Area and then **Undo**. Everything the import created moves to the Trash, from where each Page can be restored.
 
-To see the report without importing anything, call the operation `check_confluence_import` with the ZIP, through the HTTP API or as an Agent through MCP.
+To see the report without importing anything, call the operation `check_confluence_import` with the ZIP, through the HTTP API or as an Agent through MCP. Give it the same `confluence_url` as the import, so it reports each link as the import would make it.
 
 ## What comes across
 
@@ -22,7 +23,7 @@ Beside the content of each page:
 
 - **The tree.** Pages and folders keep their place and order. The XML export does not tell folders from pages, so a page without any content becomes a Folder; the CSV export tells them apart.
 - **Attachments.** The current version of each attachment becomes an Attachment of its Page. Images show where they showed, and links to a file go to the Attachment.
-- **Links between pages.** A link to a page of the same space becomes a Page link, which follows the Page when it is renamed or moved.
+- **Links between pages.** A link to a page of the same space becomes a Page link, which follows the Page when it is renamed or moved. So does a link to a page of a space that was imported before. [Links between spaces](#links-between-spaces) says what becomes of the others.
 - **Labels.** The global labels of a page become its Tags.
 - **Mentions.** A mention becomes a Mention of the Member or Guest with the same e-mail address, if the person importing can see them. This needs the XML export: the CSV export of Confluence Cloud names people only by an account ID, so there a mention becomes text.
 
@@ -68,7 +69,7 @@ Of the 54 kinds of Confluence content the import knows, 25 come across exactly, 
 | Table cell with more than text | A cell holding its text, line by line; lists become lines starting with a bullet. |
 | Link to a page with its own text | A Page link, shown with the Page's title instead of its own text. |
 | Link to a folder | Its text, without the link: Turtle links only to Pages. |
-| Link to a page outside the space | Its text, without the link: the page is not imported. |
+| Link to a page outside the space | A link to the page in Confluence, which works as long as Confluence does, if the import was given Confluence's address; otherwise its text, without the link. The page is not imported. |
 | Link to something else in Confluence | Its text, without the link. |
 | Image caption | A paragraph in italics after the image. |
 | Mention | The person's name after an @, as text, without an e-mail address: no Member or Guest has their address, or the export holds none. |
@@ -117,9 +118,21 @@ A space holds more than its pages. The import counts these in its report and lea
 - Databases
 <!-- end of what comes across -->
 
+## Links between spaces
+
+An export holds one space, and a link in it names the page it points at by space and title. Turtle remembers which Confluence page each imported Page came from, whatever the Page is renamed or moved to, so a link out of a space can still find its page:
+
+- **The page was imported before.** The link becomes a Page link. Only a Page that whoever imports may read counts, and none in the Trash or from an import that was undone. If the page was imported more than once, the link goes to the Page of the latest import.
+- **The page was not imported**, and you gave the address of your Confluence. The link leads to the page in Confluence, as `<address>/pages/viewpage.action?spaceKey=…&title=…`. It works as long as your Confluence does. The report counts it as approximate and lists its Page under the Pages to check. This also covers a link to a page of the same space that an export leaves out, such as an archived one.
+- **The page was not imported**, and you gave no address. The link keeps its text and loses its address.
+
+The address is the one your Confluence has in the browser: on Confluence Cloud it ends in `/wiki`, as in `https://example.atlassian.net/wiki`, on Data Center it is the site's own, such as `https://confluence.example.com`. The export does not hold it, so the import has to be told. Through the HTTP API or MCP it is the input `confluence_url`.
+
+To move several spaces that link to each other, import them one after another and give the address each time. Each space then links to the ones imported before it as Page links. Its links to spaces that follow later lead to Confluence, and stay that way: an import does not go back and change the Pages of earlier imports.
+
 ## Limits
 
-- **One space per export.** An export holding several spaces is refused. A link to a page in another space keeps its text and loses its address.
+- **One space per export.** An export holding several spaces is refused. Import the spaces one after another instead; [Links between spaces](#links-between-spaces) says what becomes of the links from one to another.
 - **Size.** A ZIP may be up to 2 GB, 200 MB on a demo, and each attachment up to 25 MB, unless whoever runs Turtle sets other limits with `TURTLE_MAX_IMPORT_MB` and `TURTLE_MAX_ATTACHMENT_MB`. A larger attachment is left out and named in the report, before anything is created. [Large spaces](#large-spaces) says what a large import needs.
 - **Access.** Space permissions and page restrictions are not imported. Who may read and change the imported Pages is decided by the Grants of the Area they are imported into.
 - **Who wrote what.** Every imported Page is created by whoever imports it, at the time of the import. Authors, dates and earlier versions stay in Confluence.

@@ -1429,9 +1429,12 @@ kept for an hour, and an import uses it up. */
     }
     output: ImportProgress
   }
-  /** Reads a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, and tells how much of it would come across into Turtle, without importing anything: how many pages, folders and attachments, each kind of element and macro found in the pages with how often, on which pages and what it becomes (exactly, approximately, as a placeholder naming it, or left out), the share of elements that come across exactly, what the space holds that is not imported, such as comments and page history, and which attachments are larger than this Turtle accepts, which whoever runs it can raise with TURTLE_MAX_ATTACHMENT_MB. Mentions are matched with the Members and Guests the caller may see. */
+  /** Reads a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, and tells how much of it would come across into Turtle, without importing anything: how many pages, folders and attachments, each kind of element and macro found in the pages with how often, on which pages and what it becomes (exactly, approximately, as a placeholder naming it, or left out), the share of elements that come across exactly, what the space holds that is not imported, such as comments and page history, and which attachments are larger than this Turtle accepts, which whoever runs it can raise with TURTLE_MAX_ATTACHMENT_MB. Mentions are matched with the Members and Guests the caller may see, and links to pages that are not in the export with the Pages of earlier imports the caller may read. Give confluence_url as for import_confluence, so links are reported as the import would make them. */
   check_confluence_import: {
     input: {
+      /** The address of the Confluence the space was exported from, as for
+import_confluence, to report links as the import would make them. */
+      confluence_url?: string | null
       /** The ZIP, in base64. Sent this way it is held in memory, so it may be
 200 MB at most, and no larger than a request may be: through MCP
 that is the largest file that can be attached. A larger ZIP is
@@ -1446,10 +1449,17 @@ kept for an hour, and an import uses it up. */
     }
     output: Coverage
   }
-  /** Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role. */
+  /** Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text; so spaces that link to each other are best imported one after another, with confluence_url. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role. */
   import_confluence: {
     input: {
       area_id: string
+      /** The address of the Confluence the space was exported from, such as
+`https://example.atlassian.net/wiki` on Confluence Cloud, where it
+ends in `/wiki`, or `https://confluence.example.com` on Data Center.
+The export does not hold it. With it, a link to a page that is not
+imported leads to that page in Confluence; without it, such a link
+keeps only its text. */
+      confluence_url?: string | null
       /** The ZIP, in base64. Sent this way it is held in memory, so it may be
 200 MB at most, and no larger than a request may be: through MCP
 that is the largest file that can be attached. A larger ZIP is
@@ -1470,6 +1480,13 @@ kept for an hour, and an import uses it up. */
   start_import_confluence: {
     input: {
       area_id: string
+      /** The address of the Confluence the space was exported from, such as
+`https://example.atlassian.net/wiki` on Confluence Cloud, where it
+ends in `/wiki`, or `https://confluence.example.com` on Data Center.
+The export does not hold it. With it, a link to a page that is not
+imported leads to that page in Confluence; without it, such a link
+keeps only its text. */
+      confluence_url?: string | null
       /** The ZIP, in base64. Sent this way it is held in memory, so it may be
 200 MB at most, and no larger than a request may be: through MCP
 that is the largest file that can be attached. A larger ZIP is

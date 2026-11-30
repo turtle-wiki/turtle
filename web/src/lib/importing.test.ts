@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { importConfluenceFromFile, importFromFile, stageOf } from './importing'
+import { confluenceAddressProblem, importConfluenceFromFile, importFromFile, stageOf } from './importing'
 import type { Coverage, ImportProgress } from './operations.gen'
 import { OperationError } from './ops'
 
@@ -82,6 +82,27 @@ test('a Confluence export is uploaded, its import started where asked and follow
   expect(options.action.label).toBe('Open report')
   options.action.onClick()
   expect(router.navigate).toHaveBeenCalledWith('/p/r1/import-report')
+})
+
+test('the address of the Confluence goes with the import when the person gave one, and not otherwise', async () => {
+  const imported = { import_id: 'i1', entries: [], problems: [], report_page_id: 'r1' }
+  call.mockResolvedValue(progress({ stage: 'done', coverage: coverage(), imported }))
+
+  await ended(importConfluenceFromFile({ area_id: 'a1' }, zip, 'Wiki', ' https://example.atlassian.net/wiki '))
+  await ended(importConfluenceFromFile({ area_id: 'a1' }, zip, 'Wiki', '  '))
+
+  expect(call).toHaveBeenNthCalledWith(1, 'start_import_confluence', { area_id: 'a1', upload_id: 'u1', confluence_url: 'https://example.atlassian.net/wiki' })
+  expect(call).toHaveBeenNthCalledWith(2, 'start_import_confluence', { area_id: 'a1', upload_id: 'u1' })
+})
+
+test('an address of a Confluence is a web address or left empty', () => {
+  const problem = 'Enter the address of your Confluence as its web address, such as https://example.atlassian.net/wiki, or leave it empty.'
+  for (const fine of ['', '  ', 'https://example.atlassian.net/wiki', 'http://confluence.example.com/', ' HTTPS://wiki.example.org:8443/confluence ']) {
+    expect(confluenceAddressProblem(fine), fine).toBeNull()
+  }
+  for (const wrong of ['example.atlassian.net/wiki', 'ftp://example.org', 'https://', 'https://exa mple.org', 'https://example.org/wiki?x=1', 'javascript:alert(1)']) {
+    expect(confluenceAddressProblem(wrong), wrong).toBe(problem)
+  }
 })
 
 test('the toast tells how much of the ZIP is uploaded and then how far the import has got', async () => {

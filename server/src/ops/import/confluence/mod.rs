@@ -10,11 +10,18 @@
 //! and not its history, drafts or what is in Confluence's trash. Each
 //! page's content is converted from Confluence's storage format (`storage`),
 //! and what was found in it is tallied for the report (`coverage`).
+//!
+//! An export holds one space, and names what a link points at by space key
+//! and title. So Turtle remembers which page each Page came from (`origin`):
+//! a link to a page of a space imported before becomes a Page link, and one
+//! to a page that was never imported leads to it in Confluence, if the
+//! importer told where that is.
 
 mod coverage;
 mod csv;
 mod dom;
 mod entities;
+mod origin;
 mod report;
 mod storage;
 mod xml;
@@ -34,12 +41,12 @@ use std::collections::{HashMap, HashSet};
 pub(in crate::ops) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "check_confluence_import",
-        "Reads a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, and tells how much of it would come across into Turtle, without importing anything: how many pages, folders and attachments, each kind of element and macro found in the pages with how often, on which pages and what it becomes (exactly, approximately, as a placeholder naming it, or left out), the share of elements that come across exactly, what the space holds that is not imported, such as comments and page history, and which attachments are larger than this Turtle accepts, which whoever runs it can raise with TURTLE_MAX_ATTACHMENT_MB. Mentions are matched with the Members and Guests the caller may see.",
+        "Reads a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, and tells how much of it would come across into Turtle, without importing anything: how many pages, folders and attachments, each kind of element and macro found in the pages with how often, on which pages and what it becomes (exactly, approximately, as a placeholder naming it, or left out), the share of elements that come across exactly, what the space holds that is not imported, such as comments and page history, and which attachments are larger than this Turtle accepts, which whoever runs it can raise with TURTLE_MAX_ATTACHMENT_MB. Mentions are matched with the Members and Guests the caller may see, and links to pages that are not in the export with the Pages of earlier imports the caller may read. Give confluence_url as for import_confluence, so links are reported as the import would make them.",
         check_confluence_import,
     );
     catalogue.add(
         "import_confluence",
-        "Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role.",
+        "Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text; so spaces that link to each other are best imported one after another, with confluence_url. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role.",
         import_confluence,
     );
     catalogue.add(
@@ -54,6 +61,10 @@ pub(in crate::ops) fn register(catalogue: &mut Catalogue) {
 pub struct ConfluenceExport {
     #[serde(flatten)]
     pub zip: ZipGiven,
+    /// The address of the Confluence the space was exported from, as for
+    /// import_confluence, to report links as the import would make them.
+    #[serde(default)]
+    pub confluence_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -64,6 +75,14 @@ pub struct ToImportFromConfluence {
     pub parent_id: Option<String>,
     #[serde(flatten)]
     pub zip: ZipGiven,
+    /// The address of the Confluence the space was exported from, such as
+    /// `https://example.atlassian.net/wiki` on Confluence Cloud, where it
+    /// ends in `/wiki`, or `https://confluence.example.com` on Data Center.
+    /// The export does not hold it. With it, a link to a page that is not
+    /// imported leads to that page in Confluence; without it, such a link
+    /// keeps only its text.
+    #[serde(default)]
+    pub confluence_url: Option<String>,
 }
 
 /// What an import from Confluence created, and how much came across.
@@ -86,14 +105,16 @@ pub struct ImportedFromConfluence {
 
 pub fn check_confluence_import(core: &Core, principal: &Principal, input: ConfluenceExport) -> OpResult<Coverage> {
     crate::ops::areas::signed_in(principal)?;
+    let confluence_url = confluence_url(input.confluence_url)?;
     // The upload stays after a check, to be imported.
-    Ok(read_export(core, principal, input.zip, For::Checking)?.coverage.into())
+    Ok(read_export(core, principal, input.zip, For::Checking, confluence_url)?.coverage.into())
 }
 
 pub fn import_confluence(core: &Core, principal: &Principal, input: ToImportFromConfluence) -> OpResult<ImportedFromConfluence> {
     // Access is checked before the ZIP is read, so a refused import reads nothing.
     check_target(core, principal, &input.area_id, input.parent_id.as_deref())?;
-    let read = read_export(core, principal, input.zip, For::Importing)?;
+    let confluence_url = confluence_url(input.confluence_url)?;
+    let read = read_export(core, principal, input.zip, For::Importing, confluence_url)?;
     let coverage = read.coverage.clone();
     let import_id = super::record::new_id()?;
     let imported = write(core, principal, &input.area_id, input.parent_id.as_deref(), read, &import_id, &|_| {})?;
@@ -103,13 +124,32 @@ pub fn import_confluence(core: &Core, principal: &Principal, input: ToImportFrom
 pub fn start_import_confluence(core: &Core, principal: &Principal, input: ToImportFromConfluence) -> OpResult<ImportProgress> {
     // A refused import is refused at once, not once it is running.
     check_target(core, principal, &input.area_id, input.parent_id.as_deref())?;
+    let confluence_url = confluence_url(input.confluence_url)?;
     let zip = take_zip(core, principal, input.zip, For::Importing)?;
     running::start(core, principal, move |core, principal, following| {
-        let read = read_taken(core, principal, zip)?;
+        let read = read_taken(core, principal, zip, confluence_url)?;
         following.read(&read.coverage);
         let step = |step| following.step(step);
         write(core, principal, &input.area_id, input.parent_id.as_deref(), read, following.import_id(), &step)
     })
+}
+
+/// The address of the Confluence a space was exported from, as the importer
+/// gave it, without a slash at its end; nothing if they gave none. It is the
+/// start of every link kept to Confluence, so anything but the address of a
+/// site, or of a path on one, is refused.
+fn confluence_url(given: Option<String>) -> Result<Option<String>, OpError> {
+    let Some(given) = given.map(|given| given.trim().to_string()).filter(|given| !given.is_empty()) else { return Ok(None) };
+    let lower = given.to_ascii_lowercase();
+    let host_onwards = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://"));
+    let host = host_onwards.map(|rest| rest.split('/').next().unwrap_or_default());
+    let plain = !given.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '<' | '>' | '"' | '?' | '#'));
+    if !plain || host.is_none_or(str::is_empty) {
+        return Err(OpError::InvalidInput(
+            "Give the address of your Confluence as its web address, such as https://example.atlassian.net/wiki, or leave it out.".into(),
+        ));
+    }
+    Ok(Some(given.trim_end_matches('/').to_string()))
 }
 
 /// Creates what was read, then the report on it as a Page beside it.
@@ -122,15 +162,21 @@ fn write(
     import_id: &str,
     progress: super::Progress,
 ) -> Result<super::Imported, OpError> {
-    let ReadExport { bundle, coverage, found } = read;
+    let ReadExport { bundle, coverage, space_key, found } = read;
     let written = write_bundle(core, principal, area_id, parent_id, bundle, import_id, progress)?;
-    let pages: Vec<report::Checked> = found
-        .into_iter()
-        .filter_map(|found| Some(report::Checked { page_id: written.pages.get(&found.key)?.clone(), path: found.path, tally: found.tally }))
-        .collect();
-    let date = super::record::date_of(core.now());
-    let markdown = report::markdown(&coverage, &pages, &written.imported.problems, &date);
+    let mut pages = Vec::new();
     let mut imported = written.imported;
+    for found in found {
+        let Some(page_id) = written.pages.get(&found.key) else { continue };
+        // The Page is there: one whose origin cannot be kept is told, and the rest goes on.
+        if let Err(error) = origin::record(core, import_id, page_id, &space_key, &found.origin) {
+            eprintln!("keeping where imported Page {page_id} came from failed: {error:?}");
+            imported.problems.push(super::Problem::new(found.key.clone(), "Turtle could not keep which Confluence page it came from, so a later import cannot point links at it."));
+        }
+        pages.push(report::Checked { page_id: page_id.clone(), path: found.path, tally: found.tally });
+    }
+    let date = super::record::date_of(core.now());
+    let markdown = report::markdown(&coverage, &pages, &imported.problems, &date);
     let entry = crate::ops::tree::NewEntry { area_id: area_id.into(), parent_id: parent_id.map(Into::into), title: report::title(&coverage, &date) };
     super::write_report(core, principal, import_id, entry, markdown, &mut imported)?;
     Ok(imported)
@@ -140,6 +186,8 @@ fn write(
 struct FoundOnPage {
     /// The page's key in the Bundle.
     key: String,
+    /// The page as Confluence knows it.
+    origin: origin::Origin,
     /// The titles of the pages and folders above it, from the top down.
     path: Vec<String>,
     tally: Tally,
@@ -149,16 +197,19 @@ struct FoundOnPage {
 struct ReadExport {
     bundle: Bundle,
     coverage: Coverage,
+    /// The space's key in Confluence.
+    space_key: String,
     /// What each page's content held, in the order the pages were read.
     found: Vec<FoundOnPage>,
 }
 
-fn read_export(core: &Core, principal: &Principal, zip: ZipGiven, purpose: For) -> Result<ReadExport, OpError> {
-    read_taken(core, principal, take_zip(core, principal, zip, purpose)?)
+fn read_export(core: &Core, principal: &Principal, zip: ZipGiven, purpose: For, confluence_url: Option<String>) -> Result<ReadExport, OpError> {
+    read_taken(core, principal, take_zip(core, principal, zip, purpose)?, confluence_url)
 }
 
-/// Reads the space from an export that was taken.
-fn read_taken(core: &Core, principal: &Principal, zip: ZipTaken) -> Result<ReadExport, OpError> {
+/// Reads the space from an export that was taken. `confluence_url` is where
+/// its Confluence is, if the importer told.
+fn read_taken(core: &Core, principal: &Principal, zip: ZipTaken, confluence_url: Option<String>) -> Result<ReadExport, OpError> {
     // Whom a mention can name: the Members and Guests the importer may see,
     // by e-mail address in lower case.
     let people_in_turtle: HashMap<String, String> = crate::ops::profiles::list_profiles(core, principal, crate::ops::accounts::Nothing {})?
@@ -172,7 +223,9 @@ fn read_taken(core: &Core, principal: &Principal, zip: ZipTaken) -> Result<ReadE
         Export::Xml(prefix) => (xml::read(&mut archive, &prefix)?, prefix),
         Export::Csv(prefix) => (csv::read(&mut archive, &prefix)?, prefix),
     };
-    Ok(space.into_bundle(core, people_in_turtle, archive, &prefix))
+    // What the space's content can point at outside the space.
+    let outside = storage::Lookup { people_in_turtle, earlier: origin::earlier(core, principal)?, confluence_url, ..storage::Lookup::default() };
+    Ok(space.into_bundle(core, outside, archive, &prefix))
 }
 
 /// Which form an export is in, and where in the ZIP it lies: at the top,
@@ -333,14 +386,9 @@ impl Labels {
 }
 
 impl Space {
-    fn into_bundle(self, core: &Core, people_in_turtle: HashMap<String, String>, mut archive: Archive, prefix: &str) -> ReadExport {
-        let mut lookup = storage::Lookup {
-            key: self.key.clone(),
-            people: self.people.clone(),
-            emails: self.emails.clone(),
-            people_in_turtle,
-            ..storage::Lookup::default()
-        };
+    /// `outside` holds what the content can point at outside the space.
+    fn into_bundle(self, core: &Core, outside: storage::Lookup, mut archive: Archive, prefix: &str) -> ReadExport {
+        let mut lookup = storage::Lookup { key: self.key.clone(), people: self.people.clone(), emails: self.emails.clone(), ..outside };
         // A page is known by its title, which is unique in a space, so
         // problems name it as people know it; the ID tells apart any two
         // the export holds with one title all the same.
@@ -426,9 +474,9 @@ impl Space {
             self.pages.iter().map(|page| (page.id.as_str(), (page.title.as_str(), page.parent.as_deref()))).collect();
         let found = found
             .into_iter()
-            .map(|(id, key, _, tally)| FoundOnPage { key, path: path_to(&parents, &id), tally })
+            .map(|(id, key, title, tally)| FoundOnPage { key, path: path_to(&parents, &id), tally, origin: origin::Origin { page_id: id, title } })
             .collect();
-        ReadExport { bundle: Bundle { source, entries, problems, archive }, coverage, found }
+        ReadExport { bundle: Bundle { source, entries, problems, archive }, coverage, space_key: self.key, found }
     }
 }
 
@@ -549,7 +597,7 @@ mod tests {
         let path = std::env::var("CONFLUENCE_EXPORT").expect("CONFLUENCE_EXPORT names the ZIP");
         let core = crate::ops::testing::fresh();
         let reader = crate::ops::testing::member(&core, "Reader", false);
-        let read = read_export(&core, &reader, uploaded_from(&core, &reader, &path), For::Checking).unwrap();
+        let read = read_export(&core, &reader, uploaded_from(&core, &reader, &path), For::Checking, None).unwrap();
         println!("{}", serde_json::to_string_pretty(&read.coverage).unwrap());
         for problem in &read.bundle.problems {
             println!("problem: {}: {}", problem.file, problem.message);
@@ -587,7 +635,7 @@ mod tests {
         let area_id = create_area(&core, &writer, NewArea { name: "Imported".into() }).unwrap().output.id;
         let zip = uploaded_from(&core, &writer, &path);
         told("uploaded");
-        let read = read_export(&core, &writer, zip, For::Importing).unwrap();
+        let read = read_export(&core, &writer, zip, For::Importing, None).unwrap();
         told(&format!("read {} Pages, {} Folders and {} Attachments", read.coverage.pages, read.coverage.folders, read.coverage.attachments));
         let stage = std::cell::Cell::new("");
         let step = |step| {
@@ -858,9 +906,9 @@ mod tests {
         let upload_id = crate::ops::import::uploads::uploaded(&core, &grace, &zip);
         let uploaded = || ZipGiven::uploaded(&upload_id);
 
-        let checked = check_confluence_import(&core, &grace, ConfluenceExport { zip: uploaded() }).unwrap().output;
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: uploaded() }).unwrap().output;
-        let again = check_confluence_import(&core, &grace, ConfluenceExport { zip: uploaded() }).unwrap_err();
+        let checked = check_confluence_import(&core, &grace, ConfluenceExport { zip: uploaded(), confluence_url: None }).unwrap().output;
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: uploaded(), confluence_url: None }).unwrap().output;
+        let again = check_confluence_import(&core, &grace, ConfluenceExport { zip: uploaded(), confluence_url: None }).unwrap_err();
 
         assert_eq!((checked.pages, checked.attachments), (4, 1));
         assert_eq!(outline(&core, &grace, &area_id)[..2], ["Home", "  Guides (folder)"]);
@@ -886,7 +934,7 @@ mod tests {
             &[("attachments/2/50/1", b"old flow"), ("attachments/2/50/2", b"the flow"), ("attachments/2/5/9", b"another")],
         );
 
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id, parent_id: None, zip: ZipGiven::sent(content) }).unwrap().output;
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id, parent_id: None, zip: ZipGiven::sent(content), confluence_url: None }).unwrap().output;
 
         let attached = list_attachments(&core, &grace, PageId { id: imported.entries[0].id.clone() }).unwrap().output.attachments;
         assert_eq!((attached[0].name.as_str(), attached[0].size), ("flow.png", 8));
@@ -906,7 +954,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let area_id = area(&core, &grace, "Wiki");
 
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content) })
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content), confluence_url: None })
             .unwrap()
             .output;
 
@@ -935,7 +983,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let area_id = area(&core, &grace, "Wiki");
 
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()) })
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()), confluence_url: None })
             .unwrap()
             .output;
 
@@ -968,7 +1016,7 @@ mod tests {
         let core = fresh();
         let grace = member(&core, "Grace", false);
 
-        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()) }).unwrap().output;
+        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()), confluence_url: None }).unwrap().output;
 
         assert_eq!(coverage.space, "Knowledge Base");
         assert_eq!((coverage.pages, coverage.folders, coverage.attachments), (4, 1, 1));
@@ -1004,7 +1052,7 @@ mod tests {
         let core = fresh();
         let grace = member(&core, "Grace", false);
 
-        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base_csv()) }).unwrap().output;
+        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base_csv()), confluence_url: None }).unwrap().output;
 
         assert_eq!((coverage.space.as_str(), coverage.pages, coverage.folders, coverage.attachments), ("Knowledge Base", 4, 1, 1));
         let not_imported: Vec<_> = coverage.not_imported.iter().map(|item| (item.what.as_str(), item.count)).collect();
@@ -1033,7 +1081,7 @@ mod tests {
             ("bodycontent.csv.gz", &table(&["body", "contentid", "bodytypeid"], &[])),
         ]);
 
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content) }).unwrap().output;
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content), confluence_url: None }).unwrap().output;
 
         assert_eq!(outline(&core, &grace, &area_id), ["Empty", "Import report: KB (2023-11-14)"]);
         assert!(imported.problems.is_empty(), "{:?}", imported.problems);
@@ -1055,7 +1103,7 @@ mod tests {
             ("bodycontent.csv.gz", &table(&["body", "contentid", "bodytypeid"], &[vec!["h1. Wiki markup", "2", "0"], vec![link, "2", "2"], vec!["", "3", "2"]])),
         ]);
 
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content) }).unwrap().output;
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(content), confluence_url: None }).unwrap().output;
 
         let (home, notes) = (&imported.entries[0].id, &imported.entries[1].id);
         assert_eq!(markdown_of(&core, &grace, home), format!("See [Notes](turtle:{notes}).\n"));
@@ -1068,7 +1116,7 @@ mod tests {
         let ken = member(&core, "Ken", false);
         let area_id = area(&core, &grace, "Wiki");
 
-        check_confluence_import(&core, &ken, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()) }).unwrap();
+        check_confluence_import(&core, &ken, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()), confluence_url: None }).unwrap();
 
         assert!(outline(&core, &grace, &area_id).is_empty());
     }
@@ -1081,8 +1129,8 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let area_id = area(&core, &grace, "Wiki");
 
-        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()) }).unwrap().output;
-        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id, parent_id: None, zip: ZipGiven::sent(knowledge_base()) })
+        let coverage = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(knowledge_base()), confluence_url: None }).unwrap().output;
+        let imported = import_confluence(&core, &grace, ToImportFromConfluence { area_id, parent_id: None, zip: ZipGiven::sent(knowledge_base()), confluence_url: None })
             .unwrap()
             .output;
 
@@ -1104,7 +1152,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let area_id = area(&core, &grace, "Wiki");
 
-        let started = start_import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()) })
+        let started = start_import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()), confluence_url: None })
             .unwrap()
             .output;
         let progress =
@@ -1126,7 +1174,7 @@ mod tests {
         let area_id = area(&core, &grace, "Wiki");
         crate::ops::testing::give_role(&core, &area_id, &ken, crate::ops::permissions::Role::Read);
 
-        let refused = import_confluence(&core, &ken, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()) }).unwrap_err();
+        let refused = import_confluence(&core, &ken, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()), confluence_url: None }).unwrap_err();
 
         assert_eq!(refused.kind(), "not_permitted");
         assert!(outline(&core, &grace, &area_id).is_empty());
@@ -1138,7 +1186,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let message = |files: &[(&str, &[u8])]| {
             let content = zip_of(files);
-            match check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(content) }).unwrap_err() {
+            match check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(content), confluence_url: None }).unwrap_err() {
                 OpError::InvalidInput(message) => message,
                 other => panic!("{other:?}"),
             }
@@ -1156,5 +1204,158 @@ mod tests {
             message(&[("entities.xml", b"<hibernate-generic><object class=\"Page\">")]),
             "The export's entities.xml could not be read. Export the space from Confluence again and choose the new ZIP."
         );
+    }
+
+    /// A space "Operations" (OPS) with one page, "Runbook", holding `storage`.
+    fn operations(storage: &str) -> String {
+        export(&[space("1", "OPS", "Operations"), page("90", "Runbook", None, None, Some("900")).xml(), body("900", "90", storage)], &[])
+    }
+
+    /// Links to "Deploy" of the space KB, by space key and title and by its page ID in a web address.
+    const TO_DEPLOY: &str = "<p>See <ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link> and <a href=\"https://wiki.example/wiki/spaces/KB/pages/20/Deploy\">Deploy</a>.</p>";
+    /// What those links read as when "Deploy" is no Page they can point at.
+    const TO_NO_PAGE: &str = "See Deploy and [Deploy](<https://wiki.example/wiki/spaces/KB/pages/20/Deploy>).\n";
+
+    fn import_with(core: &Core, by: &Principal, area_id: &str, content: String, confluence_url: Option<&str>) -> ImportedFromConfluence {
+        let input = ToImportFromConfluence { area_id: area_id.into(), parent_id: None, zip: ZipGiven::sent(content), confluence_url: confluence_url.map(Into::into) };
+        import_confluence(core, by, input).unwrap().output
+    }
+
+    /// The Page "Deploy" of an imported `knowledge_base`.
+    fn deploy_of(imported: &ImportedFromConfluence) -> String {
+        imported.entries[0].children[0].children[1].id.clone()
+    }
+
+    fn links_found(coverage: &Coverage) -> Vec<(&str, u32)> {
+        coverage.elements.iter().filter(|found| found.name.starts_with("link")).map(|found| (found.name.as_str(), found.count)).collect()
+    }
+
+    #[test]
+    fn a_link_into_a_space_imported_earlier_becomes_a_page_link_also_once_that_page_is_renamed_and_moved() {
+        use crate::ops::moves::{move_entry, MoveEntry, Place};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (wiki, ops) = (area(&core, &grace, "Wiki"), area(&core, &grace, "Ops"));
+        let deploy = deploy_of(&import_with(&core, &grace, &wiki, knowledge_base(), None));
+        crate::ops::tree::rename_page(&core, &grace, crate::ops::tree::RenameEntry { id: deploy.clone(), title: "Ship it".into() }).unwrap();
+        move_entry(&core, &grace, MoveEntry { id: deploy.clone(), to: Place { area_id: ops.clone(), parent_id: None, before_id: None } }).unwrap();
+
+        let checked = check_confluence_import(&core, &grace, ConfluenceExport { zip: ZipGiven::sent(operations(TO_DEPLOY)), confluence_url: None }).unwrap().output;
+        let imported = import_with(&core, &grace, &ops, operations(TO_DEPLOY), None);
+
+        assert_eq!(markdown_of(&core, &grace, &imported.entries[0].id), format!("See [Ship it](turtle:{deploy}) and [Ship it](turtle:{deploy}).\n"));
+        assert_eq!(links_found(&imported.coverage), [("link to a page", 2)]);
+        assert_eq!(links_found(&checked), links_found(&imported.coverage));
+    }
+
+    #[test]
+    fn a_link_takes_the_page_of_the_latest_import_and_none_that_is_in_the_trash_undone_or_not_the_importers_to_read() {
+        use crate::ops::import::record::{undo_import, ImportToUndo};
+        use crate::ops::trash::{move_to_trash, restore_from_trash, EntryId};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let (wiki, ops) = (area(&core, &grace, "Wiki"), area(&core, &grace, "Ops"));
+        crate::ops::testing::give_role(&core, &ops, &ken, crate::ops::permissions::Role::Write);
+        let first = import_with(&core, &grace, &wiki, knowledge_base(), None);
+        let second = import_with(&core, &grace, &wiki, knowledge_base(), None);
+        let runbook = |by: &Principal| markdown_of(&core, by, &import_with(&core, by, &ops, operations(TO_DEPLOY), None).entries[0].id);
+        let to = |deploy: &str| format!("See [Deploy](turtle:{deploy}) and [Deploy](turtle:{deploy}).\n");
+
+        assert_eq!(runbook(&grace), to(&deploy_of(&second)));
+        // Ken holds no Role on the Wiki, so to him neither Deploy is there.
+        assert_eq!(runbook(&ken), TO_NO_PAGE);
+
+        move_to_trash(&core, &grace, EntryId { id: deploy_of(&second) }).unwrap();
+        assert_eq!(runbook(&grace), to(&deploy_of(&first)));
+
+        undo_import(&core, &grace, ImportToUndo { import_id: first.import_id.clone() }).unwrap();
+        assert_eq!(runbook(&grace), TO_NO_PAGE);
+        // What an undone import created stays out, also once it is restored.
+        restore_from_trash(&core, &grace, EntryId { id: first.entries[0].id.clone() }).unwrap();
+        assert_eq!(runbook(&grace), TO_NO_PAGE);
+    }
+
+    #[test]
+    fn a_link_to_a_page_that_was_not_imported_leads_to_it_in_confluence_when_the_importer_gave_its_address() {
+        // One link names another space and a title that needs encoding; the
+        // other names no space, as a link to an archived page of this one does.
+        let storage = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Q&amp;A: R/3 + SAP? Über uns\" /></ac:link> \
+            <ac:link><ri:page ri:content-title=\"Old plan\" /></ac:link></p>";
+        let elsewhere = "https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB&title=Q%26A%3A+R%2F3+%2B+SAP%3F+%C3%9Cber+uns";
+        let archived = "https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=OPS&title=Old+plan";
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ops = area(&core, &grace, "Ops");
+
+        for confluence_url in ["https://example.atlassian.net/wiki", " https://example.atlassian.net/wiki/ "] {
+            let input = ConfluenceExport { zip: ZipGiven::sent(operations(storage)), confluence_url: Some(confluence_url.into()) };
+            let checked = check_confluence_import(&core, &grace, input).unwrap().output;
+            let imported = import_with(&core, &grace, &ops, operations(storage), Some(confluence_url));
+
+            let runbook = &imported.entries[0].id;
+            // Markdown writes the `&` of an address with a backslash before it, and reads it back without.
+            let markdown = markdown_of(&core, &grace, runbook);
+            assert_eq!(
+                markdown,
+                "[Q\\&A: R/3 + SAP? Über uns](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB\\&title=Q%26A%3A+R%2F3+%2B+SAP%3F+%C3%9Cber+uns>) \
+                 [Old plan](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=OPS\\&title=Old+plan>)\n"
+            );
+            let mut addresses = Vec::new();
+            crate::ops::export::for_each_inline(&mut crate::markdown::from_markdown(&markdown), &mut |inline| {
+                if let crate::model::Inline::Text { marks, .. } = inline {
+                    addresses.extend(marks.link.clone());
+                }
+            });
+            assert_eq!(addresses, [elsewhere, archived]);
+            assert_eq!(links_found(&imported.coverage), [("link to a page outside the space", 2)]);
+            assert_eq!(links_found(&checked), links_found(&imported.coverage));
+            let report = markdown_of(&core, &grace, imported.report_page_id.as_deref().unwrap());
+            assert!(report.contains(&format!("- [ ] [Runbook](turtle:{runbook}): Approximately: link to a page outside the space ×2.")), "{report}");
+        }
+    }
+
+    #[test]
+    fn without_the_address_of_confluence_a_link_to_a_page_that_was_not_imported_keeps_only_its_text() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ops = area(&core, &grace, "Ops");
+
+        let imported = import_with(&core, &grace, &ops, operations(TO_DEPLOY), None);
+
+        assert_eq!(markdown_of(&core, &grace, &imported.entries[0].id), TO_NO_PAGE);
+        assert_eq!(links_found(&imported.coverage), [("link to a page outside the space", 1), ("link", 1)]);
+    }
+
+    #[test]
+    fn an_address_of_confluence_that_is_no_web_address_is_refused_before_anything_is_read_or_created() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ops = area(&core, &grace, "Ops");
+        let zip = base64::engine::general_purpose::STANDARD.decode(operations(TO_DEPLOY)).unwrap();
+        let upload_id = crate::ops::import::uploads::uploaded(&core, &grace, &zip);
+        let importing = |confluence_url: &str| ToImportFromConfluence {
+            area_id: ops.clone(),
+            parent_id: None,
+            zip: ZipGiven::uploaded(&upload_id),
+            confluence_url: Some(confluence_url.into()),
+        };
+
+        for not_one in ["example.atlassian.net/wiki", "ftp://example.org/wiki", "javascript:alert(1)", "https://", "https://example.org/wiki?x=1", "https://exa mple.org"] {
+            let refused = import_confluence(&core, &grace, importing(not_one)).unwrap_err();
+            assert_eq!(
+                (refused.kind(), refused.message()),
+                ("invalid_input", "Give the address of your Confluence as its web address, such as https://example.atlassian.net/wiki, or leave it out."),
+                "{not_one}"
+            );
+            assert_eq!(start_import_confluence(&core, &grace, importing(not_one)).unwrap_err().kind(), "invalid_input");
+            let checking = ConfluenceExport { zip: ZipGiven::uploaded(&upload_id), confluence_url: Some(not_one.into()) };
+            assert_eq!(check_confluence_import(&core, &grace, checking).unwrap_err().kind(), "invalid_input");
+        }
+        assert!(outline(&core, &grace, &ops).is_empty());
+
+        // The upload was not used up by an import that was refused.
+        import_confluence(&core, &grace, importing("http://confluence.example.com")).unwrap();
+        assert_eq!(outline(&core, &grace, &ops)[0], "Runbook");
     }
 }

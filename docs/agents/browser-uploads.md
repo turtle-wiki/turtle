@@ -1,6 +1,6 @@
 # Choosing a file in the browser pane
 
-The browser pane cannot drive the operating system's file picker, so a button that opens it (Import Markdown, Import from Confluence, attaching a file) needs the file handed to the page instead. People choose the file in the picker as usual; this is only for trying it by hand.
+The browser pane cannot drive the operating system's file picker, so a button that opens it (Import Markdown, Choose ZIP… in the Import from Confluence dialog, attaching a file) needs the file handed to the page instead. People choose the file in the picker as usual; this is only for trying it by hand.
 
 1. Start a Turtle of your own (`scripts/try.sh`, or a `.claude/launch.json` entry running it) and sign in from the page by sending `seed-account.json` to `sign_in`, as `AGENTS.md` says.
 2. Serve the file to the page from a directory outside the repository, such as your scratchpad. The page needs CORS to read it:
