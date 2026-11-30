@@ -43,7 +43,7 @@ pub struct PageTitle {
 }
 
 pub fn get_page_titles(core: &Core, principal: &Principal, input: PagesToTitle) -> OpResult<PageTitles> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     let db = core.db();
     let mut pages: Vec<PageTitle> = Vec::new();
     for id in input.page_ids.into_iter().take(MAX_PAGES) {

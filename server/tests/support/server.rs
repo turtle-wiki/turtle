@@ -43,6 +43,8 @@ struct Settings {
     /// `TURTLE_CLIENT_ADDRESS_HEADER`.
     client_address_header: Option<String>,
     demo: DemoEnv,
+    /// `TURTLE_PUBLIC`, as written.
+    public: Option<String>,
 }
 
 /// `TURTLE_DEMO_EMAIL`, `TURTLE_DEMO_PASSWORD` and `TURTLE_DEMO_RESET_HOURS`,
@@ -108,6 +110,23 @@ impl TestServer {
     pub async fn start_with_client_address_header(name: &str) -> TestServer {
         let settings = Settings { client_address_header: Some(name.to_string()), ..Settings::default() };
         TestServer::start_with(None, settings).await
+    }
+
+    /// Starts a Public Turtle (`TURTLE_PUBLIC=true`), reached at `public_url` if given.
+    pub async fn start_public(public_url: Option<&str>) -> TestServer {
+        let settings = Settings { public: Some("true".into()), public_url: public_url.map(Into::into), ..Settings::default() };
+        TestServer::start_with(None, settings).await
+    }
+
+    /// Starts a Public Turtle that is also a Demo.
+    pub async fn start_public_demo(demo: DemoEnv) -> TestServer {
+        TestServer::start_with(None, Settings { public: Some("true".into()), demo, ..Settings::default() }).await
+    }
+
+    /// Starts a server with `TURTLE_PUBLIC` set to `value`, expecting it to
+    /// refuse to start, and returns what it wrote to its standard error.
+    pub async fn refuses_to_start_public(value: &str) -> String {
+        TestServer::refuses_to_start(Settings { public: Some(value.into()), ..Settings::default() }).await
     }
 
     /// Starts a server with these demo settings.
@@ -317,6 +336,7 @@ fn command(data_dir: &Path, saves: Option<&Arc<Mutex<Vec<Save>>>>, settings: &Se
         ("TURTLE_DEMO_EMAIL", settings.demo.email.clone()),
         ("TURTLE_DEMO_PASSWORD", settings.demo.password.clone()),
         ("TURTLE_DEMO_RESET_HOURS", settings.demo.reset_hours.clone()),
+        ("TURTLE_PUBLIC", settings.public.clone()),
         ("TURTLE_LOG_SAVES", saves.map(|_| "1".to_string())),
     ];
     for (name, value) in given {

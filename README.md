@@ -80,6 +80,7 @@ Turtle is configured with environment variables:
 | `TURTLE_DEMO_EMAIL` | unset | Makes Turtle a public demo, together with `TURTLE_DEMO_PASSWORD`: the email address of the demo Member, a Member without Workspace Admin whom anyone may sign in as. Every screen then says that this is a demo. |
 | `TURTLE_DEMO_PASSWORD` | unset | The demo Member's password. It is shown to everyone. |
 | `TURTLE_DEMO_RESET_HOURS` | unset | How many hours pass between resets of the demo, a whole number, for the notice on every screen. Only in demo mode. |
+| `TURTLE_PUBLIC` | `false` | `true` makes this a Public Turtle ([ADR-0015](docs/adr/0015-a-public-turtle-is-public-as-a-whole.md)): anyone can read every Area but the Personal Areas without an account, with its Pages, Attachments, Tags, search and PDF Export, and search engines find it through `/sitemap.xml`, `robots.txt` and the Pages' content written into their addresses. They never see Versions, Profiles or the Trash, and MCP still needs a Token. Writing still needs signing in, and every screen tells those signed in that the Turtle is public. Set `TURTLE_PUBLIC_URL` too, so search engines get its full addresses. Turning it off takes nothing off their indexes. A Turtle that is not public, or that is also a demo, refuses every crawler. |
 | `TURTLE_LOG_SAVES` | unset | When set, Turtle prints a line for each save of changed Pages and how long it took, to see whether saving keeps up. |
 
 For example:

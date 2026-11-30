@@ -127,7 +127,7 @@ pub(super) fn create_personal_area(db: &Connection, member_id: &str, now: i64) -
 }
 
 pub fn get_area(core: &Core, principal: &Principal, input: AreaId) -> OpResult<Area> {
-    signed_in(principal)?;
+    reading(principal)?;
     Ok(readable_area(&core.db(), principal, &input.id)?.into())
 }
 
@@ -206,7 +206,7 @@ pub(super) fn personal_area_of(db: &Connection, principal: &Principal) -> Result
 }
 
 pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<AreaList> {
-    signed_in(principal)?;
+    reading(principal)?;
     let db = core.db();
     let mut statement = db.prepare(
         "SELECT areas.id, areas.name, nodes.id, areas.personal_member_id IS NOT NULL
@@ -226,11 +226,41 @@ pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Ar
     Ok(AreaList { areas }.into())
 }
 
-/// Refuses nobody signed in: only Members and Agents work with Areas and Pages.
+/// What Turtle tells its operator as a Public Turtle starts: that it is
+/// public, and how many Areas anyone can read.
+pub fn public_announcement(core: &Core) -> Result<String, OpError> {
+    let count = list_areas(core, &Principal::PublicReader, Nothing {})?.output.areas.len();
+    let areas = match count {
+        0 => "no Area yet".to_string(),
+        1 => "1 Area".to_string(),
+        _ => format!("{count} Areas"),
+    };
+    let mut announcement = format!(
+        "This Turtle is public: anyone can read its Areas without an account ({areas}), and search engines find them. Personal Areas stay private."
+    );
+    if core.public_url().is_none() {
+        announcement.push_str(" Set TURTLE_PUBLIC_URL, so search engines are given its full addresses.");
+    }
+    Ok(announcement)
+}
+
+/// Refuses nobody signed in: only Members and Agents work with Areas and
+/// Pages, also in a Public Turtle.
 pub fn signed_in(principal: &Principal) -> Result<(), OpError> {
     match principal {
         Principal::Member { .. } | Principal::Agent { .. } => Ok(()),
-        Principal::Anonymous => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
+    }
+}
+
+/// Refuses nobody signed in, except to a Public Turtle, for what anyone
+/// may read there (ADR-0015): Areas, trees, Pages, Attachments, Tags,
+/// search and the PDF Export. What a node lets them read is up to
+/// `permissions::role_on`.
+pub fn reading(principal: &Principal) -> Result<(), OpError> {
+    match principal {
+        Principal::PublicReader => Ok(()),
+        _ => signed_in(principal),
     }
 }
 
@@ -240,7 +270,7 @@ pub fn signed_in_member<'a>(principal: &'a Principal, refusal: &str) -> Result<&
     match principal {
         Principal::Member { id, .. } => Ok(id),
         Principal::Agent { .. } => Err(OpError::NotPermitted(refusal.into())),
-        Principal::Anonymous => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
@@ -456,6 +486,29 @@ mod tests {
         assert_eq!(refused.kind(), "not_permitted");
         let refused = list_areas(&core, &Principal::Anonymous, Nothing {}).unwrap_err();
         assert_eq!(refused.kind(), "not_permitted");
+    }
+
+    #[test]
+    fn nobody_signed_in_reads_every_area_of_a_public_turtle_but_the_personal_areas() {
+        let mut core = fresh();
+        core.core.set_public(true);
+        let grace = member(&core, "Grace", false);
+        create_area(&core, &grace, named("Handbook")).unwrap();
+        create_area(&core, &grace, named("API")).unwrap();
+        let personal = personal_area(&core, &grace);
+
+        assert_eq!(
+            listed(&core, &Principal::PublicReader),
+            [("API".into(), false, Role::Read), ("Handbook".into(), false, Role::Read)]
+        );
+        let hidden = get_area(&core, &Principal::PublicReader, AreaId { id: personal }).unwrap_err();
+        assert_eq!((hidden.kind(), hidden.message()), ("not_found", "There is no such Area."));
+        let refused = create_area(&core, &Principal::PublicReader, named("Mine")).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("not_permitted", "Sign in first."));
+        assert_eq!(
+            public_announcement(&core).unwrap(),
+            "This Turtle is public: anyone can read its Areas without an account (2 Areas), and search engines find them. Personal Areas stay private. Set TURTLE_PUBLIC_URL, so search engines are given its full addresses."
+        );
     }
 
     #[test]

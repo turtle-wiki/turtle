@@ -6,6 +6,7 @@ let setupRequired = $state(false)
 let sendsMail = $state(false)
 let member = $state.raw<Member | null>(null)
 let demo = $state.raw<Demo | null>(null)
+let isPublic = $state(false)
 let release = $state.raw<Release | null>(null)
 let limits = $state.raw<Limits | null>(null)
 
@@ -28,6 +29,14 @@ export const session = {
   get demo() {
     return demo
   },
+  /** Whether this is a Public Turtle: anyone can read it without an account, and search engines find it. */
+  get public() {
+    return isPublic
+  },
+  /** Whether someone reads a Public Turtle without an account: they can read, and nothing else. */
+  get reader() {
+    return isPublic && member === null
+  },
   /** Which Release of Turtle this is; null until someone is signed in. */
   get release() {
     return release
@@ -43,6 +52,7 @@ export const session = {
     sendsMail = current.sends_mail
     member = current.member ?? null
     demo = current.demo ?? null
+    isPublic = current.public
     release = current.release ?? null
     limits = current.limits ?? null
     loaded = true

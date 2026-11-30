@@ -54,7 +54,7 @@ pub struct PageTags {
 }
 
 pub fn list_tags(core: &Core, principal: &Principal, _input: Nothing) -> OpResult<TagsInUse> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     let db = core.db();
     // Hidden is not found: a Tag counts only on Pages the caller can read, so
     // one carried by no such Page is never named.

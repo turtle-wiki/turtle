@@ -66,6 +66,9 @@ pub struct Session {
     /// Present when this Turtle is a Demo, which is reset from time to time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub demo: Option<Demo>,
+    /// Whether this is a Public Turtle: anyone may read every Area but the
+    /// Personal Areas without an account, and search engines find it.
+    pub public: bool,
     /// Which Release of Turtle this is, told only to those signed in: a
     /// stranger would learn which Release to attack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -134,7 +137,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         _ => None,
     };
     let member = match principal {
-        Principal::Anonymous | Principal::Agent { .. } => None,
+        Principal::Anonymous | Principal::PublicReader | Principal::Agent { .. } => None,
         Principal::Member { id, .. } => Some(
             db.query_row(
                 "SELECT id, name, email, workspace_admin FROM members WHERE id = ?1",
@@ -149,8 +152,9 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         member,
         agent,
         demo: core.demo().map(|settings| demo_for_everyone(core, &db, settings)).transpose()?,
-        release: (!matches!(principal, Principal::Anonymous)).then(|| crate::release::RELEASE.clone()),
-        limits: (!matches!(principal, Principal::Anonymous))
+        public: core.is_public(),
+        release: (!principal.is_anonymous()).then(|| crate::release::RELEASE.clone()),
+        limits: (!principal.is_anonymous())
             .then(|| Limits { attachment_bytes: core.attachment_limit(), import_bytes: core.import_limit() }),
     }
     .into())
@@ -429,6 +433,7 @@ mod tests {
                 member: None,
                 agent: None,
                 demo: None,
+                public: false,
                 release: None,
                 limits: None,
             }

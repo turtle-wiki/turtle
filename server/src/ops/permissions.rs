@@ -151,6 +151,16 @@ pub fn in_trash(db: &Connection, node_id: &str) -> rusqlite::Result<bool> {
 /// The Role the Member or Agent behind a principal holds on a node, whatever
 /// Token they act through.
 fn owners_role_on(db: &Connection, principal: &Principal, node_id: &str) -> rusqlite::Result<Option<Role>> {
+    // Anyone reads a Public Turtle, but no Personal Area in it (ADR-0015).
+    if matches!(principal, Principal::PublicReader) {
+        let in_other_area: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM nodes JOIN areas ON areas.id = nodes.area_id
+                            WHERE nodes.id = ?1 AND areas.personal_member_id IS NULL)",
+            [node_id],
+            |row| row.get(0),
+        )?;
+        return Ok(in_other_area.then_some(Role::Read));
+    }
     let holders = holders_of(db, principal)?;
     if holders.is_empty() {
         return Ok(None);
@@ -259,6 +269,16 @@ pub fn readable_through(db: &Connection, principal: &Principal) -> rusqlite::Res
 fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     let (holders, member_id) = match principal {
         Principal::Anonymous => return Ok(Vec::new()),
+        // Like `owners_role_on`: every node that governs any Area's Pages,
+        // but none of a Personal Area.
+        Principal::PublicReader => {
+            let mut statement = db.prepare(
+                "SELECT nodes.id FROM nodes JOIN areas ON areas.id = nodes.area_id
+                 WHERE (nodes.parent_id IS NULL OR EXISTS (SELECT 1 FROM grants WHERE grants.node_id = nodes.id))
+                   AND areas.personal_member_id IS NULL",
+            )?;
+            return statement.query_map([], |row| row.get(0))?.collect();
+        }
         Principal::Member { id, workspace_admin: true, .. } => {
             let mut statement = db.prepare(
                 "SELECT nodes.id FROM nodes JOIN areas ON areas.id = nodes.area_id
@@ -295,7 +315,7 @@ pub fn is_guest(db: &Connection, principal: &Principal) -> rusqlite::Result<bool
 /// those to all Members, a Guest's own alone, or a standalone Agent's own alone.
 fn holders_of(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     Ok(match principal {
-        Principal::Anonymous => Vec::new(),
+        Principal::Anonymous | Principal::PublicReader => Vec::new(),
         Principal::Member { id, .. } if is_guest(db, principal)? => vec![Holder::Member(id.clone()).stored()],
         Principal::Member { id, .. } => vec![Holder::Member(id.clone()).stored(), Holder::AllMembers.stored()],
         Principal::Agent { id, .. } => vec![Holder::Agent(id.clone()).stored()],

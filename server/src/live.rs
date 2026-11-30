@@ -542,6 +542,23 @@ fn unused(page: &Arc<OpenPage>) -> Option<MutexGuard<'_, PageState>> {
     (state.connections == 0 && state.unrecorded.is_none()).then_some(state)
 }
 
+/// What of a frame for the editors reaches someone not signed in, reading a
+/// Public Turtle: the content and the Tags, but nobody's presence and no
+/// Agent's name. Who is editing or wrote a change is not theirs to know, as
+/// they are not told a Page's authors (ADR-0015); a Mention in the content
+/// still shows its name. An Agent's change arrives as a plain update.
+pub fn for_public_reader(frame_data: &[u8]) -> Option<Vec<u8>> {
+    match frame_data.split_first() {
+        Some((&FRAME_PRESENCE | &FRAME_PRESENCE_REQUEST, _)) => None,
+        Some((&FRAME_AGENT_UPDATE, mut payload)) => {
+            let length = read_varuint(&mut payload)?;
+            let update = payload.get(usize::try_from(length).ok()?..)?;
+            Some(frame(FRAME_UPDATE, update))
+        }
+        _ => Some(frame_data.to_vec()),
+    }
+}
+
 /// A `FRAME_AGENT_UPDATE` frame: the Agent, then its update.
 fn agent_update_frame(agent: &serde_json::Value, update: &[u8]) -> Vec<u8> {
     let agent = agent.to_string();
@@ -617,4 +634,20 @@ fn each_open(
         }
     }
     first_failure.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_public_reader_gets_content_and_tags_but_no_presence_and_no_agent_name() {
+        let update = [7u8, 8, 9];
+        let agent = serde_json::json!({"agent": "Reviewer", "for": "Grace Hopper"});
+        assert_eq!(for_public_reader(&agent_update_frame(&agent, &update)), Some(frame(FRAME_UPDATE, &update)));
+        assert_eq!(for_public_reader(&frame(FRAME_UPDATE, &update)), Some(frame(FRAME_UPDATE, &update)));
+        assert_eq!(for_public_reader(&frame(FRAME_TAGS, b"[\"Runbook\"]")), Some(frame(FRAME_TAGS, b"[\"Runbook\"]")));
+        assert_eq!(for_public_reader(&frame(FRAME_PRESENCE, b"\x01\x05\x01\x04null")), None);
+        assert_eq!(for_public_reader(&[FRAME_PRESENCE_REQUEST]), None);
+    }
 }

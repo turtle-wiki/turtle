@@ -48,7 +48,7 @@ pub struct PdfExport {
 }
 
 pub fn export_pdf(core: &Core, principal: &Principal, input: ToExportPdf) -> OpResult<PdfExport> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     // What is in the PDF is decided under one lock, so the tree is seen as
     // it was at one moment; the content is read afterwards, as each Page is now.
     let (name, entries, look, fonts, logo) = {

@@ -5,8 +5,11 @@
    * of the sidebar, the same on every screen.
    */
   import QuickNotes from '../components/QuickNotes.svelte'
+  import AreaMark from '../components/AreaMark.svelte'
   import RecentPages from '../components/RecentPages.svelte'
   import { navigation } from '../lib/navigation.svelte'
+  import { router } from '../lib/router.svelte'
+  import { areaAddress } from '../lib/routes'
   import { session } from '../lib/session.svelte'
 
   // Quick Notes land in the Personal Area, so whoever has none gets no box.
@@ -17,15 +20,40 @@
   $effect(() => {
     document.title = 'Turtle'
   })
+
+  // Someone reading a Public Turtle without an account starts in its Areas,
+  // and in the Area itself when there is only one.
+  $effect(() => {
+    const areas = navigation.areas
+    if (session.reader && areas?.length === 1) router.replace(areaAddress(areas[0].id, areas[0].name))
+  })
 </script>
 
 <main>
-  {#if personal && session.member}
+  {#if session.reader}
+    {#if navigation.areas && navigation.areas.length !== 1}
+      <h1 class="heading">Areas</h1>
+      {#if navigation.areas.length === 0}
+        <p class="hint">Nothing here can be read without an account yet.</p>
+      {:else}
+        <ul class="areas">
+          {#each navigation.areas as area (area.id)}
+            {@const address = areaAddress(area.id, area.name)}
+            <li>
+              <a href={address} onclick={event => router.follow(event, address)}><AreaMark {area} /> {area.name}</a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+  {:else if personal && session.member}
     <QuickNotes {personal} memberId={session.member.id} onsaved={() => recent?.load()} />
   {:else if navigation.areas}
     <p class="hint">Open an Area in the sidebar, or press {mac ? '⌘K' : 'Ctrl K'} to search every Area.</p>
   {/if}
-  <RecentPages bind:this={recent} />
+  {#if !session.reader}
+    <RecentPages bind:this={recent} />
+  {/if}
 </main>
 
 <style>
@@ -33,6 +61,36 @@
     max-width: calc(var(--width-start) + 2 * var(--space-6));
     margin: 0 auto;
     padding: var(--space-start-top) var(--space-6) var(--space-16);
+  }
+
+  .heading {
+    margin: 0 0 var(--space-4);
+    font-size: var(--text-h2);
+    font-weight: var(--weight-strong);
+    letter-spacing: var(--tracking-heading);
+  }
+
+  .areas {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .areas a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-m);
+    font-size: var(--text-m);
+    text-decoration: none;
+  }
+
+  .areas a:hover {
+    background: var(--color-hover);
   }
 
   .hint {

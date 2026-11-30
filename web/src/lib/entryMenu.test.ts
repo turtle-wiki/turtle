@@ -21,6 +21,11 @@ test('a Folder has no address of its own, so it offers no link', () => {
   expect(entryMenuItems('folder', 'read')).toEqual(['export-pdf', 'export-markdown'])
 })
 
+test('someone reading a Public Turtle without an account gets no Markdown export, which needs signing in', () => {
+  expect(entryMenuItems('page', 'read', false)).toEqual(['copy-link', 'export-pdf'])
+  expect(entryMenuItems('folder', 'read', false)).toEqual(['export-pdf'])
+})
+
 const page = { id: 'p1', title: 'Deploying to production' }
 
 test('copying a link puts the Page’s full address on the clipboard and says so', async () => {

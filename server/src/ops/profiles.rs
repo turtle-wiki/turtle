@@ -134,7 +134,7 @@ pub struct MentionedPerson {
 }
 
 pub fn get_mentioned_people(core: &Core, principal: &Principal, input: PeopleToName) -> OpResult<MentionedPeople> {
-    Sight::of(&core.db(), principal)?;
+    Sight::of_mentions(&core.db(), principal)?;
     // Read before the database is taken again, as the live Pages take their own locks.
     let in_page: HashSet<String> = match &input.page_id {
         Some(page_id) => {
@@ -144,7 +144,7 @@ pub fn get_mentioned_people(core: &Core, principal: &Principal, input: PeopleToN
         None => HashSet::new(),
     };
     let db = core.db();
-    let sight = Sight::of(&db, principal)?;
+    let sight = Sight::of_mentions(&db, principal)?;
     let mut people: Vec<MentionedPerson> = Vec::new();
     for id in input.person_ids.into_iter().take(MAX_PEOPLE) {
         if people.iter().any(|person| person.id == id) {
@@ -170,19 +170,36 @@ enum Sight {
     /// can reach at least one Area or Subtree they reach. Each is named by
     /// the node whose Grants govern it.
     Sharing(HashSet<String>),
+    /// Nobody signed in to a Public Turtle sees no Profile: a Mention in a
+    /// Page they read names the person, and nothing more (ADR-0015).
+    Nobody,
 }
 
 impl Sight {
     fn of(db: &Connection, principal: &Principal) -> Result<Sight, OpError> {
         match principal {
-            Principal::Anonymous => Err(OpError::NotPermitted("Sign in first.".into())),
+            Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
             Principal::Member { .. } if !permissions::is_guest(db, principal)? => Ok(Sight::Everyone),
             Principal::Member { .. } | Principal::Agent { .. } => Ok(Sight::Sharing(reach(db, principal)?)),
         }
     }
 
+    /// Whose Profiles a caller sees beside the names of the people a Page
+    /// they read mentions: nobody signed in to a Public Turtle gets those
+    /// names and no Profile, so no picture and no email address.
+    fn of_mentions(db: &Connection, principal: &Principal) -> Result<Sight, OpError> {
+        match principal {
+            Principal::PublicReader => Ok(Sight::Nobody),
+            _ => Sight::of(db, principal),
+        }
+    }
+
     fn sees(&self, db: &Connection, viewer: &Principal, person: &Profile) -> rusqlite::Result<bool> {
-        let Sight::Sharing(reached) = self else { return Ok(true) };
+        let reached = match self {
+            Sight::Everyone => return Ok(true),
+            Sight::Nobody => return Ok(false),
+            Sight::Sharing(reached) => reached,
+        };
         if matches!(viewer, Principal::Member { id, .. } if *id == person.id) {
             return Ok(true);
         }

@@ -107,7 +107,7 @@
     return () => clearInterval(ticking)
   })
 
-  // The app shows Pages only to a signed-in Member.
+  // Someone reading a Public Turtle without an account has no name; Turtle passes on no presence of theirs.
   const person = currentPerson(session.member?.name ?? 'Unknown', session.member?.id)
   const doc = new Y.Doc()
   const connection = new Connection(
@@ -200,17 +200,22 @@
       </div>
     {/if}
     <div class="side">
-      <People awareness={connection.awareness} {working} />
+      <!-- Someone reading a Public Turtle without an account sees nobody, and no Versions or Markdown, which need signing in. -->
+      {#if !session.reader}
+        <People awareness={connection.awareness} {working} />
+      {/if}
       <ConnectionStatus {status} />
-      {#if editor}
+      {#if editor && !session.reader}
         <!-- People never see Markdown unless they ask for it: this is that switch. -->
         <button type="button" class="btn ghost" aria-pressed={markdownShown} onclick={() => (markdownShown = !markdownShown)}>
           Markdown
         </button>
       {/if}
-      <button type="button" class="btn ghost" aria-pressed={versionsShown} onclick={() => (versionsShown = !versionsShown)}>
-        Versions
-      </button>
+      {#if !session.reader}
+        <button type="button" class="btn ghost" aria-pressed={versionsShown} onclick={() => (versionsShown = !versionsShown)}>
+          Versions
+        </button>
+      {/if}
     </div>
   </header>
 
@@ -225,13 +230,18 @@
               <time datetime={new Date(edited.at * 1000).toISOString()} title={exactTime(edited.at)}>
                 {relativeTime(edited.at, now)}
               </time>
-              by
-              {#each edited.by as author, index}{joiner(index, edited.by.length)}<span class:agent={author.kind !== 'member'}
-                  >{authorName(author)}</span
-                >{:else}someone who is no longer here{/each}
+              <!-- Someone without an account is not told who wrote it. -->
+              {#if !session.reader}
+                by
+                {#each edited.by as author, index}{joiner(index, edited.by.length)}<span class:agent={author.kind !== 'member'}
+                    >{authorName(author)}</span
+                  >{:else}someone who is no longer here{/each}
+              {/if}
             </span>
           {/if}
-          {#if !editable}
+          {#if session.reader}
+            <span class="role">Sign in to change this Page</span>
+          {:else if !editable}
             <span class="role">You can read this Page but not change it</span>
           {/if}
         </p>

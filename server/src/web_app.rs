@@ -36,6 +36,11 @@ async fn serve(State(files): State<&'static [File]>, method: Method, uri: Uri) -
     if NOT_SCREENS.contains(&first) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    shell(files)
+}
+
+/// The web app itself, as every address of a screen is answered.
+pub fn shell(files: &'static [File]) -> Response {
     match find(files, "index.html") {
         Some(app) => file_response(app),
         None => (
@@ -44,6 +49,12 @@ async fn serve(State(files): State<&'static [File]>, method: Method, uri: Uri) -
         )
             .into_response(),
     }
+}
+
+/// The web app's HTML, for content to be written into; None in a build
+/// without the web app.
+pub fn shell_html(files: &'static [File]) -> Option<String> {
+    find(files, "index.html").map(|(_, content)| String::from_utf8_lossy(content).into_owned())
 }
 
 fn find(files: &'static [File], name: &str) -> Option<File> {

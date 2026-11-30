@@ -12,6 +12,7 @@ mod model;
 mod oauth;
 mod ops;
 mod pdf;
+mod public_turtle;
 mod public_url;
 mod release;
 mod search;
@@ -135,6 +136,9 @@ async fn main() -> anyhow::Result<()> {
     let demo_reset_hours = std::env::var("TURTLE_DEMO_RESET_HOURS").ok();
     let demo = demo::from_settings(demo_email.as_deref(), demo_password.as_deref(), demo_reset_hours.as_deref())?;
 
+    // A Public Turtle is read by anyone without an account (ADR-0015).
+    let public = public_turtle::from_setting(std::env::var("TURTLE_PUBLIC").ok().as_deref())?;
+
     // The largest ZIP that can be imported. Anyone can sign in to a Demo and
     // upload one that large to its disk, so a Demo takes less unless its
     // operator says otherwise.
@@ -159,6 +163,13 @@ async fn main() -> anyhow::Result<()> {
     core.set_public_url(public_url);
     core.set_mailer(mailer.map(|smtp| Arc::new(smtp) as Arc<dyn mail::Mailer>));
     core.set_demo(demo);
+    core.set_public(public);
+    if public {
+        match ops::areas::public_announcement(&core) {
+            Ok(announcement) => println!("{announcement}"),
+            Err(error) => anyhow::bail!("cannot count the Areas of this Public Turtle: {}", error.message()),
+        }
+    }
     let core = core.shared();
     // Whether Turtle looks reachable only from its intranet may take a name
     // lookup; it is found out now, off the async workers, so the Connect AI
@@ -253,7 +264,8 @@ async fn main() -> anyhow::Result<()> {
         .with_state(app.clone())
         .merge(http_api::router(core.clone(), client_address_header))
         .merge(oauth::router(core.clone()))
-        .merge(mcp::router(core))
+        .merge(mcp::router(core.clone()))
+        .merge(public_turtle::router(core, web_app::EMBEDDED))
         .merge(web_app::router(web_app::EMBEDDED));
 
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
@@ -337,7 +349,8 @@ async fn page_for(
             Use::Read => ops::tree::get_page(core, principal, ops::tree::PageId { id: page_id })?.output,
             Use::Change => ops::tree::page_to_change(core, principal, &page_id)?,
         };
-        let author = ops::tokens::author_of(core, principal)?;
+        // Nobody signed in to a Public Turtle reads, and is no author.
+        let author = if principal.is_anonymous() { None } else { Some(ops::tokens::author_of(core, principal)?) };
         Ok(Opened { page, author })
     })
     .await
@@ -355,7 +368,7 @@ async fn as_caller<T: Send + 'static>(
     let outcome = tokio::task::spawn_blocking(move || {
         let principal = http_api::principal(&core, &headers)?;
         let done = act(&core, &principal);
-        Ok::<_, http_api::Refusal>(done.map_err(|error| (principal == ops::Principal::Anonymous, error)))
+        Ok::<_, http_api::Refusal>(done.map_err(|error| (principal.is_anonymous(), error)))
     })
     .await;
     match outcome {
@@ -369,10 +382,11 @@ async fn as_caller<T: Send + 'static>(
     }
 }
 
-/// A Page someone may use, and who they are.
+/// A Page someone may use, and who they are: nobody, for someone reading a
+/// Public Turtle without an account.
 struct Opened {
     page: ops::tree::Page,
-    author: live::Author,
+    author: Option<live::Author>,
 }
 
 /// The Page as plain Markdown, as `get_page_markdown` gives it.
@@ -540,7 +554,9 @@ struct Access {
     page_id: String,
     role: Role,
     /// Who is editing, to be named among the authors of the next Version.
-    author: live::Author,
+    /// Nobody for someone reading a Public Turtle without an account, who
+    /// changes nothing, and neither sees nor shows anyone's presence.
+    author: Option<live::Author>,
     /// Fires whenever someone's access may have changed.
     changes: tokio::sync::watch::Receiver<u64>,
 }
@@ -605,9 +621,12 @@ async fn serve_connection(
     outgoing
         .send(Message::Binary(Bytes::from(frame(FRAME_TAGS, &serde_json::to_vec(&tags)?))))
         .await?;
-    let _ = page
-        .frames
-        .send((connection, vec![FRAME_PRESENCE_REQUEST]));
+    let public_reader = access.author.is_none();
+    if !public_reader {
+        let _ = page
+            .frames
+            .send((connection, vec![FRAME_PRESENCE_REQUEST]));
+    }
 
     let mut own_presence: Option<(u64, u64)> = None;
     let mut recheck = tokio::time::interval_at(
@@ -637,6 +656,8 @@ async fn serve_connection(
                     Some(Err(error)) => break Err(error.into()),
                 };
                 match data.first() {
+                    // Someone reading without an account changes nothing and shows no presence.
+                    Some(_) if public_reader => {}
                     Some(&FRAME_UPDATE) => {
                         // Checked for every change, so one made after signing
                         // out or losing the Write Role never lands. Without
@@ -646,7 +667,8 @@ async fn serve_connection(
                             Err(StatusCode::FORBIDDEN) => continue,
                             Err(_) => break Ok(()),
                         }
-                        if let Err(error) = access.core.live().apply(&page, &data[1..], &access.author) {
+                        let Some(author) = &access.author else { continue };
+                        if let Err(error) = access.core.live().apply(&page, &data[1..], author) {
                             break Err(error);
                         }
                         let _ = page.frames.send((connection, data.to_vec()));
@@ -667,6 +689,8 @@ async fn serve_connection(
             }
             received = frames.recv() => match received {
                 Ok((sender, data)) if sender != connection => {
+                    let data = if public_reader { live::for_public_reader(&data) } else { Some(data) };
+                    let Some(data) = data else { continue };
                     if let Err(error) = outgoing.send(Message::Binary(Bytes::from(data))).await {
                         break Err(error.into());
                     }
@@ -772,6 +796,7 @@ mod tests {
             ("TURTLE_DATA", format!("`{DEFAULT_DATA_DIR}` in the directory Turtle is started from")),
             ("TURTLE_HOST", format!("`{}`", Ipv4Addr::LOCALHOST)),
             ("TURTLE_PORT", format!("`{DEFAULT_PORT}`")),
+            ("TURTLE_PUBLIC", "`false`".to_string()),
             ("TURTLE_MAX_ATTACHMENT_MB", format!("`{}`", mb(ops::attachments::DEFAULT_ATTACHMENT_LIMIT))),
             (
                 "TURTLE_MAX_IMPORT_MB",

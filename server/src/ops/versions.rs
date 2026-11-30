@@ -231,8 +231,11 @@ pub(super) fn newest(db: &Connection, page_id: &str) -> rusqlite::Result<Option<
     Ok(summaries(db, page_id, Some(1))?.pop())
 }
 
-/// Checks that the principal can read the Page; one they cannot read is not found.
+/// Checks that the principal can read the Page; one they cannot read is not
+/// found. Nobody signed in reads Versions, not even in a Public Turtle: an
+/// older Version may hold what was taken out on purpose (ADR-0015).
 fn readable_page(core: &Core, principal: &Principal, page_id: &str) -> Result<Page, OpError> {
+    super::areas::signed_in(principal)?;
     Ok(get_page(core, principal, PageId { id: page_id.to_string() })?.output)
 }
 

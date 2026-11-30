@@ -68,7 +68,7 @@ pub struct SearchResult {
 }
 
 pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResult<SearchResults> {
-    areas::signed_in(principal)?;
+    areas::reading(principal)?;
     let readable = {
         let db = core.db();
         if let Some(area_id) = &input.area_id {
