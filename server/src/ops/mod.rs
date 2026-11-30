@@ -277,11 +277,16 @@ impl Core {
     }
 
     /// Writes every changed open Page to the database and returns how many,
-    /// and records a Version of each whose changes have waited long enough.
+    /// records a Version of each whose changes have waited long enough, and
+    /// lets go of the open Pages nobody uses any more.
     pub fn save_changed_pages(&self) -> anyhow::Result<usize> {
         // Recording does not wait for saving: a Version holds its own content.
         let saved = self.live.save_changed(|id| self.page_changed(id));
-        self.live.record_due()?;
+        let recorded = self.live.record_due();
+        // Also after a failure: a Page that failed is kept for the next round,
+        // while the others need not be.
+        self.live.let_go_of_unused();
+        recorded?;
         saved
     }
 
@@ -953,5 +958,59 @@ mod tests {
             .call(&core, &Principal::Anonymous, "sign_in", json!({"email": 5}))
             .unwrap_err();
         assert_eq!(malformed.kind(), "invalid_input");
+    }
+
+    #[test]
+    fn once_saved_and_recorded_a_page_nobody_uses_is_let_go_of_and_one_in_use_is_kept() {
+        use crate::live::Author;
+        use content::{get_page_markdown, replace_page, NewContent, OfPage};
+        let core = testing::fresh();
+        let grace = testing::member(&core, "Grace", false);
+        let area_id = areas::create_area(&core, &grace, areas::NewArea { name: "Engineering".into() }).unwrap().output.id;
+        let page = |title: &str| {
+            let input = tree::NewEntry { area_id: area_id.clone(), parent_id: None, title: title.into() };
+            tree::create_page(&core, &grace, input.into()).unwrap().output.id
+        };
+        let markdown = |page_id: &str| get_page_markdown(&core, &grace, OfPage { page_id: page_id.into() }).unwrap().output.markdown;
+        let editing = Author::member("member-grace");
+        let (written, read, left, connected, waiting, held) =
+            (page("Written"), page("Read"), page("Left"), page("Connected"), page("Waiting"), page("Held"));
+
+        // Written by an operation, which records a Version at once.
+        replace_page(&core, &grace, NewContent { page_id: written.clone(), markdown: "Ship it.".into() }).unwrap();
+        // Read only.
+        markdown(&read);
+        // Edited by someone who has left again, which records a Version.
+        let open = core.live().open(&left).unwrap();
+        core.live().connected(&open);
+        core.live().write(&open, &crate::markdown::from_markdown("Notes."), &editing);
+        core.live().disconnected(&open).unwrap();
+        drop(open);
+        // Edited by someone still connected.
+        let open = core.live().open(&connected).unwrap();
+        core.live().connected(&open);
+        core.live().write(&open, &crate::markdown::from_markdown("Typing."), &editing);
+        drop(open);
+        // Changed, and the change waits to be recorded.
+        let open = core.live().open(&waiting).unwrap();
+        core.live().write(&open, &crate::markdown::from_markdown("Draft."), &editing);
+        drop(open);
+        // Held by someone in the middle of using it.
+        let holding = core.live().open(&held).unwrap();
+
+        core.save_changed_pages().unwrap();
+
+        let kept = |page_id: &str| core.live().is_open(page_id);
+        assert_eq!(
+            [&written, &read, &left, &connected, &waiting, &held].map(|page_id| kept(page_id)),
+            [false, false, false, true, true, true]
+        );
+        // Once recorded, the waiting change no longer keeps its Page.
+        core.advance(crate::live::VERSION_INTERVAL);
+        core.save_changed_pages().unwrap();
+        assert!(!kept(&waiting));
+        drop(holding);
+        // What was let go of was saved first, so it reads the same when opened again.
+        assert_eq!([markdown(&written), markdown(&left), markdown(&waiting)], ["Ship it.\n", "Notes.\n", "Draft.\n"]);
     }
 }

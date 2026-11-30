@@ -478,6 +478,30 @@ Open it.
     }
 
     #[test]
+    fn an_agent_writing_to_a_page_that_was_let_go_of_and_opened_again_is_newer_to_the_editors() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let claude = agent(&core, &grace, "Claude");
+        let page_id = page(&core, &grace);
+        let mut frames = core.live().open(&page_id).unwrap().frames.subscribe();
+        append_to_page(&core, &claude, NewContent { page_id: page_id.clone(), markdown: "One.".into() }).unwrap();
+        let before = presence_sent(&mut frames);
+
+        // Nobody uses the Page, so it is let go of; an editor reconnecting
+        // opens it again. Editors remember the clock of every presence they
+        // saw and ignore one that is not newer.
+        core.save_changed_pages().unwrap();
+        assert!(!core.live().is_open(&page_id));
+        let mut frames = core.live().open(&page_id).unwrap().frames.subscribe();
+        append_to_page(&core, &claude, NewContent { page_id: page_id.clone(), markdown: "Two.".into() }).unwrap();
+        let after = presence_sent(&mut frames);
+
+        assert_eq!((before.len(), after.len()), (1, 1));
+        assert_eq!(before[0].0, after[0].0, "the Agent appears as the presence it was");
+        assert!(after[0].1 > before[0].1, "the Agent's presence is newer than the one the editors saw");
+    }
+
+    #[test]
     fn an_agents_change_reaches_the_editors_in_a_frame_that_names_the_agent_before_it_is_announced() {
         use yrs::updates::decoder::Decode;
         use yrs::{Doc, Transact, Update};
