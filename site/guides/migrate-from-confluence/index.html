@@ -157,12 +157,12 @@
         <p>Do not delete anything on day one. Set the old spaces to read-only and add a notice that points to the new wiki. Collect reports of missing pages for a few weeks. Then archive the final export and switch Confluence off.</p>
 
         <h2 id="confluence-import-in-turtle">How the Confluence import works in Turtle</h2>
-        <p>Turtle imports spaces from Confluence Data Center and from Confluence Cloud, and you can try it in the demo. A space comes in as a tree of Pages and Folders in an Area, in the same order. What else comes across:</p>
+        <p>From release 0.3, Turtle imports spaces from Confluence Data Center and from Confluence Cloud, and you can already try it in the demo. A space comes in as a tree of Pages and Folders in an Area, in the same order. What else comes across:</p>
         <ul>
           <li>Export format: export the space as CSV or XML, with its attachments. Confluence Cloud recommends CSV.</li>
           <li>Macros: of the 54 kinds of Confluence content the import knows, 25 come across exactly, 25 approximately and 4 are left out. A macro it does not know becomes a placeholder naming the macro.</li>
           <li>Attachments, page links, labels and mentions come across. Comments and earlier versions of pages stay in Confluence.</li>
-          <li>Links between spaces, from the next release: import the spaces one after another. A link to a page you imported before becomes a link to that Page. A link to a page you have not imported leads to it in Confluence, if you enter the address of your Confluence when you import.</li>
+          <li>Links between spaces, from release 0.3: import the spaces one after another. A link to a page you imported before becomes a link to that Page. A link to a page you have not imported leads to it in Confluence, if you enter the address of your Confluence when you import.</li>
           <li>Page restrictions and space permissions are not imported. The Grants of the Area decide who may read and change the Pages.</li>
         </ul>
         <figure class="shot">
