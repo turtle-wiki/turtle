@@ -64,7 +64,29 @@ How a Release is made, and the template for its notes, is in [docs/releasing.md]
 
 Contributions written with AI are welcome on the same terms: the checks pass, the commits are signed off by you, and the pull request explains in your own words what it changes and why.
 
-## Run Turtle locally
+## Build
+
+You need [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 22.18 or newer. All commands run from the repository root.
+
+Build the web app first, then the server, which embeds it:
+
+```bash
+npm --prefix web ci
+```
+
+```bash
+npm --prefix web run build
+```
+
+The web app's types are generated from the server, so this step calls `cargo` as well. Set `CARGO` to the cargo binary if it is not on the `PATH`.
+
+```bash
+scripts/cargo build --release --manifest-path server/Cargo.toml
+```
+
+The result is `server/target/release/turtle`. It can be copied anywhere and started on its own, configured with the settings in [docs/settings.md](docs/settings.md). How to run Turtle and use it is in the [documentation](https://docs.turtle-wiki.app).
+
+## Develop
 
 ```bash
 scripts/preview.sh
@@ -77,3 +99,17 @@ scripts/seed.sh
 ```
 
 gives the fresh Turtle an account, Areas and Pages, and prints the address of a Page. The email and password are in `seed-account.txt` in the data directory, `turtle-data-dev`. Both scripts take `TURTLE_PORT` and `TURTLE_DATA` to run a second Turtle beside the first.
+
+To run the server and its tests on their own, from the repository root:
+
+```bash
+scripts/cargo run --manifest-path server/Cargo.toml
+```
+
+```bash
+scripts/cargo test --manifest-path server/Cargo.toml
+```
+
+A debug build embeds whatever `web/dist` holds when it is compiled, and starts without a web app if that directory is missing. After changing the web app, run `npm --prefix web run build` and build the server again. `npm --prefix web test` runs the web app's tests.
+
+`scripts/load-test.sh` runs the load test on demand: 500 people editing at the same time against a release build, with a report on how fast changes reach the others, memory and saving. The last recorded run is in [docs/load-test.md](docs/load-test.md).

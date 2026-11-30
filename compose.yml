@@ -12,7 +12,8 @@ services:
     # environment:
     #   Set this once Turtle is reached at an address of its own, such as
     #   behind a reverse proxy, so Claude and other AI clients can sign in
-    #   with OAuth. The other settings are listed in the README.
+    #   with OAuth. Every setting is listed in docs/settings.md:
+    #   https://github.com/turtle-wiki/turtle/blob/main/docs/settings.md
     #   TURTLE_PUBLIC_URL: https://turtle.example.org
 
 volumes:
