@@ -33,19 +33,34 @@ struct Api {
 /// arrives in base64, a third larger than the file, with room for the rest
 /// of the input.
 pub fn input_limit(core: &Core) -> DefaultBodyLimit {
-    DefaultBodyLimit::max(base64_input_of(core.attachment_limit()))
+    DefaultBodyLimit::max(input_bytes(core))
+}
+
+/// The largest request, in bytes, an operation other than an import is called with.
+pub fn input_bytes(core: &Core) -> usize {
+    base64_input_of(core.attachment_limit())
 }
 
 /// The operations called with a ZIP to import, which may be as large as a
 /// ZIP sent in base64 may be.
 const IMPORTS: [&str; 5] = ["import", "start_import", "import_confluence", "start_import_confluence", "check_confluence_import"];
 
+/// Whether an operation is called with a ZIP to import.
+pub fn is_import(operation: &str) -> bool {
+    IMPORTS.contains(&operation)
+}
+
 /// The largest request an import is called with: a ZIP, in base64. It has a
 /// limit of its own, far above the rest, which is checked before anyone is
 /// known; only someone signed in gets as far as the import. A larger ZIP is
 /// uploaded ahead of the import (`upload`).
-fn import_input_limit(core: &Core) -> DefaultBodyLimit {
+pub fn import_input_limit(core: &Core) -> DefaultBodyLimit {
     DefaultBodyLimit::max(base64_input_of(ops::import::sent_limit(core)))
+}
+
+/// Why a request larger than its operation takes is refused.
+pub fn too_large_input() -> OpError {
+    OpError::InvalidInput("This request is larger than Turtle accepts. Send less at once.".into())
 }
 
 /// The size of an input carrying a file of `bytes` bytes in base64.
@@ -159,10 +174,10 @@ async fn call_operation(
     let body = match body {
         Ok(body) => body,
         Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            let message = if IMPORTS.contains(&operation.as_str()) {
+            let message = if is_import(&operation) {
                 ops::import::too_large_to_send(&api.core)
             } else {
-                OpError::InvalidInput("This request is larger than Turtle accepts. Send less at once.".into())
+                too_large_input()
             };
             let mut response = error_response(message);
             *response.status_mut() = StatusCode::PAYLOAD_TOO_LARGE;
