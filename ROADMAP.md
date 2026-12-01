@@ -6,17 +6,20 @@ Where Turtle is heading, in three parts: what has been built, what comes next, a
 
 The MVP is complete: Areas, Pages and Folders, live editing, Versions and the Trash, Search, Roles, Mail, Import and Export, and Agents through MCP. It was tracked in [#1](https://github.com/turtle-wiki/turtle/issues/1) and is described in [docs/mvp.md](docs/mvp.md). [Turtle 0.2.0](https://github.com/turtle-wiki/turtle/releases/tag/v0.2.0) is the first Release with all of it.
 
+## Released since the MVP
+
+- **[0.3](https://github.com/turtle-wiki/turtle/milestone/3): Moving in.** A team can bring its documentation from Confluence and learn Turtle without asking anyone: an import of a Confluence space ([#85](https://github.com/turtle-wiki/turtle/issues/85)) and a first version of the user documentation ([#131](https://github.com/turtle-wiki/turtle/issues/131)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.3.0).
+
 ## Next: one milestone per Release
 
 Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts.
 
-- **[0.3](https://github.com/turtle-wiki/turtle/milestone/3): Moving in.** A team can bring its documentation from Confluence and learn Turtle without asking anyone.
-  - Import a Confluence space ([#85](https://github.com/turtle-wiki/turtle/issues/85))
-  - A first version of the user documentation ([#131](https://github.com/turtle-wiki/turtle/issues/131))
 - **[0.4](https://github.com/turtle-wiki/turtle/milestone/4): Sharing beyond the team.** Access can be narrower and wider than a whole Area.
   - Breaking Inheritance: a Page or Folder with Grants of its own ([#132](https://github.com/turtle-wiki/turtle/issues/132))
   - Guests, invited to chosen Areas or Subtrees ([#133](https://github.com/turtle-wiki/turtle/issues/133))
   - Share Links: read-only public access to an Area or Subtree ([#134](https://github.com/turtle-wiki/turtle/issues/134))
+  - Linking earlier Confluence imports to a space imported later ([#151](https://github.com/turtle-wiki/turtle/issues/151))
+  - A Page's Markdown for LLMs: copy, open in an assistant, llms.txt ([#155](https://github.com/turtle-wiki/turtle/issues/155))
 - **[0.5](https://github.com/turtle-wiki/turtle/milestone/5): Larger teams.** Turtle fits an organisation's sign-in and language.
   - Groups as recipients of Grants ([#135](https://github.com/turtle-wiki/turtle/issues/135))
   - OIDC sign-in ([#136](https://github.com/turtle-wiki/turtle/issues/136))
