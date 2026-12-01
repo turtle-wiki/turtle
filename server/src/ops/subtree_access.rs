@@ -201,3 +201,59 @@ fn a_guest_a_standalone_agent_and_a_token_see_the_same_part_of_the_area() {
     let elsewhere = through(TokenLimits { id: "t3".into(), read_only: false, areas: Some(vec!["another-area".into()]) });
     assert!(list_areas(&f.core, &elsewhere, Nothing {}).unwrap().output.areas.iter().all(|area| area.id != f.area_id));
 }
+
+/// The titles of the entries that say they have Grants of their own, as someone sees the tree.
+fn with_own_grants(core: &Core, principal: &Principal, area_id: &str) -> Vec<String> {
+    fn walk(entries: &[Entry], out: &mut Vec<String>) {
+        for entry in entries {
+            if entry.own_grants {
+                out.push(entry.title.clone());
+            }
+            walk(&entry.children, out);
+        }
+    }
+    let tree = get_tree(core, principal, TreeOfArea { area_id: area_id.into() }).unwrap().output;
+    let mut out = Vec::new();
+    walk(&tree.entries, &mut out);
+    out
+}
+
+#[test]
+fn only_someone_who_can_administer_a_subtree_learns_that_it_has_grants_of_its_own() {
+    let f = fixture();
+    assert_eq!(with_own_grants(&f.core, &f.grace, &f.area_id), ["Handbook"]);
+    assert!(with_own_grants(&f.core, &f.lin, &f.area_id).is_empty());
+    assert!(with_own_grants(&f.core, &f.ken, &f.area_id).is_empty());
+
+    let input = SetGrant { area_id: f.area_id.clone(), entry_id: Some(f.handbook.clone()), holder: holder(&f.lin), role: Role::Admin };
+    set_grant(&f.core, &f.grace, input).unwrap();
+    assert_eq!(with_own_grants(&f.core, &f.lin, &f.area_id), ["Handbook"]);
+}
+
+#[test]
+fn moving_a_page_beneath_a_subtree_with_grants_of_its_own_says_who_can_read_it_now() {
+    use super::moves::{move_entry, MoveEntry, Place};
+    let f = fixture();
+    let to = |parent_id: Option<&str>| Place { area_id: f.area_id.clone(), parent_id: parent_id.map(Into::into), before_id: None };
+
+    let into = move_entry(&f.core, &f.grace, MoveEntry { id: f.roadmap.clone(), to: to(Some(&f.handbook)) }).unwrap().output;
+    assert_eq!(into.readers, Some(vec!["Grace".to_string(), "Lin".to_string()]));
+    let back = move_entry(&f.core, &f.grace, MoveEntry { id: f.roadmap.clone(), to: to(None) }).unwrap().output;
+    assert_eq!(back.readers, Some(vec!["Grace".to_string(), "Ken".to_string()]));
+    let within = move_entry(&f.core, &f.grace, MoveEntry { id: f.salaries.clone(), to: to(Some(&f.handbook)) }).unwrap().output;
+    assert_eq!(within.readers, None);
+    // Ken cannot read the Handbook, so he cannot move anything into it.
+    let refused = move_entry(&f.core, &f.ken, MoveEntry { id: f.roadmap.clone(), to: to(Some(&f.handbook)) }).unwrap_err();
+    assert_eq!(refused.kind(), "not_found");
+}
+
+#[test]
+fn a_page_as_markdown_shows_no_access_for_a_link_to_what_someone_cannot_read() {
+    use super::content::{get_page_markdown, replace_page, NewContent, OfPage};
+    let f = fixture();
+    let markdown = format!("See [x](turtle:{}).", f.roadmap);
+    replace_page(&f.core, &f.grace, NewContent { page_id: f.salaries.clone(), markdown }).unwrap();
+
+    let shown = get_page_markdown(&f.core, &f.lin, OfPage { page_id: f.salaries.clone() }).unwrap().output.markdown;
+    assert_eq!(shown, format!("See [No access](turtle:{}).\n", f.roadmap));
+}

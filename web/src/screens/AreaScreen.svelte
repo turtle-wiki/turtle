@@ -11,6 +11,7 @@
   import EntryMenuButton, { openFromRow } from '../components/EntryMenuButton.svelte'
   import Grants from '../components/Grants.svelte'
   import Icon from '../components/Icon.svelte'
+  import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
@@ -257,11 +258,11 @@
               {#if entry.kind === 'page'}
                 {@const address = pageAddress(entry.id, entry.title)}
                 <a class="label" href={address} onclick={event => router.follow(event, address)}>
-                  <span class="glyph"></span><span class="title">{entry.title}</span>
+                  <span class="glyph"></span><span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
                 </a>
               {:else}
                 <button type="button" class="label" onclick={() => openFolder(entry)}>
-                  <span class="glyph"><Icon name="folder" size={15} /></span><span class="title">{entry.title}</span>
+                  <span class="glyph"><Icon name="folder" size={15} /></span><span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
                 </button>
               {/if}
               {#if entryMenuItems(entry.kind, entry.role).length > 0}

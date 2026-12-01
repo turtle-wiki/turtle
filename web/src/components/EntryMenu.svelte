@@ -2,14 +2,14 @@
   import { session } from '../lib/session.svelte'
   /*
    * The menu of an Entry, shared by the sidebar's tree and the Area screen:
-   * a new Page or Folder beneath it, renaming it, moving it elsewhere,
+   * a new Page or Folder beneath it, renaming it, moving it elsewhere, who has access to it,
    * importing Markdown or a Confluence space beneath it, copying its link, exporting it as a PDF or as Markdown, and moving it to the Trash. What
    * it offers depends on the Role held on the Area (entryMenuItems). Creating
    * and renaming ask for the name in a dialog, then load the Area's tree
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
-  import { copyLink, entryMenuItems, type EntryMenuItem } from '../lib/entryMenu'
+  import { canManageAccess, copyLink, entryMenuItems, type EntryMenuItem } from '../lib/entryMenu'
   import { exportToFile } from '../lib/exporting'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { menuKeys, openMenu } from '../lib/menu'
@@ -21,6 +21,7 @@
   import { createEntry, findEntry, renameEntry } from '../lib/tree'
   import { moveToTrash } from '../lib/trash'
   import { collapsed } from '../lib/ui.svelte'
+  import AccessDialog from './AccessDialog.svelte'
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
   import MoveDialog from './MoveDialog.svelte'
   import NameDialog from './NameDialog.svelte'
@@ -31,6 +32,7 @@
     'new-folder': 'New Folder beneath…',
     rename: 'Rename…',
     move: 'Move…',
+    access: 'Access…',
     'import-markdown': 'Import Markdown…',
     'import-confluence': 'Import from Confluence…',
     'copy-link': 'Copy link',
@@ -44,11 +46,12 @@
   let menu: HTMLDivElement
   let dialog: NameDialog
   let moveDialog: MoveDialog
+  let accessDialog: AccessDialog
   /** The Entry the menu is open for, and the Area it is in. */
   let target = $state.raw<{ entry: Entry; area: Area } | null>(null)
   let pdfDialog: PdfExportDialog
   let confluenceDialog: ConfluenceImportDialog
-  type DialogPurpose = Exclude<EntryMenuItem, 'move' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
+  type DialogPurpose = Exclude<EntryMenuItem, 'move' | 'access' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
   /** What the dialog asks for, what its button says, and what it creates. */
   const DIALOGS: Record<DialogPurpose, { label: (title: string) => string; action: string; kind?: Kind }> = {
     'new-page': { label: title => `Title of the new Page beneath ${title}`, action: 'Create Page', kind: 'page' },
@@ -62,7 +65,7 @@
   const groupOf = (item: EntryMenuItem) =>
     item === 'trash' ? 2 : item === 'copy-link' || item === 'export-pdf' || item === 'export-markdown' ? 1 : 0
 
-  const items = $derived(target ? entryMenuItems(target.entry.kind, target.entry.role, !session.reader) : [])
+  const items = $derived(target ? entryMenuItems(target.entry.kind, target.entry.role, { signedIn: !session.reader, managesAccess: canManageAccess(target.entry, target.area) }) : [])
 
   /** Opens the menu of an Entry beside `trigger`, with its first item focused. */
   export async function open(entry: Entry, area: Area, trigger: HTMLElement) {
@@ -90,6 +93,10 @@
     }
     if (item === 'import-markdown' || item === 'import-confluence') {
       void importBeneath(target.entry, target.area, item === 'import-confluence' ? 'confluence' : 'markdown')
+      return
+    }
+    if (item === 'access') {
+      accessDialog.open(target.entry, target.area)
       return
     }
     if (item === 'move') {
@@ -180,6 +187,8 @@
 </div>
 
 <MoveDialog bind:this={moveDialog} />
+
+<AccessDialog bind:this={accessDialog} />
 
 <PdfExportDialog bind:this={pdfDialog} />
 

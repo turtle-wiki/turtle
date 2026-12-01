@@ -368,9 +368,43 @@ fn holder_of(db: &Connection, holder: &GrantHolder) -> Result<Holder, OpError> {
 
 fn grant_list(db: &Connection, target: Target) -> Result<GrantList, OpError> {
     let Target { area, node_id, entry } = target;
-    let area_admins = if entry { permissions::area_admins_of(db, &node_id)? } else { Vec::new() };
+    let grants = grants_named(db, &node_id, entry)?;
+    let mut statement = db.prepare(
+        "SELECT id, name FROM members WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
+    )?;
+    let members = statement
+        .query_map([], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)? }))?
+        .collect::<Result<_, _>>()?;
+    let mut statement = db.prepare(
+        "SELECT id, name FROM agents WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
+    )?;
+    let agents = statement
+        .query_map([], |row| Ok(GrantableAgent { id: row.get(0)?, name: row.get(1)? }))?
+        .collect::<Result<_, _>>()?;
+    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, agents })
+}
+
+/// The names of whoever holds a Grant that lets them read a Page or Folder:
+/// where it takes its Grants from, with the Admins of the Area. A
+/// deactivated Member or Agent reads nothing, so is left out.
+pub(super) fn readers_of(db: &Connection, node_id: &str) -> Result<Vec<String>, OpError> {
+    let governing = permissions::governing_node(db, node_id)?.ok_or_else(|| anyhow::anyhow!("node {node_id} is in no Area"))?;
+    let entry = permissions::has_own_grants(db, &governing)?;
+    let mut readers = Vec::new();
+    for grant in grants_named(db, &governing, entry)? {
+        if holder_of(db, &grant.holder).is_ok() {
+            readers.push(grant.name);
+        }
+    }
+    Ok(readers)
+}
+
+/// The Grants on the root of an Area, or on a Page or Folder (`entry`) with
+/// the Admins of its Area first among them, all Members first, then by name.
+fn grants_named(db: &Connection, node_id: &str, entry: bool) -> Result<Vec<Grant>, OpError> {
+    let area_admins = if entry { permissions::area_admins_of(db, node_id)? } else { Vec::new() };
     let mut held: Vec<(Holder, Role, bool)> = area_admins.iter().map(|holder| (holder.clone(), Role::Admin, true)).collect();
-    for (holder, role) in permissions::grants_on(db, &node_id)? {
+    for (holder, role) in permissions::grants_on(db, node_id)? {
         if !area_admins.contains(&holder) {
             held.push((holder, role, false));
         }
@@ -394,19 +428,7 @@ fn grant_list(db: &Connection, target: Target) -> Result<GrantList, OpError> {
         let all_members_first = |grant: &Grant| grant.holder != GrantHolder::AllMembers;
         (all_members_first(a), a.name.to_lowercase()).cmp(&(all_members_first(b), b.name.to_lowercase()))
     });
-    let mut statement = db.prepare(
-        "SELECT id, name FROM members WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
-    )?;
-    let members = statement
-        .query_map([], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)? }))?
-        .collect::<Result<_, _>>()?;
-    let mut statement = db.prepare(
-        "SELECT id, name FROM agents WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
-    )?;
-    let agents = statement
-        .query_map([], |row| Ok(GrantableAgent { id: row.get(0)?, name: row.get(1)? }))?
-        .collect::<Result<_, _>>()?;
-    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, agents })
+    Ok(grants)
 }
 
 #[cfg(test)]

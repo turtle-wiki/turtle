@@ -62,6 +62,9 @@ pub struct Entry {
     pub title: String,
     /// The Role the caller holds on it.
     pub role: Role,
+    /// Whether it broke Inheritance and has Grants of its own. Told only to
+    /// someone with the Admin Role on it; false for anyone else.
+    pub own_grants: bool,
     pub children: Vec<Entry>,
 }
 
@@ -249,7 +252,7 @@ fn create(
         core.page_changed(&id);
     }
     let role = permissions::role_on(&db, principal, &id)?.ok_or_else(|| anyhow::anyhow!("{id} was created unreadable"))?;
-    Ok(Entry { id, kind, title, role, children: Vec::new() }.into())
+    Ok(Entry { id, kind, title, role, own_grants: false, children: Vec::new() }.into())
 }
 
 /// The Area and the node to add Pages and Folders beneath: `parent_id`, or
@@ -321,7 +324,8 @@ fn rename(core: &Core, principal: &Principal, input: RenameEntry, kind: Kind) ->
         core.page_changed(&input.id);
     }
     let children = beneath(&db, principal, &found.area_id, &input.id)?;
-    Ok(Entry { id: input.id, kind, title, role: found.role, children }.into())
+    let own_grants = found.role == Role::Admin && permissions::has_own_grants(&db, &input.id)?;
+    Ok(Entry { id: input.id, kind, title, role: found.role, own_grants, children }.into())
 }
 
 pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<Page> {
@@ -532,7 +536,11 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
                 let role = self.role_through(governing)?;
                 let children = self.beneath(&id, governing)?;
                 match role {
-                    Some(role) => entries.push(Entry { id, kind, title, role, children }),
+                    Some(role) => {
+                        // Who holds what here is for those who may change it.
+                        let own_grants = own_grants && role == Role::Admin;
+                        entries.push(Entry { id, kind, title, role, own_grants, children })
+                    }
                     None => entries.extend(children),
                 }
             }

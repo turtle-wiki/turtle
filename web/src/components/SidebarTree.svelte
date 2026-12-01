@@ -20,6 +20,7 @@
   import EntryMenu from './EntryMenu.svelte'
   import EntryMenuButton, { openFromRow } from './EntryMenuButton.svelte'
   import Icon from './Icon.svelte'
+  import OwnGrantsMark from './OwnGrantsMark.svelte'
 
   const {
     area,
@@ -145,7 +146,7 @@
         <!-- The chevron says whether it is open; an empty Folder has nothing to open. -->
         <button type="button" class="label" tabindex="-1" disabled={entry.children.length === 0} onclick={() => toggle(entry.id)}>
           <span class="glyph"><Icon name="folder" size={15} /></span>
-          <span class="title">{entry.title}</span>
+          <span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
         </button>
       {:else}
         <a
@@ -156,7 +157,7 @@
           onclick={event => router.follow(event, address)}
         >
           <span class="glyph"></span>
-          <span class="title">{entry.title}</span>
+          <span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
         </a>
       {/if}
       {#if entryMenuItems(entry.kind, entry.role).length > 0}

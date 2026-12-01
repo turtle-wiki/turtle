@@ -1,9 +1,9 @@
 import { expect, test } from 'vitest'
-import { dropPlace, newPlace, placesBeneath, writableAreas } from './move'
+import { accessAfterMove, dropPlace, newPlace, placesBeneath, writableAreas } from './move'
 import type { Area, Entry } from './operations.gen'
 
-const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', children })
-const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', children })
+const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
+const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', own_grants: false, children })
 
 // runbooks
 //   deploying
@@ -60,4 +60,13 @@ test('after a move, its new place is named by its Area and what it is beneath', 
   const handbook = { id: 'h', kind: 'page' as const, title: 'Handbook' }
   expect(newPlace({ area: sales, path: [guides, handbook] })).toBe('Sales / Guides / Handbook')
   expect(newPlace({ area: sales, path: [] })).toBe('the top of Sales')
+})
+
+test('a move says what it did to who can read the Entry, and nothing when it did nothing', () => {
+  const engineering = area('Engineering', 'admin')
+  expect(accessAfterMove({ area: engineering, dropped_own_grants: false, readers: null })).toBeUndefined()
+  expect(accessAfterMove({ area: engineering, dropped_own_grants: false, readers: ['Grace', 'Lin'] })).toBe('Who can read it now: Grace, Lin.')
+  expect(accessAfterMove({ area: engineering, dropped_own_grants: true, readers: ['All Members'] })).toBe(
+    'Grants of its own in what was moved were dropped: it inherits those of Engineering. Who can read it now: All Members.',
+  )
 })

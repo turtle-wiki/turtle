@@ -53,6 +53,9 @@ pub struct MovedEntry {
     /// had Grants of its own: those were dropped, and it inherits the
     /// Grants of the place it is in now.
     pub dropped_own_grants: bool,
+    /// When other Grants decide who can read it now: the names of whoever
+    /// holds one, "All Members" first. Absent when that did not change.
+    pub readers: Option<Vec<String>>,
 }
 
 pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpResult<MovedEntry> {
@@ -122,6 +125,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
     // not travel to another.
     let dropped_own_grants = other_area && permissions::drop_own_grants(&db, nodes.iter().map(|(node, _)| node))?;
     let access_moved = other_area || permissions::governing_node(&db, &input.id)? != governed_by;
+    let readers = if access_moved { Some(super::grants::readers_of(&db, &input.id)?) } else { None };
     let path = tree::path_to(&db, principal, &input.id)?;
     db.commit()?;
     // Search keeps each Page's Area and place; access follows the Grants of
@@ -134,7 +138,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
     if access_moved {
         core.access_changed();
     }
-    Ok(MovedEntry { id: input.id, kind: moving.kind, title: moving.title, area, path, was, dropped_own_grants }.into())
+    Ok(MovedEntry { id: input.id, kind: moving.kind, title: moving.title, area, path, was, dropped_own_grants, readers }.into())
 }
 
 fn no_sibling() -> OpError {

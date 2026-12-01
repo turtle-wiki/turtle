@@ -108,7 +108,7 @@ pub(super) fn readable_subtree(
                 return Err(OpError::NotFound("There is no such Page or Folder.".into()));
             }
             let children = tree::beneath(db, principal, &area.id, id)?;
-            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), role: found.role, children };
+            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), role: found.role, own_grants: false, children };
             (found.title, vec![top])
         }
     })

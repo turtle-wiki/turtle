@@ -192,6 +192,9 @@ export type Entry = {
   children: Entry[]
   id: string
   kind: Kind
+  /** Whether it broke Inheritance and has Grants of its own. Told only to
+someone with the Admin Role on it; false for anyone else. */
+  own_grants: boolean
   /** The Role the caller holds on it. */
   role: Role
   title: string
@@ -446,6 +449,9 @@ Grants of the place it is in now. */
   kind: Kind
   /** The Folders and Pages it is beneath now, from the top of the Area down. */
   path: PathEntry[]
+  /** When other Grants decide who can read it now: the names of whoever
+holds one, "All Members" first. Absent when that did not change. */
+  readers?: string[] | null
   title: string
   /** Where it was: moving it there puts it back. */
   was: Place

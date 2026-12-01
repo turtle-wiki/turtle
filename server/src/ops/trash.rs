@@ -756,7 +756,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let first = create_quick_note(&core, &grace, NewQuickNote { title: "Groceries".into(), ..Default::default() }).unwrap().output;
         create_quick_note(&core, &grace, NewQuickNote { title: "Ideas".into(), ..Default::default() }).unwrap();
-        let note = Entry { id: first.id, kind: Kind::Page, title: first.title, role: Role::Admin, children: Vec::new() };
+        let note = Entry { id: first.id, kind: Kind::Page, title: first.title, role: Role::Admin, own_grants: false, children: Vec::new() };
 
         trash(&core, &grace, &note);
 
