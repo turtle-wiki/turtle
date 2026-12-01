@@ -394,6 +394,12 @@ const MIGRATIONS: &[&str] = &[
          title TEXT NOT NULL,
          page_id TEXT NOT NULL
      );",
+    // A Page or Folder that broke Inheritance governs its Subtree with its
+    // own Grants, also once none are left: then only the Admins of its Area
+    // reach it. An Area's root always governs and is never marked.
+    "ALTER TABLE nodes ADD COLUMN own_grants INTEGER NOT NULL DEFAULT 0;
+     UPDATE nodes SET own_grants = 1
+     WHERE parent_id IS NOT NULL AND id IN (SELECT node_id FROM grants);",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

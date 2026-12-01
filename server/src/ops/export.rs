@@ -662,8 +662,10 @@ mod tests {
         let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
         let Principal::Member { id: ken_id, .. } = &ken else { unreachable!() };
         let db = core.db();
-        permissions::grant(&db, &secrets, &Holder::Member(grace_id.clone()), Role::Admin).unwrap();
-        permissions::grant(&db, &rotation, &Holder::Member(ken_id.clone()), Role::Read).unwrap();
+        for (node, holder, role) in [(&secrets, grace_id, Role::Admin), (&rotation, ken_id, Role::Read)] {
+            permissions::set_own_grants(&db, node, true).unwrap();
+            permissions::grant(&db, node, &Holder::Member(holder.clone()), role).unwrap();
+        }
         drop(db);
 
         let files = export_area(&core, &ken, &area_id);

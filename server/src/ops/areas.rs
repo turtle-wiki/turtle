@@ -160,11 +160,16 @@ pub(super) fn administered_area(
         return Err(OpError::NotPermitted(refusal.into()));
     }
     if area.personal {
-        return Err(OpError::NotPermitted(
-            "Your Personal Area is yours alone: it keeps its name, and nobody else can be given a Role on it. To share Pages, create another Area.".into(),
-        ));
+        return Err(personal_area_refused());
     }
     Ok(area)
+}
+
+/// Why nothing is granted or renamed in a Personal Area.
+pub(super) fn personal_area_refused() -> OpError {
+    OpError::NotPermitted(
+        "Your Personal Area is yours alone: it keeps its name, and nobody else can be given a Role on it. To share Pages, create another Area.".into(),
+    )
 }
 
 /// An Area the principal can read. One they cannot read is reported exactly

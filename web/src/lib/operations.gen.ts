@@ -244,6 +244,10 @@ export type Fragment = {
 }
 
 export type Grant = {
+  /** On a Page or Folder: the holder is Admin of the Area, so holds the
+Admin Role here whatever its own Grants say, and cannot be removed
+here. Always false on an Area. */
+  area_admin: boolean
   holder: GrantHolder
   /** The Member's or Agent's name, or "All Members". */
   name: string
@@ -273,7 +277,11 @@ export type GrantHolder = {
 export type GrantList = {
   /** Every active standalone Agent by name, likewise. */
   agents: GrantableAgent[]
+  /** The Area. For the Grants of a Page or Folder, its Role is the one the
+caller holds on the Page or Folder. */
   area: Area
+  /** The Page or Folder whose own Grants these are; absent for the Area's. */
+  entry_id?: string | null
   /** All Members first, then each Member by name. */
   grants: Grant[]
   /** Every active Member by name, to choose whom to give a Role. */
@@ -424,6 +432,10 @@ the name alone. */
 export type MovedEntry = {
   /** The Area it is in now. */
   area: Area
+  /** True when it went to another Area and it, or something beneath it,
+had Grants of its own: those were dropped, and it inherits the
+Grants of the place it is in now. */
+  dropped_own_grants: boolean
   id: string
   kind: Kind
   /** The Folders and Pages it is beneath now, from the top of the Area down. */
@@ -645,7 +657,8 @@ export type RestoredEntry = {
 export type Role = "read" | "write" | "admin"
 
 export type RoleAfterwards = {
-  /** The Role the caller now holds on the Area; absent once they have none. */
+  /** The Role the caller now holds on the Area, or on the Page or Folder;
+absent once they have none. */
   role?: Role | null
 }
 
@@ -1087,27 +1100,47 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
-  /** Lists the Grants of an Area, and the active Members and standalone Agents one can be given to. Needs the Admin Role on the Area. A Personal Area has no Grants. */
+  /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, and the active Members and standalone Agents one can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
       area_id: string
+      /** A Page or Folder of the Area with its own Grants; the Area itself if absent. */
+      entry_id?: string | null
     }
     output: GrantList
   }
-  /** Gives a Member, a standalone Agent, or all Members at once, a Role on an Area, replacing the Role they held there. A Grant to all Members does not include standalone Agents. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role. Needs the Admin Role on the Area. Nobody can be given a Role on a Personal Area. */
+  /** Gives a Member, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include standalone Agents. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area. */
   set_grant: {
     input: {
       area_id: string
+      /** A Page or Folder of the Area with its own Grants; the Area itself if absent. */
+      entry_id?: string | null
       holder: GrantHolder
       role: Role
     }
     output: RoleAfterwards
   }
-  /** Takes away the Grant of a Member, a standalone Agent, or all Members, on an Area. The last Admin of an Area who is a person keeps that Role. Needs the Admin Role on the Area. */
+  /** Takes away the Grant of a Member, a standalone Agent, or all Members, on an Area, or with entry_id on a Page or Folder that has its own Grants. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. */
   remove_grant: {
     input: {
       area_id: string
+      /** A Page or Folder of the Area with its own Grants; the Area itself if absent. */
+      entry_id?: string | null
       holder: GrantHolder
+    }
+    output: RoleAfterwards
+  }
+  /** Gives a Page or Folder Grants of its own, which its Subtree inherits instead of those above it. They start as a copy of the ones it inherited and then change with set_grant and remove_grant, to let in fewer or more people than the Area does. The Admins of the Area stay Admin there whatever they say. Needs the Admin Role on the Area. Not in a Personal Area. */
+  break_inheritance: {
+    input: {
+      entry_id: string
+    }
+    output: GrantList
+  }
+  /** Drops the Grants of a Page or Folder of its own, so that it and its Subtree inherit the Grants above it again. Needs the Admin Role on the Area. Not in a Personal Area. */
+  restore_inheritance: {
+    input: {
+      entry_id: string
     }
     output: RoleAfterwards
   }

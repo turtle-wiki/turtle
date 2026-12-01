@@ -2,9 +2,10 @@
 //! here; nothing else decides access.
 //!
 //! A Grant gives a Role on a node to a holder. A node takes its Grants from
-//! the nearest node at or above it that carries any (Inheritance). In the MVP
-//! only an Area's root carries Grants, but the lookup already walks upward, so
-//! giving a Subtree its own Grants later needs no change here.
+//! the nearest node at or above it that broke Inheritance, or from the root of
+//! its Area (see `governing_node`). Whoever is Admin on the root, an Admin of
+//! the Area, holds the Admin Role on every node of the Area whatever the
+//! Grants beneath say, so no Subtree can lock them out.
 
 use super::Principal;
 use rusqlite::{Connection, OptionalExtension};
@@ -178,29 +179,90 @@ fn owners_role_on(db: &Connection, principal: &Principal, node_id: &str) -> rusq
         )?;
         return Ok(exists.then_some(Role::Admin));
     }
-    // The highest Role among the Grants that apply wins.
-    let rank: Option<i64> = db
-        .query_row(
-            "WITH RECURSIVE upward (id, parent_id, depth) AS (
-                 SELECT id, parent_id, 0 FROM nodes WHERE id = ?1
-                 UNION ALL
-                 SELECT nodes.id, nodes.parent_id, upward.depth + 1
-                 FROM nodes JOIN upward ON nodes.id = upward.parent_id
-             ),
-             governing AS (
-                 SELECT id FROM upward
-                 WHERE EXISTS (SELECT 1 FROM grants WHERE grants.node_id = upward.id)
-                 ORDER BY depth LIMIT 1
-             )
-             SELECT MAX(CASE role WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 END)
-             FROM grants
-             WHERE node_id = (SELECT id FROM governing) AND holder IN (SELECT value FROM json_each(?2))",
-            rusqlite::params![node_id, serde_json::to_string(&holders).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?],
-            |row| row.get(0),
-        )
-        .optional()?
-        .flatten();
+    let Some(governing) = governing_node(db, node_id)? else { return Ok(None) };
+    let role = highest_role_on(db, &governing, &holders)?;
+    if role == Some(Role::Admin) {
+        return Ok(role);
+    }
+    // An Admin of the Area is Admin on every Subtree of it.
+    let root = root_of_area_of(db, node_id)?;
+    if root != governing && highest_role_on(db, &root, &holders)? == Some(Role::Admin) {
+        return Ok(Some(Role::Admin));
+    }
+    Ok(role)
+}
+
+/// The highest Role the Grants on a node itself give any of these holders.
+fn highest_role_on(db: &Connection, node_id: &str, holders: &[String]) -> rusqlite::Result<Option<Role>> {
+    let rank: Option<i64> = db.query_row(
+        "SELECT MAX(CASE role WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 END)
+         FROM grants WHERE node_id = ?1 AND holder IN (SELECT value FROM json_each(?2))",
+        rusqlite::params![node_id, as_json(holders)?],
+        |row| row.get(0),
+    )?;
     Ok(rank.and_then(Role::from_rank))
+}
+
+fn as_json(holders: &[String]) -> rusqlite::Result<String> {
+    serde_json::to_string(holders).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))
+}
+
+/// The root of the Area a node, which exists, is in.
+pub fn root_of_area_of(db: &Connection, node_id: &str) -> rusqlite::Result<String> {
+    db.query_row(
+        "SELECT root.id FROM nodes JOIN nodes AS root ON root.area_id = nodes.area_id AND root.parent_id IS NULL
+         WHERE nodes.id = ?1",
+        [node_id],
+        |row| row.get(0),
+    )
+}
+
+/// Whether a Page or Folder broke Inheritance and has its own Grants.
+pub fn has_own_grants(db: &Connection, node_id: &str) -> rusqlite::Result<bool> {
+    let own = db
+        .query_row("SELECT own_grants FROM nodes WHERE id = ?1", [node_id], |row| row.get(0))
+        .optional()?;
+    Ok(own.unwrap_or(false))
+}
+
+/// Marks whether a Page or Folder has its own Grants. Taking them away also
+/// drops the Grants it has.
+pub fn set_own_grants(db: &Connection, node_id: &str, own: bool) -> rusqlite::Result<()> {
+    if !own {
+        db.execute("DELETE FROM grants WHERE node_id = ?1", [node_id])?;
+    }
+    db.execute("UPDATE nodes SET own_grants = ?1 WHERE id = ?2", rusqlite::params![own, node_id])?;
+    Ok(())
+}
+
+/// Takes away the Grants a holder has on the Subtrees of an Area.
+pub fn revoke_beneath(db: &Connection, area_id: &str, holder: &Holder) -> rusqlite::Result<()> {
+    db.execute(
+        "DELETE FROM grants WHERE holder = ?2
+           AND node_id IN (SELECT id FROM nodes WHERE area_id = ?1 AND parent_id IS NOT NULL)",
+        rusqlite::params![area_id, holder.stored()],
+    )?;
+    Ok(())
+}
+
+/// Drops the own Grants of these nodes, which inherit again. Says whether
+/// any had some.
+pub fn drop_own_grants<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<bool> {
+    let mut dropped = false;
+    for node in nodes {
+        if has_own_grants(db, node)? {
+            set_own_grants(db, node, false)?;
+            dropped = true;
+        }
+    }
+    Ok(dropped)
+}
+
+/// The holders of the Admin Role on the root of the Area a node is in: the
+/// Admins of the Area, who are Admin on every node of it.
+pub fn area_admins_of(db: &Connection, node_id: &str) -> anyhow::Result<Vec<Holder>> {
+    let root = root_of_area_of(db, node_id)?;
+    Ok(grants_on(db, &root)?.into_iter().filter(|(_, role)| *role == Role::Admin).map(|(holder, _)| holder).collect())
 }
 
 /// The Member whose Personal Area the node is in, or `None` when it is in
@@ -217,15 +279,14 @@ pub fn personal_member_of(db: &Connection, node_id: &str) -> rusqlite::Result<Op
 }
 
 /// The node whose Grants apply to this one: the nearest at or above it that
-/// carries any, or the root of its Area when none does. `None` when the node
-/// does not exist.
+/// broke Inheritance, or the root of its Area when none did. `None` when the
+/// node does not exist.
 ///
 /// It says nothing about the Trash, which `role_on` also refuses: a caller
 /// deciding access with it leaves out what `in_trash` reports itself.
 ///
-/// Search stores this with each Page. In the MVP only roots carry Grants, so
-/// it never changes; once Subtrees carry their own, giving a node its first
-/// Grant or taking its last must mark the Pages beneath it as changed.
+/// Search stores this with each Page, so breaking or restoring Inheritance,
+/// and moving a Subtree, mark the Pages beneath as changed.
 pub fn governing_node(db: &Connection, node_id: &str) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "WITH RECURSIVE upward (id, parent_id, depth) AS (
@@ -234,9 +295,8 @@ pub fn governing_node(db: &Connection, node_id: &str) -> rusqlite::Result<Option
              SELECT nodes.id, nodes.parent_id, upward.depth + 1
              FROM nodes JOIN upward ON nodes.id = upward.parent_id
          )
-         SELECT id FROM upward
-         WHERE parent_id IS NULL
-            OR EXISTS (SELECT 1 FROM grants WHERE grants.node_id = upward.id)
+         SELECT upward.id FROM upward JOIN nodes ON nodes.id = upward.id
+         WHERE upward.parent_id IS NULL OR nodes.own_grants
          ORDER BY depth LIMIT 1",
         [node_id],
         |row| row.get(0),
@@ -274,7 +334,7 @@ fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Resu
         Principal::PublicReader => {
             let mut statement = db.prepare(
                 "SELECT nodes.id FROM nodes JOIN areas ON areas.id = nodes.area_id
-                 WHERE (nodes.parent_id IS NULL OR EXISTS (SELECT 1 FROM grants WHERE grants.node_id = nodes.id))
+                 WHERE (nodes.parent_id IS NULL OR nodes.own_grants)
                    AND areas.personal_member_id IS NULL",
             )?;
             return statement.query_map([], |row| row.get(0))?.collect();
@@ -282,7 +342,7 @@ fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Resu
         Principal::Member { id, workspace_admin: true, .. } => {
             let mut statement = db.prepare(
                 "SELECT nodes.id FROM nodes JOIN areas ON areas.id = nodes.area_id
-                 WHERE (nodes.parent_id IS NULL OR EXISTS (SELECT 1 FROM grants WHERE grants.node_id = nodes.id))
+                 WHERE (nodes.parent_id IS NULL OR nodes.own_grants)
                    AND (areas.personal_member_id IS NULL OR areas.personal_member_id = ?1)",
             )?;
             return statement.query_map([id], |row| row.get(0))?.collect();
@@ -291,13 +351,22 @@ fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Resu
         Principal::Agent { .. } => (holders_of(db, principal)?, None),
     };
     // Every Role includes Read, so any Grant that applies to them will do.
+    // An Admin of an Area also reads through every Subtree of it that has
+    // its own Grants.
     let mut statement = db.prepare(
         "SELECT DISTINCT node_id FROM grants WHERE holder IN (SELECT value FROM json_each(?1))
          UNION
          SELECT nodes.id FROM nodes JOIN areas ON areas.id = nodes.area_id
-         WHERE nodes.parent_id IS NULL AND areas.personal_member_id = ?2",
+         WHERE nodes.parent_id IS NULL AND areas.personal_member_id = ?2
+         UNION
+         SELECT nodes.id FROM nodes
+         WHERE nodes.own_grants AND nodes.area_id IN (
+             SELECT root.area_id FROM nodes AS root JOIN grants ON grants.node_id = root.id
+             WHERE root.parent_id IS NULL AND grants.role = 'admin'
+               AND grants.holder IN (SELECT value FROM json_each(?1))
+         )",
     )?;
-    let holders = serde_json::to_string(&holders).map_err(|error| rusqlite::Error::ToSqlConversionFailure(error.into()))?;
+    let holders = as_json(&holders)?;
     let nodes = statement.query_map(rusqlite::params![holders, member_id], |row| row.get(0))?;
     nodes.collect()
 }

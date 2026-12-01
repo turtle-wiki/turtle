@@ -432,6 +432,20 @@ pub(super) fn readable_entry(db: &Connection, principal: &Principal, id: &str, k
     Ok(ReadableEntry { area_id, kind: found_kind, title, role })
 }
 
+/// The Pages at or beneath a node, also those in the Trash.
+pub(super) fn pages_in_subtree(db: &Connection, top: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(
+        "WITH RECURSIVE downward (id, kind) AS (
+             SELECT id, kind FROM nodes WHERE id = ?1
+             UNION ALL
+             SELECT nodes.id, nodes.kind FROM nodes JOIN downward ON nodes.parent_id = downward.id
+         )
+         SELECT id FROM downward WHERE kind = 'page'",
+    )?;
+    let pages = statement.query_map([top], |row| row.get(0))?;
+    pages.collect()
+}
+
 /// Everything beneath a node, each level in the order of its siblings,
 /// without what is in the Trash.
 pub(super) fn beneath(db: &Connection, area_id: &str, parent_id: &str) -> Result<Vec<Entry>, OpError> {

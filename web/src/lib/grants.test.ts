@@ -13,7 +13,7 @@ describe('holders in a choice', () => {
 describe('whom a Role can still be given to', () => {
   const list: GrantList = {
     area: { id: 'a1', name: 'Engineering', role: 'admin', personal: false },
-    grants: [{ holder: { kind: 'member', member_id: 'grace' }, name: 'Grace', role: 'admin' }],
+    grants: [{ holder: { kind: 'member', member_id: 'grace' }, name: 'Grace', role: 'admin', area_admin: false }],
     members: [
       { id: 'grace', name: 'Grace' },
       { id: 'ken', name: 'Ken' },
@@ -30,7 +30,7 @@ describe('whom a Role can still be given to', () => {
   })
 
   it('leaves out all Members once they hold a Grant', () => {
-    const shared = { ...list, grants: [...list.grants, { holder: { kind: 'all_members' as const }, name: 'All Members', role: 'read' as const }] }
+    const shared = { ...list, grants: [...list.grants, { holder: { kind: 'all_members' as const }, name: 'All Members', role: 'read' as const, area_admin: false }] }
     expect(withoutGrant(shared)).toEqual([
       { key: 'member:ken', label: 'Ken' },
       { key: 'agent:r1', label: 'Reviewer (Agent)' },

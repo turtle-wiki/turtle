@@ -789,10 +789,12 @@ mod tests {
         // Secrets has Grants of its own, which leave Ken out; Rotation, beneath it, lets him read again.
         let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
         let db = core.db();
+        permissions::set_own_grants(&db, &secrets, true).unwrap();
         permissions::grant(&db, &secrets, &Holder::Member(grace_id.clone()), Role::Admin).unwrap();
         drop(db);
         let rotation = core.db().query_row("SELECT id FROM nodes WHERE title = 'Rotation'", [], |row| row.get::<_, String>(0)).unwrap();
         let Principal::Member { id: ken_id, .. } = &ken else { unreachable!() };
+        permissions::set_own_grants(&core.db(), &rotation, true).unwrap();
         permissions::grant(&core.db(), &rotation, &Holder::Member(ken_id.clone()), Role::Read).unwrap();
 
         let pages = pages_of(&export_area(&core, &ken, &area_id));
