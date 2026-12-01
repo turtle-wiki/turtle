@@ -52,6 +52,7 @@ Terms in capitals are defined in [GLOSSARY.md](../GLOSSARY.md). The reasons behi
 - Area level: the Roles Read, Write and Admin, given through Grants to a Member, an Agent, or all Members.
 - A new Area is private to its creator. An Area someone cannot read is invisible to them, including its name.
 - The data model already allows Grants to groups, although they are not offered yet. Grants on Subtrees came after the MVP with Breaking Inheritance.
+- Reading without an account, of one Area or Subtree, came after the MVP with Share Links.
 
 ### Accounts
 

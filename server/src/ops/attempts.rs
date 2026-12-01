@@ -1,4 +1,5 @@
-//! Failed attempts at signing in and at using single-use links. Whoever
+//! Failed attempts at signing in, at using single-use links and at
+//! unlocking a Share Link with its password. Whoever
 //! fails too often in a short time is turned away for a while, before their
 //! attempt costs a slow password hash, so nobody can guess endlessly or keep
 //! the server busy hashing.
@@ -22,6 +23,11 @@ const EMAIL_LIMIT: usize = 5;
 /// a proxy hides their addresses, share one.
 const CLIENT_LIMIT: usize = 20;
 
+/// Wrong passwords for one Share Link from one client within the window
+/// before that client is refused for that link. Counted per client, so a
+/// guesser never keeps anyone else from entering the right password.
+const SHARE_LINK_LIMIT: usize = 5;
+
 /// Above this many counted things, those whose failures have all aged out
 /// are dropped, so guessing with ever new addresses cannot fill the memory.
 /// Once that leaves many, the next round waits until there are twice as
@@ -34,28 +40,36 @@ enum Counted {
     /// A normalized email address, whether or not a Member has it, so a
     /// refusal does not tell which addresses have an account.
     Email(String),
-    /// The address a request came from. An IPv6 client is counted by its
-    /// /64 network, as anyone with one address has the whole network.
+    /// The address a request came from, as `network_of` counts it.
     Client(IpAddr),
+    /// A Share Link's password, entered from one client, or from any whose
+    /// address is not known.
+    ShareLink { link_id: String, client: Option<IpAddr> },
 }
 
 impl Counted {
     fn client(address: IpAddr) -> Counted {
-        let address = match address {
-            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
-                Some(v4) => IpAddr::V4(v4),
-                None => IpAddr::V6((u128::from(v6) & !((1u128 << 64) - 1)).into()),
-            },
-            v4 => v4,
-        };
-        Counted::Client(address)
+        Counted::Client(network_of(address))
     }
 
     fn limit(&self) -> usize {
         match self {
             Counted::Email(_) => EMAIL_LIMIT,
             Counted::Client(_) => CLIENT_LIMIT,
+            Counted::ShareLink { .. } => SHARE_LINK_LIMIT,
         }
+    }
+}
+
+/// The address a client is counted by. An IPv6 client is counted by its /64
+/// network, as anyone with one address has the whole network.
+fn network_of(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6((u128::from(v6) & !((1u128 << 64) - 1)).into()),
+        },
+        v4 => v4,
     }
 }
 
@@ -105,6 +119,19 @@ pub fn begin<'a>(core: &'a Core, client: Client, email: Option<&str>) -> Result<
         .into_iter()
         .chain(client.map(Counted::client))
         .collect();
+    begin_counting(core, counted)
+}
+
+/// Starts an attempt from `client` at unlocking the Share Link `link_id`
+/// with its password, refused while that client has failed too often lately,
+/// at that link or at anything.
+pub fn begin_unlocking<'a>(core: &'a Core, client: Client, link_id: &str) -> Result<Attempt<'a>, OpError> {
+    let at_link = Counted::ShareLink { link_id: link_id.to_string(), client: client.map(network_of) };
+    let counted = std::iter::once(at_link).chain(client.map(Counted::client)).collect();
+    begin_counting(core, counted)
+}
+
+fn begin_counting(core: &Core, counted: Vec<Counted>) -> Result<Attempt<'_>, OpError> {
     let attempts = core.attempts();
     let now = core.now();
     let mut counts = attempts.counts.lock().unwrap();

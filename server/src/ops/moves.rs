@@ -120,6 +120,8 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
         for (node, _) in &nodes {
             statement.execute([&area.id, node])?;
         }
+        // A Share Link never shows another Area than its own.
+        super::share_links::revoke_within(&db, &input.id)?;
     }
     // Own Grants name the people of the Area they were given in, so they do
     // not travel to another.

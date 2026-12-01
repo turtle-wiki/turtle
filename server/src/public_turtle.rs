@@ -215,6 +215,19 @@ fn entries_html(entries: &[Entry], into: &mut String) {
 /// when it has no title, which is when anyone may not read that Page; a
 /// Mention shows the name alone, with no link to a Profile.
 fn content_html(markdown: &str) -> String {
+    content_html_with(markdown, &|page_id| format!("/p/{}", encoded(page_id)), &|url| url.to_string(), 0)
+}
+
+/// A Page's Markdown as HTML, as `content_html` writes it, with each Page
+/// link going where `page_address` says and each other address, such as an
+/// image's, rewritten by `address`, and each heading `deeper` levels down,
+/// to stand beneath the title it is written under; none goes below the sixth.
+pub(crate) fn content_html_with(
+    markdown: &str,
+    page_address: &dyn Fn(&str) -> String,
+    address: &dyn Fn(&str) -> String,
+    deeper: usize,
+) -> String {
     use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd};
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut events: Vec<Event> = Vec::new();
@@ -226,13 +239,29 @@ fn content_html(markdown: &str) -> String {
             Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
             other => other,
         };
+        let event = match event {
+            Event::Start(Tag::Heading { level, id, classes, attrs }) => Event::Start(Tag::Heading { level: deepened(level, deeper), id, classes, attrs }),
+            Event::End(TagEnd::Heading(level)) => Event::End(TagEnd::Heading(deepened(level, deeper))),
+            other => other,
+        };
         match event {
             Event::Start(Tag::Link { dest_url, .. }) if dest_url.starts_with(crate::model::MEMBER_ADDRESS_SCHEME) => in_mention = true,
             Event::End(TagEnd::Link) if in_mention => in_mention = false,
             Event::Start(Tag::Link { link_type, dest_url, title, id }) if dest_url.starts_with(crate::model::PAGE_ADDRESS_SCHEME) => {
                 let page_id = &dest_url[crate::model::PAGE_ADDRESS_SCHEME.len()..];
-                let dest_url = CowStr::from(format!("/p/{}", encoded(page_id)));
+                let dest_url = CowStr::from(page_address(page_id));
                 page_link = Some((Event::Start(Tag::Link { link_type, dest_url, title, id }), Vec::new()));
+            }
+            Event::Start(tag @ (Tag::Link { .. } | Tag::Image { .. })) => {
+                let start = Event::Start(match tag {
+                    Tag::Link { link_type, dest_url, title, id } => Tag::Link { link_type, dest_url: CowStr::from(address(&dest_url)), title, id },
+                    Tag::Image { link_type, dest_url, title, id } => Tag::Image { link_type, dest_url: CowStr::from(address(&dest_url)), title, id },
+                    other => other,
+                });
+                match &mut page_link {
+                    Some((_, inside)) => inside.push(start),
+                    None => events.push(start),
+                }
             }
             Event::End(TagEnd::Link) if page_link.is_some() => {
                 let (start, inside) = page_link.take().unwrap();
@@ -251,6 +280,14 @@ fn content_html(markdown: &str) -> String {
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, events.into_iter());
     html
+}
+
+/// A heading level `deeper` levels down, at most the sixth.
+fn deepened(level: pulldown_cmark::HeadingLevel, deeper: usize) -> pulldown_cmark::HeadingLevel {
+    use pulldown_cmark::HeadingLevel::{H1, H2, H3, H4, H5, H6};
+    let levels = [H1, H2, H3, H4, H5, H6];
+    let at = levels.iter().position(|known| *known == level).unwrap_or(0);
+    levels[(at + deeper).min(5)]
 }
 
 /// The address of a Page (`p`) or Area (`a`) as the web app writes it: its
@@ -274,7 +311,7 @@ fn readable_address(prefix: char, id: &str, label: &str) -> String {
 }
 
 /// Text as a URL path segment holds it, as `encodeURIComponent` writes it.
-fn encoded(text: &str) -> String {
+pub(crate) fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (byte as char).to_string(),
@@ -284,7 +321,7 @@ fn encoded(text: &str) -> String {
 }
 
 /// Text as HTML and XML hold it, in content and in quoted attributes.
-fn escaped(text: &str) -> String {
+pub(crate) fn escaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for character in text.chars() {
         match character {

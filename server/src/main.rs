@@ -16,6 +16,7 @@ mod public_turtle;
 mod public_url;
 mod release;
 mod search;
+mod share_reader;
 mod store;
 mod web_app;
 mod ydoc;
@@ -262,6 +263,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/api/pdf_style_logos/{id}", get(show_pdf_style_logo))
         .route("/api/profile_pictures/{id}", get(show_profile_picture))
         .with_state(app.clone())
+        .merge(share_reader::router(core.clone(), client_address_header.clone()))
         .merge(http_api::router(core.clone(), client_address_header))
         .merge(oauth::router(core.clone()))
         .merge(mcp::router(core.clone()))
