@@ -163,7 +163,7 @@ The assignment of a Role on an Area or a Subtree to a Member, a Guest, an Agent,
 _Avoid_: Permission entry, ACL entry, share
 
 **Inheritance**:
-The rule that a Page or Folder takes its Grants from what is above it; breaking it gives that Subtree its own Grants, which start as a copy and then change independently. Only Admins of the Area break or restore it, and restoring drops the Subtree's own Grants. Admins of the Area keep the Admin Role on every Subtree whatever its own Grants say. A Subtree moved to another Area drops its own Grants; one moved within its Area keeps them.
+The rule that a Page or Folder takes its Grants from what is above it; breaking it gives that Subtree its own Grants, which start as a copy and then change independently. Only Admins of the Area break or restore it, and restoring drops the Subtree's own Grants. Admins of the Area keep the Admin Role on every Subtree whatever its own Grants say. A Subtree moved to another Area drops its own Grants; one moved within its Area keeps them. Someone with access to only some Subtrees of an Area sees the Area by name with those Subtrees at the top of its tree, and nothing else of it, titles included.
 _Avoid_: Cascading, propagation, Vererbung
 
 **Share Link**:

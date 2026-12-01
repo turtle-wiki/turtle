@@ -19,7 +19,7 @@ export function pageIdOf(address: string): string | null {
 }
 
 /** What a Page link says when it may not show its Page's title. */
-export const UNAVAILABLE = 'Page not available'
+export const UNAVAILABLE = 'No access'
 
 /**
  * The current titles of the linked Pages on screen. A Page the person cannot
@@ -96,7 +96,7 @@ export const PageLink = Node.create({
           element.textContent = UNAVAILABLE
           element.title =
             title === null
-              ? 'This Page is not available to you.'
+              ? 'You have no access to this Page, or it was deleted.'
               : 'The title of this Page could not be loaded. Check your connection; it is tried again when you come back to this window.'
           return
         }

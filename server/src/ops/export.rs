@@ -3,7 +3,7 @@
 //! after its title, and frontmatter keeps what a later import needs.
 
 use super::tree::{self, Entry, Kind};
-use super::{areas, attachments, links, permissions, tags};
+use super::{areas, attachments, links, tags};
 use crate::model::{Block, Inline, Marks};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use anyhow::Context;
@@ -98,34 +98,20 @@ pub(super) fn readable_subtree(
     entry_id: Option<&str>,
 ) -> Result<(String, Vec<Entry>), OpError> {
     let area = areas::readable_area(db, principal, area_id)?;
-    let (name, top) = match entry_id {
-        None => (area.name.clone(), tree::beneath(db, &area.id, &tree::root_of(db, &area.id)?)?),
+    // The tree leaves out what the principal cannot read, and lifts what
+    // they can read beneath it into its place.
+    Ok(match entry_id {
+        None => (area.name.clone(), tree::beneath(db, principal, &area.id, &tree::root_of(db, &area.id)?)?),
         Some(id) => {
             let found = tree::readable_entry(db, principal, id, None)?;
             if found.area_id != area.id {
                 return Err(OpError::NotFound("There is no such Page or Folder.".into()));
             }
-            let children = tree::beneath(db, &area.id, id)?;
-            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), children };
+            let children = tree::beneath(db, principal, &area.id, id)?;
+            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), role: found.role, children };
             (found.title, vec![top])
         }
-    };
-    Ok((name, readable_tree(db, principal, top)?))
-}
-
-/// The entries the principal can read. One they cannot read is left out,
-/// and what they can read beneath it takes its place.
-fn readable_tree(db: &Connection, principal: &Principal, entries: Vec<Entry>) -> Result<Vec<Entry>, OpError> {
-    let mut kept = Vec::new();
-    for entry in entries {
-        let children = readable_tree(db, principal, entry.children)?;
-        if permissions::role_on(db, principal, &entry.id)?.is_some() {
-            kept.push(Entry { children, ..entry });
-        } else {
-            kept.extend(children);
-        }
-    }
-    Ok(kept)
+    })
 }
 
 /// A Page or Folder with its place in the export.
@@ -642,7 +628,7 @@ mod tests {
         assert_eq!(exported.file_name, "Runbook.zip");
         assert_eq!(files.keys().collect::<Vec<_>>(), ["Runbook.md", "Runbook/", "Runbook/Deploy.md"]);
         assert!(files["Runbook.md"].ends_with(&format!(
-            "\nSee [Overview](turtle:{overview}), [](turtle:{salaries}) and [Deploy](<Runbook/Deploy.md>).\n"
+            "\nSee [Overview](turtle:{overview}), [No access](turtle:{salaries}) and [Deploy](<Runbook/Deploy.md>).\n"
         )));
     }
 
@@ -663,15 +649,15 @@ mod tests {
         let Principal::Member { id: ken_id, .. } = &ken else { unreachable!() };
         let db = core.db();
         for (node, holder, role) in [(&secrets, grace_id, Role::Admin), (&rotation, ken_id, Role::Read)] {
-            permissions::set_own_grants(&db, node, true).unwrap();
-            permissions::grant(&db, node, &Holder::Member(holder.clone()), role).unwrap();
+            crate::ops::permissions::set_own_grants(&db, node, true).unwrap();
+            crate::ops::permissions::grant(&db, node, &Holder::Member(holder.clone()), role).unwrap();
         }
         drop(db);
 
         let files = export_area(&core, &ken, &area_id);
 
         assert_eq!(files.keys().collect::<Vec<_>>(), ["Runbook.md", "Runbook/", "Runbook/Rotation.md"]);
-        assert!(files["Runbook.md"].ends_with(&format!("\nKeep [](turtle:{secrets}) safe.\n")));
+        assert!(files["Runbook.md"].ends_with(&format!("\nKeep [No access](turtle:{secrets}) safe.\n")));
         let hidden = export(&core, &ken, ToExport { area_id: area_id.clone(), entry_id: Some(secrets) }).unwrap_err();
         let made_up = export(&core, &ken, ToExport { area_id, entry_id: Some("made-up".into()) }).unwrap_err();
         assert_eq!((hidden.kind(), hidden.message()), (made_up.kind(), made_up.message()));

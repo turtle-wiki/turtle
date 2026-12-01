@@ -43,6 +43,10 @@ pub struct Area {
     /// Whether this is the caller's Personal Area: theirs alone, never
     /// granted, renamed or deleted. Nobody else ever sees it.
     pub personal: bool,
+    /// Whether the caller reaches only some Subtrees of the Area, through
+    /// their own Grants. Its tree then holds those alone, at its top; their
+    /// Role on the Area is Read, and each entry of the tree says theirs there.
+    pub partial: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -104,6 +108,7 @@ pub fn create_area(core: &Core, principal: &Principal, input: NewArea) -> OpResu
         name,
         role: Role::Admin,
         personal: false,
+        partial: false,
     }
     .into())
 }
@@ -186,13 +191,30 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
         )
         .optional()?;
     let (name, root_id, personal) = found.ok_or_else(not_found)?;
-    let role = permissions::role_on(db, principal, &root_id)?.ok_or_else(not_found)?;
+    let (role, partial) = reach(db, principal, id, &root_id)?.ok_or_else(not_found)?;
     Ok(Area {
         id: id.to_string(),
         name,
         role,
         personal,
+        partial,
     })
+}
+
+/// The Role a principal holds on an Area, and whether they reach only some
+/// Subtrees of it; `None` when they reach nothing of it.
+fn reach(db: &Connection, principal: &Principal, area_id: &str, root_id: &str) -> rusqlite::Result<Option<(Role, bool)>> {
+    if let Some(role) = permissions::role_on(db, principal, root_id)? {
+        return Ok(Some((role, false)));
+    }
+    let mut statement = db.prepare("SELECT id FROM nodes WHERE area_id = ?1 AND own_grants")?;
+    let subtrees = statement.query_map([area_id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    for subtree in subtrees {
+        if permissions::role_on(db, principal, &subtree)?.is_some() {
+            return Ok(Some((Role::Read, true)));
+        }
+    }
+    Ok(None)
 }
 
 /// The principal's own Personal Area, or `None` when they have none they can
@@ -224,8 +246,8 @@ pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Ar
     let mut areas = Vec::new();
     for row in rows {
         let (id, name, root_id, personal) = row?;
-        if let Some(role) = permissions::role_on(&db, principal, &root_id)? {
-            areas.push(Area { id, name, role, personal });
+        if let Some((role, partial)) = reach(&db, principal, &id, &root_id)? {
+            areas.push(Area { id, name, role, personal, partial });
         }
     }
     Ok(AreaList { areas }.into())
@@ -475,7 +497,7 @@ mod tests {
         let personal = personal_area(&core, &grace);
 
         let seen = get_area(&core, &grace, AreaId { id: personal.clone() }).unwrap().output;
-        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true });
+        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false });
         for other in [&linus, &ada] {
             assert_eq!(listed(&core, other), [("Personal".into(), true, Role::Admin)], "{other:?}");
             let hidden = get_area(&core, other, AreaId { id: personal.clone() }).unwrap_err();

@@ -16,6 +16,10 @@ export type AgentList = {
 export type Area = {
   id: string
   name: string
+  /** Whether the caller reaches only some Subtrees of the Area, through
+their own Grants. Its tree then holds those alone, at its top; their
+Role on the Area is Read, and each entry of the tree says theirs there. */
+  partial: boolean
   /** Whether this is the caller's Personal Area: theirs alone, never
 granted, renamed or deleted. Nobody else ever sees it. */
   personal: boolean
@@ -188,6 +192,8 @@ export type Entry = {
   children: Entry[]
   id: string
   kind: Kind
+  /** The Role the caller holds on it. */
+  role: Role
   title: string
 }
 
@@ -1204,7 +1210,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: Trashed
   }
-  /** Lists the Trash of an Area, newest first: each deleted Page or Folder once, with what was deleted with it, where it was, who deleted it and when, and how many days are left before it is removed for good. Needs the Write Role on the Area. */
+  /** Lists the Trash of an Area, newest first: each deleted Page or Folder once, with what was deleted with it, where it was, who deleted it and when, and how many days are left before it is removed for good. Only what the caller could read outside the Trash. Needs the Write Role on the Area, or on a Subtree of it. */
   get_trash: {
     input: {
       area_id: string

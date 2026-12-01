@@ -53,7 +53,6 @@
 
   /* ---- Dragging rows ---------------------------------------------------- */
 
-  const draggable = $derived(area.role !== 'read')
   /** The Entry being dragged, and the row and edge it would be dropped on. */
   let dragged = $state.raw<Entry | null>(null)
   let dropOn = $state.raw<{ id: string; zone: DropZone } | null>(null)
@@ -74,7 +73,8 @@
   function dragOver(event: DragEvent, target: Entry) {
     if (!dragged) return
     const zone = zoneAt(event)
-    if (!dropPlace(entries, dragged.id, target.id, zone)) {
+    // Nothing goes beneath an Entry the person may only read; the server decides the rest.
+    if ((zone === 'inside' && target.role === 'read') || !dropPlace(entries, dragged.id, target.id, zone)) {
       dropOn = null
       return
     }
@@ -119,7 +119,7 @@
       class:drop-after={dropOn?.id === entry.id && dropOn.zone === 'after'}
       class:drop-inside={dropOn?.id === entry.id && dropOn.zone === 'inside'}
       style:--depth={depth}
-      {draggable}
+      draggable={entry.role !== 'read'}
       ondragstart={event => dragStart(event, entry)}
       ondragover={event => dragOver(event, entry)}
       ondragleave={() => dropOn?.id === entry.id && (dropOn = null)}
@@ -159,7 +159,7 @@
           <span class="title">{entry.title}</span>
         </a>
       {/if}
-      {#if entryMenuItems(entry.kind, area.role).length > 0}
+      {#if entryMenuItems(entry.kind, entry.role).length > 0}
         <EntryMenuButton title={entry.title} open={menuFor === entry.id} onopen={trigger => showMenu(entry, trigger)} />
       {/if}
     </li>

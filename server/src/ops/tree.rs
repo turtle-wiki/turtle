@@ -60,6 +60,8 @@ pub struct Entry {
     pub id: String,
     pub kind: Kind,
     pub title: String,
+    /// The Role the caller holds on it.
+    pub role: Role,
     pub children: Vec<Entry>,
 }
 
@@ -246,7 +248,8 @@ fn create(
     if kind == Kind::Page {
         core.page_changed(&id);
     }
-    Ok(Entry { id, kind, title, children: Vec::new() }.into())
+    let role = permissions::role_on(&db, principal, &id)?.ok_or_else(|| anyhow::anyhow!("{id} was created unreadable"))?;
+    Ok(Entry { id, kind, title, role, children: Vec::new() }.into())
 }
 
 /// The Area and the node to add Pages and Folders beneath: `parent_id`, or
@@ -258,6 +261,7 @@ pub(super) fn writable_parent(
     parent_id: Option<&str>,
 ) -> Result<(Area, String), OpError> {
     let area = areas::readable_area(db, principal, area_id)?;
+    let at_top = parent_id.is_none();
     let parent_id = match parent_id {
         None => root_of(db, &area.id)?,
         Some(parent_id) => {
@@ -277,7 +281,8 @@ pub(super) fn writable_parent(
     };
     let role = permissions::role_on(db, principal, &parent_id)?;
     // A parent in the Trash is out of reach like one that does not exist.
-    if role.is_none() {
+    // The top of an Area someone reaches only parts of is no secret.
+    if role.is_none() && !at_top {
         return Err(OpError::NotFound("There is no such Page or Folder in this Area.".into()));
     }
     if role < Some(Role::Write) {
@@ -315,8 +320,8 @@ fn rename(core: &Core, principal: &Principal, input: RenameEntry, kind: Kind) ->
     if kind == Kind::Page {
         core.page_changed(&input.id);
     }
-    let children = beneath(&db, &found.area_id, &input.id)?;
-    Ok(Entry { id: input.id, kind, title, children }.into())
+    let children = beneath(&db, principal, &found.area_id, &input.id)?;
+    Ok(Entry { id: input.id, kind, title, role: found.role, children }.into())
 }
 
 pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<Page> {
@@ -392,8 +397,8 @@ pub fn get_tree(core: &Core, principal: &Principal, input: TreeOfArea) -> OpResu
     let db = core.db();
     let area = areas::readable_area(&db, principal, &input.area_id)?;
     let root_id = root_of(&db, &area.id)?;
-    let entries = beneath(&db, &area.id, &root_id)?;
-    let trash = super::trash::trash_size(&db, &area)?;
+    let entries = beneath(&db, principal, &area.id, &root_id)?;
+    let trash = super::trash::trash_size(&db, principal, &area)?;
     Ok(Tree { area, entries, trash }.into())
 }
 
@@ -446,16 +451,24 @@ pub(super) fn pages_in_subtree(db: &Connection, top: &str) -> rusqlite::Result<V
     pages.collect()
 }
 
-/// Everything beneath a node, each level in the order of its siblings,
-/// without what is in the Trash.
-pub(super) fn beneath(db: &Connection, area_id: &str, parent_id: &str) -> Result<Vec<Entry>, OpError> {
-    beneath_with(db, area_id, parent_id, "AND id NOT IN (SELECT node_id FROM trash)")
+/// Everything beneath a node the principal can read, each level in the
+/// order of its siblings, without what is in the Trash. What they can read
+/// beneath an Entry they cannot takes its place.
+pub(super) fn beneath(db: &Connection, principal: &Principal, area_id: &str, parent_id: &str) -> Result<Vec<Entry>, OpError> {
+    beneath_with(db, principal, area_id, parent_id, "AND id NOT IN (SELECT node_id FROM trash)")
 }
 
-/// Everything beneath a node, each level in the order of its siblings, also
-/// what went to the Trash on its own, which the Trash leaves out itself.
-pub(super) fn beneath_in_trash(db: &Connection, area_id: &str, parent_id: &str, separately: &[String]) -> Result<Vec<Entry>, OpError> {
-    let mut entries = beneath_with(db, area_id, parent_id, "")?;
+/// Everything beneath a node that the principal could read outside the
+/// Trash, each level in the order of its siblings, also what went to the
+/// Trash on its own, which the Trash leaves out itself.
+pub(super) fn beneath_in_trash(
+    db: &Connection,
+    principal: &Principal,
+    area_id: &str,
+    parent_id: &str,
+    separately: &[String],
+) -> Result<Vec<Entry>, OpError> {
+    let mut entries = beneath_with(db, principal, area_id, parent_id, "")?;
     fn prune(entries: &mut Vec<Entry>, separately: &[String]) {
         entries.retain(|entry| !separately.contains(&entry.id));
         for entry in entries {
@@ -466,9 +479,13 @@ pub(super) fn beneath_in_trash(db: &Connection, area_id: &str, parent_id: &str, 
     Ok(entries)
 }
 
-fn beneath_with(db: &Connection, area_id: &str, parent_id: &str, condition: &str) -> Result<Vec<Entry>, OpError> {
+/// A node as the tree is assembled from: its ID, kind, title, and whether it
+/// broke Inheritance.
+type Row = (String, Kind, String, bool);
+
+fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id: &str, condition: &str) -> Result<Vec<Entry>, OpError> {
     let mut statement = db.prepare(&format!(
-        "SELECT id, parent_id, kind, title FROM nodes
+        "SELECT id, parent_id, kind, title, own_grants FROM nodes
          WHERE area_id = ?1 AND parent_id IS NOT NULL {condition}
          ORDER BY position, id"
     ))?;
@@ -478,27 +495,53 @@ fn beneath_with(db: &Connection, area_id: &str, parent_id: &str, condition: &str
             row.get::<_, String>(1)?,
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
+            row.get::<_, bool>(4)?,
         ))
     })?;
     // Each parent's children, in order; assembled from the top down below.
-    let mut children: HashMap<String, Vec<(String, Kind, String)>> = HashMap::new();
+    let mut children: HashMap<String, Vec<Row>> = HashMap::new();
     for row in rows {
-        let (id, parent_id, kind, title) = row?;
+        let (id, parent_id, kind, title, own_grants) = row?;
         let kind = Kind::from_stored(&kind)
             .ok_or_else(|| anyhow::anyhow!("node {id} has the unknown kind {kind}"))?;
-        children.entry(parent_id).or_default().push((id, kind, title));
+        children.entry(parent_id).or_default().push((id, kind, title, own_grants));
     }
-    fn assemble(parent: &str, children: &mut HashMap<String, Vec<(String, Kind, String)>>) -> Vec<Entry> {
-        let Some(below) = children.remove(parent) else { return Vec::new() };
-        below
-            .into_iter()
-            .map(|(id, kind, title)| {
-                let children = assemble(&id, children);
-                Entry { id, kind, title, children }
-            })
-            .collect()
+    // A node holds the Role its governing node gives, so each is asked once,
+    // however large the tree.
+    struct Assembly<'a> {
+        db: &'a Connection,
+        principal: &'a Principal,
+        children: HashMap<String, Vec<Row>>,
+        roles: HashMap<String, Option<Role>>,
     }
-    Ok(assemble(parent_id, &mut children))
+    impl Assembly<'_> {
+        fn role_through(&mut self, governing: &str) -> rusqlite::Result<Option<Role>> {
+            if let Some(role) = self.roles.get(governing) {
+                return Ok(*role);
+            }
+            let role = permissions::role_regardless_of_trash(self.db, self.principal, governing)?;
+            self.roles.insert(governing.to_string(), role);
+            Ok(role)
+        }
+
+        fn beneath(&mut self, parent: &str, governing: &str) -> rusqlite::Result<Vec<Entry>> {
+            let Some(below) = self.children.remove(parent) else { return Ok(Vec::new()) };
+            let mut entries = Vec::new();
+            for (id, kind, title, own_grants) in below {
+                let governing = if own_grants { id.as_str() } else { governing };
+                let role = self.role_through(governing)?;
+                let children = self.beneath(&id, governing)?;
+                match role {
+                    Some(role) => entries.push(Entry { id, kind, title, role, children }),
+                    None => entries.extend(children),
+                }
+            }
+            Ok(entries)
+        }
+    }
+    let governing = permissions::governing_node(db, parent_id)?.unwrap_or_else(|| parent_id.to_string());
+    let mut assembly = Assembly { db, principal, children, roles: HashMap::new() };
+    Ok(assembly.beneath(parent_id, &governing)?)
 }
 
 impl Kind {

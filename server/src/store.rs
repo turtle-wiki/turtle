@@ -400,6 +400,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE nodes ADD COLUMN own_grants INTEGER NOT NULL DEFAULT 0;
      UPDATE nodes SET own_grants = 1
      WHERE parent_id IS NOT NULL AND id IN (SELECT node_id FROM grants);",
+    // Listing Areas asks each one someone cannot read as a whole for its
+    // Subtrees with Grants of their own.
+    "CREATE INDEX nodes_with_own_grants ON nodes (area_id) WHERE own_grants;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

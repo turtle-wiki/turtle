@@ -115,10 +115,16 @@ pub fn grants_on(db: &Connection, node_id: &str) -> anyhow::Result<Vec<(Holder, 
 /// owner holds: to nothing outside its Areas, to Read if it is read-only.
 pub fn role_on(db: &Connection, principal: &Principal, node_id: &str) -> rusqlite::Result<Option<Role>> {
     // What is in the Trash is out of reach until it is restored, whatever
-    // Role was held on it; the Trash's own operations ask about its Area.
+    // Role was held on it; the Trash's own operations ask `role_regardless_of_trash`.
     if in_trash(db, node_id)? {
         return Ok(None);
     }
+    role_regardless_of_trash(db, principal, node_id)
+}
+
+/// The Role a principal would hold on a node if nothing above it were in the
+/// Trash: what lets them see and restore it there.
+pub fn role_regardless_of_trash(db: &Connection, principal: &Principal, node_id: &str) -> rusqlite::Result<Option<Role>> {
     let role = owners_role_on(db, principal, node_id)?;
     let Some(token) = principal.token() else { return Ok(role) };
     if let Some(areas) = &token.areas {

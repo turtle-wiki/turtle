@@ -220,7 +220,7 @@ pub fn break_inheritance(core: &Core, principal: &Principal, input: InheritanceO
     let pages = tree::pages_in_subtree(&transaction, &input.entry_id)?;
     transaction.commit()?;
     access_moved(core, &pages);
-    let area = area_with_role(&db, &entry.area_id, entry.role)?;
+    let area = area_with_role(&db, principal, &entry.area_id, entry.role)?;
     Ok(grant_list(&db, Target { area, node_id: input.entry_id, entry: true })?.into())
 }
 
@@ -328,15 +328,14 @@ fn administered(db: &Connection, principal: &Principal, area_id: &str, node_id: 
             "This Page or Folder takes its Grants from above it. Break its Inheritance first to give it Grants of its own.".into(),
         ));
     }
-    let area = area_with_role(db, area_id, entry.role)?;
+    let area = area_with_role(db, principal, area_id, entry.role)?;
     Ok(Target { area, node_id: node_id.to_string(), entry: true })
 }
 
-/// An Area that is not a Personal Area, with the Role the caller holds on a
-/// Page or Folder of it.
-fn area_with_role(db: &Connection, area_id: &str, role: Role) -> Result<Area, OpError> {
-    let name = db.query_row("SELECT name FROM areas WHERE id = ?1", [area_id], |row| row.get(0))?;
-    Ok(Area { id: area_id.to_string(), name, role, personal: false })
+/// The Area a Page or Folder is in, with the Role the caller holds on the
+/// Page or Folder.
+fn area_with_role(db: &Connection, principal: &Principal, area_id: &str, role: Role) -> Result<Area, OpError> {
+    Ok(Area { role, ..areas::readable_area(db, principal, area_id)? })
 }
 
 impl From<&GrantHolder> for Holder {

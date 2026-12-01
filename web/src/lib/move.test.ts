@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import { dropPlace, newPlace, placesBeneath, writableAreas } from './move'
 import type { Area, Entry } from './operations.gen'
 
-const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, children })
-const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, children })
+const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', children })
+const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', children })
 
 // runbooks
 //   deploying
@@ -47,7 +47,7 @@ test('the places to move an Entry beneath leave out the Entry and everything ben
   expect(places).toEqual(['0 runbooks', '1 empty', '0 glossary', '0 faq'])
 })
 
-const area = (id: string, role: Area['role'], personal = false): Area => ({ id, name: id, role, personal })
+const area = (id: string, role: Area['role'], personal = false): Area => ({ id, name: id, role, personal, partial: false })
 
 test('an Entry can be moved only to Areas where the person holds Write', () => {
   const areas = [area('personal', 'admin', true), area('engineering', 'write'), area('board', 'read')]

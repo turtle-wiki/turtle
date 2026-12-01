@@ -16,6 +16,8 @@ pub mod export;
 pub mod fonts;
 #[cfg(test)]
 mod every_operation;
+#[cfg(test)]
+mod subtree_access;
 pub mod grants;
 pub mod import;
 pub mod intranet;

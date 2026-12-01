@@ -28,7 +28,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "get_trash",
-            "Lists the Trash of an Area, newest first: each deleted Page or Folder once, with what was deleted with it, where it was, who deleted it and when, and how many days are left before it is removed for good. Needs the Write Role on the Area.",
+            "Lists the Trash of an Area, newest first: each deleted Page or Folder once, with what was deleted with it, where it was, who deleted it and when, and how many days are left before it is removed for good. Only what the caller could read outside the Trash. Needs the Write Role on the Area, or on a Subtree of it.",
             get_trash,
         )
         .changes = false;
@@ -207,12 +207,17 @@ pub fn get_trash(core: &Core, principal: &Principal, input: TrashOfArea) -> OpRe
     let now = core.now();
     let mut entries = Vec::new();
     for (id, kind, title, parent_id, deleted_at, deleted_by, kept) in rows {
+        // Hidden is not found: what they could not read outside the Trash
+        // they do not see in it either.
+        if permissions::role_regardless_of_trash(&db, principal, &id)?.is_none() {
+            continue;
+        }
         let kind = Kind::from_stored(&kind).ok_or_else(|| anyhow::anyhow!("node {id} has the unknown kind {kind}"))?;
-        let children = tree::beneath_in_trash(&db, &area.id, &id, &separately)?;
+        let children = tree::beneath_in_trash(&db, principal, &area.id, &id, &separately)?;
         // Where it was is kept once that place is gone for good.
         let (was_beneath, restores_to_top) = match kept {
             Some(kept) => (serde_json::from_str(&kept).map_err(anyhow::Error::from)?, true),
-            None => (titles_above(&db, &id)?, permissions::in_trash(&db, &parent_id)?),
+            None => (titles_above(&db, principal, &id)?, permissions::in_trash(&db, &parent_id)?),
         };
         entries.push(TrashEntry {
             was_beneath,
@@ -371,24 +376,45 @@ pub fn remove_expired(core: &Core) -> anyhow::Result<usize> {
 
 /// The number of Pages or Folders that went to the Trash in an Area, for
 /// someone who can see its Trash; None for anyone else.
-pub(super) fn trash_size(db: &Connection, area: &Area) -> rusqlite::Result<Option<u32>> {
-    if area.role < Role::Write {
+pub(super) fn trash_size(db: &Connection, principal: &Principal, area: &Area) -> rusqlite::Result<Option<u32>> {
+    if !writes_in(db, principal, area)? {
         return Ok(None);
     }
-    db.query_row(
-        "SELECT count(*) FROM trash JOIN nodes ON nodes.id = trash.node_id WHERE nodes.area_id = ?1",
-        [&area.id],
-        |row| row.get(0),
-    )
-    .map(Some)
+    let mut statement = db.prepare("SELECT trash.node_id FROM trash JOIN nodes ON nodes.id = trash.node_id WHERE nodes.area_id = ?1")?;
+    let trashed = statement.query_map([&area.id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    let mut size = 0;
+    // Only what get_trash shows them.
+    for id in trashed {
+        if permissions::role_regardless_of_trash(db, principal, &id)?.is_some() {
+            size += 1;
+        }
+    }
+    Ok(Some(size))
 }
 
-/// The Area whose Trash the principal may see: with the Write Role on it.
+/// Whether the principal holds the Write Role on the Area, or on a Subtree
+/// of it with its own Grants: what lets them delete, so see the Trash.
+fn writes_in(db: &Connection, principal: &Principal, area: &Area) -> rusqlite::Result<bool> {
+    if area.role >= Role::Write {
+        return Ok(true);
+    }
+    let mut statement = db.prepare("SELECT id FROM nodes WHERE area_id = ?1 AND own_grants")?;
+    let subtrees = statement.query_map([&area.id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    for subtree in subtrees {
+        if permissions::role_regardless_of_trash(db, principal, &subtree)? >= Some(Role::Write) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The Area whose Trash the principal may see: with the Write Role on it or
+/// on a Subtree of it. Each entry decides for itself whether they see it.
 fn trash_of(db: &Connection, principal: &Principal, area_id: &str) -> Result<Area, OpError> {
     let area = areas::readable_area(db, principal, area_id)?;
-    if area.role < Role::Write {
+    if !writes_in(db, principal, &area)? {
         return Err(OpError::NotPermitted(
-            "Only someone with the Write Role on this Area can see its Trash.".into(),
+            "Only someone with the Write Role on this Area, or on part of it, can see its Trash.".into(),
         ));
     }
     Ok(area)
@@ -420,6 +446,13 @@ fn in_trash_of(db: &Connection, principal: &Principal, id: &str) -> Result<InTra
         Err(OpError::NotFound(_)) => return Err(not_found()),
         Err(error) => return Err(error),
     }
+    match permissions::role_regardless_of_trash(db, principal, id)? {
+        None => return Err(not_found()),
+        Some(role) if role < Role::Write => {
+            return Err(OpError::NotPermitted("Only someone with the Write Role on this Page or Folder can restore or delete it.".into()))
+        }
+        Some(_) => {}
+    }
     let kind = Kind::from_stored(&kind).ok_or_else(|| anyhow::anyhow!("node {id} has the unknown kind {kind}"))?;
     Ok(InTrash { area_id, parent_id, kind, title })
 }
@@ -443,7 +476,7 @@ fn remove_subtree(core: &Core, node_id: &str) -> Result<(), OpError> {
         ids.collect::<Result<_, _>>()?
     };
     for id in &on_their_own {
-        let was_beneath = serde_json::to_string(&titles_above(&db, id)?).map_err(anyhow::Error::from)?;
+        let was_beneath = serde_json::to_string(&titles_above_for_anyone(&db, id)?).map_err(anyhow::Error::from)?;
         db.execute("UPDATE trash SET was_beneath = ?1 WHERE node_id = ?2", rusqlite::params![was_beneath, id])?;
         move_to_top(&db, &area_id, id)?;
     }
@@ -520,9 +553,22 @@ fn count(entries: &[Entry]) -> u32 {
     entries.iter().map(|entry| 1 + count(&entry.children)).sum()
 }
 
-/// The titles of the Folders and Pages above a node, from the top down,
-/// without the Area's hidden root.
-fn titles_above(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+/// The titles above a node that everyone who can read it can read too:
+/// those taking their Grants from where it does. They are kept for the
+/// Trash once that place is gone, when nobody is asking yet.
+fn titles_above_for_anyone(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    let governing = permissions::governing_node(db, id)?;
+    let mut titles = Vec::new();
+    for (above, title) in above(db, id)? {
+        if permissions::governing_node(db, &above)? == governing {
+            titles.push(title);
+        }
+    }
+    Ok(titles)
+}
+
+/// The Folders and Pages above a node, with their titles, from the top of its Area down.
+fn above(db: &Connection, id: &str) -> rusqlite::Result<Vec<(String, String)>> {
     let mut statement = db.prepare(
         "WITH RECURSIVE upward (id, parent_id, title, depth) AS (
              SELECT id, parent_id, title, 0 FROM nodes WHERE id = ?1
@@ -530,10 +576,24 @@ fn titles_above(db: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
              SELECT nodes.id, nodes.parent_id, nodes.title, upward.depth + 1
              FROM nodes JOIN upward ON nodes.id = upward.parent_id
          )
-         SELECT title FROM upward WHERE depth > 0 AND parent_id IS NOT NULL ORDER BY depth DESC",
+         SELECT id, title FROM upward WHERE depth > 0 AND parent_id IS NOT NULL ORDER BY depth DESC",
     )?;
-    let titles = statement.query_map([id], |row| row.get(0))?;
-    titles.collect()
+    let rows = statement.query_map([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?;
+    rows.collect()
+}
+
+/// The titles of the Folders and Pages above a node that the principal
+/// could read outside the Trash, from the top down, without the Area's
+/// hidden root.
+fn titles_above(db: &Connection, principal: &Principal, id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut titles = Vec::new();
+    for (id, title) in above(db, id)? {
+        // A Folder or Page they cannot read is not named.
+        if permissions::role_regardless_of_trash(db, principal, &id)?.is_some() {
+            titles.push(title);
+        }
+    }
+    Ok(titles)
 }
 
 /// The Pages in a Subtree, its top included, also those that went to the
@@ -696,7 +756,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let first = create_quick_note(&core, &grace, NewQuickNote { title: "Groceries".into(), ..Default::default() }).unwrap().output;
         create_quick_note(&core, &grace, NewQuickNote { title: "Ideas".into(), ..Default::default() }).unwrap();
-        let note = Entry { id: first.id, kind: Kind::Page, title: first.title, children: Vec::new() };
+        let note = Entry { id: first.id, kind: Kind::Page, title: first.title, role: Role::Admin, children: Vec::new() };
 
         trash(&core, &grace, &note);
 
