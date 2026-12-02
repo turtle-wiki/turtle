@@ -224,6 +224,13 @@ fn table() -> Vec<Row> {
             [REFUSED, REFUSED, REFUSED, REFUSED, "invalid_input", REFUSED, REFUSED, REFUSED],
         ),
         ("delete_font", |_| json!({"font_id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
+        ("create_share_link", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("describe_sharing", |f| json!({"area_id": f.area_id, "entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_share_links", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        // ops::share_links tests who may change and revoke a Share Link that exists.
+        ("change_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("revoke_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("set_share_links", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
@@ -233,6 +240,59 @@ fn table() -> Vec<Row> {
             ["invalid_input", "invalid_input", REFUSED, HIDDEN, "invalid_input", REFUSED, REFUSED, "invalid_input"],
         ),
     ]
+}
+
+/// What exists before each call, written by Grace, who is Admin of the Area,
+/// with Ken, a Member, and Gus, a Guest, given Read on it.
+fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Principal, Fixture) {
+    let grace = member(core, "Grace", false);
+    let ken = member(core, "Ken", false);
+    let area = catalogue.call(core, &grace, "create_area", json!({"name": "Engineering"})).unwrap().output;
+    let area_id = area["id"].as_str().unwrap().to_string();
+    let entry = |operation, title| {
+        let created = catalogue
+            .call(core, &grace, operation, json!({"area_id": area_id, "title": title}))
+            .unwrap()
+            .output;
+        created["id"].as_str().unwrap().to_string()
+    };
+    let fixture = Fixture {
+        page_id: entry("create_page", "Notes"),
+        folder_id: entry("create_folder", "Drafts"),
+        trashed_id: {
+            let id = entry("create_page", "Old");
+            catalogue.call(core, &grace, "move_to_trash", json!({"id": id})).unwrap();
+            id
+        },
+        area_id: area_id.clone(),
+        ken_id: match &ken {
+            Principal::Member { id, .. } => id.clone(),
+            _ => unreachable!(),
+        },
+        gus_id: match guest(core, "Gus") {
+            Principal::Member { id, .. } => id,
+            _ => unreachable!(),
+        },
+        agent_id: "agent-archivist".into(),
+        attachment_id: String::new(),
+    };
+    core.db()
+        .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
+        .unwrap();
+    let attached = catalogue
+        .call(core, &grace, "attach_file", json!({"page_id": fixture.page_id, "name": "b.txt", "content": ""}))
+        .unwrap()
+        .output;
+    let fixture = Fixture { attachment_id: attached["id"].as_str().unwrap().to_string(), ..fixture };
+    let page = core.live().open(&fixture.page_id).unwrap();
+    core.live().connected(&page);
+    let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
+    core.live().write(&page, &crate::markdown::from_markdown("Notes for the team."), &crate::live::Author::member(grace_id));
+    core.live().disconnected(&page).unwrap();
+    give_role(core, &area_id, &ken, Role::Read);
+    let gus = Principal::Member { id: fixture.gus_id.clone(), workspace_admin: false, session: None, token: None };
+    give_role(core, &area_id, &gus, Role::Read);
+    (grace, fixture)
 }
 
 #[test]
@@ -250,53 +310,8 @@ fn every_operation_respects_the_role_of_its_caller() {
         for (column, expected) in COLUMNS.into_iter().zip(expected) {
             let mut core = fresh();
             core.core.set_public(column == "anonymous, public");
-            let grace = member(&core, "Grace", false);
-            let ken = member(&core, "Ken", false);
-            let area = catalogue.call(&core, &grace, "create_area", json!({"name": "Engineering"})).unwrap().output;
-            let area_id = area["id"].as_str().unwrap().to_string();
-            let entry = |operation, title| {
-                let created = catalogue
-                    .call(&core, &grace, operation, json!({"area_id": area_id, "title": title}))
-                    .unwrap()
-                    .output;
-                created["id"].as_str().unwrap().to_string()
-            };
-            let fixture = Fixture {
-                page_id: entry("create_page", "Notes"),
-                folder_id: entry("create_folder", "Drafts"),
-                trashed_id: {
-                    let id = entry("create_page", "Old");
-                    catalogue.call(&core, &grace, "move_to_trash", json!({"id": id})).unwrap();
-                    id
-                },
-                area_id: area_id.clone(),
-                ken_id: match &ken {
-                    Principal::Member { id, .. } => id.clone(),
-                    _ => unreachable!(),
-                },
-                gus_id: match guest(&core, "Gus") {
-                    Principal::Member { id, .. } => id,
-                    _ => unreachable!(),
-                },
-                agent_id: "agent-archivist".into(),
-                attachment_id: String::new(),
-            };
-            core.db()
-                .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
-                .unwrap();
-            let attached = catalogue
-                .call(&core, &grace, "attach_file", json!({"page_id": fixture.page_id, "name": "b.txt", "content": ""}))
-                .unwrap()
-                .output;
-            let fixture = Fixture { attachment_id: attached["id"].as_str().unwrap().to_string(), ..fixture };
-            let page = core.live().open(&fixture.page_id).unwrap();
-            core.live().connected(&page);
-            let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
-            core.live().write(&page, &crate::markdown::from_markdown("Notes for the team."), &crate::live::Author::member(grace_id));
-            core.live().disconnected(&page).unwrap();
-            give_role(&core, &area_id, &ken, Role::Read);
-            let gus = Principal::Member { id: fixture.gus_id.clone(), workspace_admin: false, session: None, token: None };
-            give_role(&core, &area_id, &gus, Role::Read);
+            let (_, fixture) = written(&core, &catalogue);
+            let area_id = fixture.area_id.clone();
             let caller = match column {
                 "anonymous" => Principal::Anonymous,
                 "anonymous, public" => Principal::PublicReader,
@@ -323,7 +338,7 @@ fn every_operation_respects_the_role_of_its_caller() {
 }
 
 /// What a Personal Area's own Member cannot do there, though they are its Admin.
-const NEVER_IN_A_PERSONAL_AREA: [&str; 9] = [
+const NEVER_IN_A_PERSONAL_AREA: [&str; 12] = [
     "rename_area",
     "list_grants",
     "set_grant",
@@ -333,6 +348,9 @@ const NEVER_IN_A_PERSONAL_AREA: [&str; 9] = [
     "restore_inheritance",
     "invite_guest",
     "withdraw_guest_invitation",
+    "create_share_link",
+    "describe_sharing",
+    "list_share_links",
 ];
 
 #[test]
@@ -413,3 +431,28 @@ fn a_personal_area_answers_to_its_member_alone() {
     }
 }
 
+/// Operations someone reading a Public Turtle may call, which reach beyond
+/// one Area or Subtree, and so are refused through a Share Link.
+const NOT_THROUGH_A_SHARE_LINK: [&str; 1] = ["list_tags"];
+
+#[test]
+fn through_a_share_link_nobody_does_more_than_read_what_it_shows() {
+    let catalogue = catalogue();
+    for (name, input, by_role) in table() {
+        let core = fresh();
+        let (grace, fixture) = written(&core, &catalogue);
+        let link = catalogue.call(&core, &grace, "create_share_link", json!({"area_id": fixture.area_id})).unwrap().output;
+        let secret = link["address"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+        let super::share_links::Opened::Reading(reader) = super::share_links::open(&core, &secret, |_| None).unwrap() else {
+            panic!("the Share Link does not work");
+        };
+
+        // Like nobody signed in to a Public Turtle, with the link's Area to read.
+        let expected = if NOT_THROUGH_A_SHARE_LINK.contains(&name) { REFUSED } else { by_role[6] };
+        let outcome = match catalogue.call(&core, &reader, name, input(&fixture)) {
+            Ok(_) => OK,
+            Err(error) => error.kind(),
+        };
+        assert_eq!(outcome, expected, "{name} called through a Share Link");
+    }
+}

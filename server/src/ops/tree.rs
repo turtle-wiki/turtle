@@ -518,9 +518,16 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
         principal: &'a Principal,
         children: HashMap<String, Vec<Row>>,
         roles: HashMap<String, Option<Role>>,
+        /// For a Share Link reader, the link's root and the node governing
+        /// it: only the root and what is beneath it are shown, and only
+        /// what that node governs.
+        shared: Option<(String, String)>,
     }
     impl Assembly<'_> {
         fn role_through(&mut self, governing: &str) -> rusqlite::Result<Option<Role>> {
+            if let Some((_, shared_governing)) = &self.shared {
+                return Ok((shared_governing == governing).then_some(Role::Read));
+            }
             if let Some(role) = self.roles.get(governing) {
                 return Ok(*role);
             }
@@ -529,13 +536,16 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
             Ok(role)
         }
 
-        fn beneath(&mut self, parent: &str, governing: &str) -> rusqlite::Result<Vec<Entry>> {
+        /// What is beneath `parent`; `within` says whether `parent` is a
+        /// Share Link reader's root or beneath it, and is true for anyone else.
+        fn beneath(&mut self, parent: &str, governing: &str, within: bool) -> rusqlite::Result<Vec<Entry>> {
             let Some(below) = self.children.remove(parent) else { return Ok(Vec::new()) };
             let mut entries = Vec::new();
             for (id, kind, title, own_grants) in below {
                 let governing = if own_grants { id.as_str() } else { governing };
-                let role = self.role_through(governing)?;
-                let children = self.beneath(&id, governing)?;
+                let within = within || self.shared.as_ref().is_some_and(|(root, _)| *root == id);
+                let role = if within { self.role_through(governing)? } else { None };
+                let children = self.beneath(&id, governing, within)?;
                 match role {
                     Some(role) => {
                         // Who holds what here is for those who may change it.
@@ -549,8 +559,15 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
         }
     }
     let governing = permissions::governing_node(db, parent_id)?.unwrap_or_else(|| parent_id.to_string());
-    let mut assembly = Assembly { db, principal, children, roles: HashMap::new() };
-    Ok(assembly.beneath(parent_id, &governing)?)
+    let shared = permissions::shared_through(db, principal)?;
+    // Beneath a Share Link's root, or for anyone else, everything below counts.
+    let within = match (&shared, principal) {
+        (Some((root, _)), _) => permissions::role_on(db, principal, parent_id)?.is_some() || *root == parent_id,
+        (None, Principal::ShareReader { .. }) => return Ok(Vec::new()),
+        (None, _) => true,
+    };
+    let mut assembly = Assembly { db, principal, children, roles: HashMap::new(), shared };
+    Ok(assembly.beneath(parent_id, &governing, within)?)
 }
 
 impl Kind {

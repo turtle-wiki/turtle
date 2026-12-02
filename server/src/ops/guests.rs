@@ -291,7 +291,7 @@ fn name_of(db: &Connection, principal: &Principal) -> Result<String, OpError> {
     let (table, id) = match principal {
         Principal::Member { id, .. } => ("members", id),
         Principal::Agent { id, .. } => ("agents", id),
-        Principal::Anonymous | Principal::PublicReader => return Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => return Err(OpError::NotPermitted("Sign in first.".into())),
     };
     Ok(db.query_row(&format!("SELECT name FROM {table} WHERE id = ?1"), [id], |row| row.get(0))?)
 }

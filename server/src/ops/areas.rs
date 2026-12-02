@@ -210,6 +210,16 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
 /// The Role a principal holds on an Area, and whether they reach only some
 /// Subtrees of it; `None` when they reach nothing of it.
 fn reach(db: &Connection, principal: &Principal, area_id: &str, root_id: &str) -> rusqlite::Result<Option<(Role, bool)>> {
+    // Through a Share Link, the Area its root is in, and no other.
+    if let Principal::ShareReader { root_id: shared, .. } = principal {
+        let in_area: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM nodes WHERE id = ?1 AND area_id = ?2)",
+            [shared.as_str(), area_id],
+            |row| row.get(0),
+        )?;
+        let reached = in_area && permissions::role_on(db, principal, shared)?.is_some();
+        return Ok(reached.then_some((Role::Read, shared != root_id)));
+    }
     if let Some(role) = permissions::role_on(db, principal, root_id)? {
         return Ok(Some((role, false)));
     }
@@ -282,17 +292,17 @@ pub fn public_announcement(core: &Core) -> Result<String, OpError> {
 pub fn signed_in(principal: &Principal) -> Result<(), OpError> {
     match principal {
         Principal::Member { .. } | Principal::Agent { .. } => Ok(()),
-        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
-/// Refuses nobody signed in, except to a Public Turtle, for what anyone
-/// may read there (ADR-0015): Areas, trees, Pages, Attachments, Tags,
-/// search and the PDF Export. What a node lets them read is up to
-/// `permissions::role_on`.
+/// Refuses nobody signed in, except to a Public Turtle (ADR-0015) or
+/// through a Share Link, for what may be read there: Areas, trees, Pages,
+/// Attachments, Tags (not through a Share Link), search and the PDF Export.
+/// What a node lets them read is up to `permissions::role_on`.
 pub fn reading(principal: &Principal) -> Result<(), OpError> {
     match principal {
-        Principal::PublicReader => Ok(()),
+        Principal::PublicReader | Principal::ShareReader { .. } => Ok(()),
         _ => signed_in(principal),
     }
 }
@@ -303,7 +313,7 @@ pub fn signed_in_member<'a>(principal: &'a Principal, refusal: &str) -> Result<&
     match principal {
         Principal::Member { id, .. } => Ok(id),
         Principal::Agent { .. } => Err(OpError::NotPermitted(refusal.into())),
-        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 

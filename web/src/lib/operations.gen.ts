@@ -535,6 +535,10 @@ export type PageTitles = {
   pages: PageTitle[]
 }
 
+export type PasswordChange = "keep" | "remove" | {
+  set: string
+}
+
 export type PathEntry = {
   /** Its ID; a Page opens by it with `get_page`. */
   id: string
@@ -705,6 +709,8 @@ absent once they have none. */
   role?: Role | null
 }
 
+export type RootKind = "area" | "page" | "folder"
+
 export type SearchResult = {
   area_id: string
   area_name: string
@@ -751,6 +757,53 @@ reset link when signing in. */
   sends_mail: boolean
   /** True until the first account has been created. */
   setup_required: boolean
+}
+
+export type SharedRoot = {
+  /** The Area's ID, or the Page's or Folder's. */
+  id: string
+  kind: RootKind
+  /** The Area's name, or the Page's or Folder's title. */
+  title: string
+}
+
+export type ShareLink = {
+  /** The address to give out: Turtle's public address followed by
+`/s/` and the link's secret, or that path alone where Turtle does not
+know its public address. */
+  address: string
+  /** Seconds since the Unix epoch. */
+  created_at: number
+  /** Who made it; None once they no longer exist. The link belongs to the
+Area and keeps working whatever becomes of them. */
+  created_by?: Author | null
+  /** Whether its expiry date has passed, so it no longer works. */
+  expired: boolean
+  /** When it stops working, in seconds since the Unix epoch; None if never. */
+  expires_at?: number | null
+  /** Whether a reader must enter a password first. */
+  has_password: boolean
+  id: string
+  /** Says what the link is for; empty when it has none. */
+  label: string
+  root: SharedRoot
+}
+
+export type ShareLinks = {
+  /** Newest first. */
+  links: ShareLink[]
+  /** Whether a Workspace Admin has turned Share Links off, so none works. */
+  turned_off: boolean
+}
+
+export type Sharing = {
+  /** The Subtrees beneath the root with Grants of their own, which every
+Share Link on it leaves out, in the order of the tree. */
+  left_out: PathEntry[]
+  /** Newest first. */
+  links: ShareLink[]
+  /** Whether a Workspace Admin has turned Share Links off, so none works. */
+  turned_off: boolean
 }
 
 export type SingleUseLink = {
@@ -1783,6 +1836,66 @@ kept for an hour, and an import uses it up. */
       page_ids: string[]
     }
     output: PageTitles
+  }
+  /** Makes a Share Link: a public address through which anyone reads an Area, or a Page or Folder with what is beneath it, as it is now, without an account. It leaves out the Subtrees beneath with Grants of their own. Optionally with a label, a password and an expiry date. Needs the Admin Role on the whole Area; not in a Personal Area or a Demo. */
+  create_share_link: {
+    input: {
+      area_id: string
+      /** The Page or Folder to share with what is beneath it; the whole Area if absent. */
+      entry_id?: string | null
+      /** When it stops working, in seconds since the Unix epoch; never if absent. */
+      expires_at?: number | null
+      /** Says what the link is for, as the list shows it. */
+      label?: string | null
+      /** A password a reader must enter first, of 10 to 1024 characters. */
+      password?: string | null
+    }
+    output: ShareLink
+  }
+  /** Lists the Share Links made on an Area, or on a Page or Folder, newest first, with the Subtrees beneath it that a Share Link leaves out because they have Grants of their own. Needs the Admin Role on the whole Area. */
+  describe_sharing: {
+    input: {
+      area_id: string
+      /** The Page or Folder; the Area itself if absent. */
+      entry_id?: string | null
+    }
+    output: Sharing
+  }
+  /** Lists every Share Link of an Area, whatever it was made on, newest first. Needs the Admin Role on the whole Area. */
+  list_share_links: {
+    input: {
+      area_id: string
+    }
+    output: ShareLinks
+  }
+  /** Changes a Share Link's label and expiry date, which replace what it had (absent removes them), and its password, which is kept unless it is set or removed. Setting a later expiry date makes an expired link work again. Needs the Admin Role on the whole Area. */
+  change_share_link: {
+    input: {
+      /** When it stops working from now on, in seconds since the Unix epoch;
+never if absent. */
+      expires_at?: number | null
+      id: string
+      /** Its label from now on; none if absent. */
+      label?: string | null
+      /** What becomes of its password; kept if absent. */
+      password?: PasswordChange
+    }
+    output: ShareLink
+  }
+  /** Revokes a Share Link for good: its address stops working and it leaves the list. Needs the Admin Role on the whole Area. */
+  revoke_share_link: {
+    input: {
+      id: string
+    }
+    output: null
+  }
+  /** Turns Share Links on or off for the whole Workspace. While they are off, no Share Link works and none can be made; they are kept, and work again once turned on. Only a Workspace Admin may. */
+  set_share_links: {
+    input: {
+      /** Whether Share Links work. */
+      on: boolean
+    }
+    output: null
   }
   /** Creates a Token that lets an Agent act as the caller, or, for a Workspace Admin, one for a standalone Agent to act as itself; optionally only reading, only in chosen Areas, and until a date. Its value is shown only in this answer. */
   create_token: {

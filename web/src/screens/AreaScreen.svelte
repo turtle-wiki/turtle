@@ -9,7 +9,9 @@
   import AreaMark from '../components/AreaMark.svelte'
   import EntryMenu from '../components/EntryMenu.svelte'
   import EntryMenuButton, { openFromRow } from '../components/EntryMenuButton.svelte'
+  import AreaShareLinks from '../components/AreaShareLinks.svelte'
   import Grants from '../components/Grants.svelte'
+  import ShareDialog from '../components/ShareDialog.svelte'
   import Icon from '../components/Icon.svelte'
   import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
@@ -19,6 +21,7 @@
   import { toast } from 'svelte-sonner'
   import { menuKeys, openMenu } from '../lib/menu'
   import { entryMenuItems } from '../lib/entryMenu'
+  import { mayShare } from '../lib/shareLinks'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Area, Entry, Role } from '../lib/operations.gen'
@@ -52,6 +55,7 @@
   /** The top of the tree, in order: the same one the sidebar shows. */
   const entries = $derived(navigation.tree(id) ?? null)
   const writable = $derived(area !== null && area.role !== 'read')
+  const shares = $derived(area !== null && mayShare(area, !!session.demo))
 
   // The sidebar shows the tree of the Area that is on the screen.
   ui.openArea = id
@@ -94,6 +98,7 @@
 
   let renameDialog = $state<NameDialog>()
   let pdfDialog = $state<PdfExportDialog>()
+  let shareDialog = $state<ShareDialog>()
   let importsDialog = $state<ImportsDialog>()
   let confluenceDialog = $state<ConfluenceImportDialog>()
   let moreMenu = $state() as HTMLDivElement
@@ -235,6 +240,9 @@
             {#if !session.reader}
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>Imports</button>
             {/if}
+            {#if shares}
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && shareDialog?.open(area))}>Share…</button>
+            {/if}
             {#if area.role === 'admin' && !area.personal}
               <hr />
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>Rename</button>
@@ -288,11 +296,15 @@
           <Grants areaId={id} onrolechange={rolesChanged} />
         {/key}
       {/if}
+      {#if shares}
+        <AreaShareLinks areaId={id} />
+      {/if}
     {/if}
   </main>
 
   <EntryMenu bind:this={menu} onclose={() => (menuFor = null)} />
   <PdfExportDialog bind:this={pdfDialog} />
+  <ShareDialog bind:this={shareDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
   <ConfluenceImportDialog bind:this={confluenceDialog} />
   <NameDialog bind:this={renameDialog} label="Name of the Area" action="Rename" onsubmit={rename} />

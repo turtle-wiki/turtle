@@ -168,6 +168,9 @@ fn owners_role_on(db: &Connection, principal: &Principal, node_id: &str) -> rusq
         )?;
         return Ok(in_other_area.then_some(Role::Read));
     }
+    if let Principal::ShareReader { root_id, .. } = principal {
+        return Ok(shares(db, root_id, node_id)?.then_some(Role::Read));
+    }
     let holders = holders_of(db, principal)?;
     if holders.is_empty() {
         return Ok(None);
@@ -196,6 +199,38 @@ fn owners_role_on(db: &Connection, principal: &Principal, node_id: &str) -> rusq
         return Ok(Some(Role::Admin));
     }
     Ok(role)
+}
+
+/// Whether a Share Link made on `root_id` shows `node_id` (ADR-0016): the
+/// node is the root or beneath it, and no Subtree with its own Grants lies
+/// between them, so the same node governs both. Never in a Personal Area.
+fn shares(db: &Connection, root_id: &str, node_id: &str) -> rusqlite::Result<bool> {
+    let within: bool = db.query_row(
+        "WITH RECURSIVE upward (id, parent_id) AS (
+             SELECT id, parent_id FROM nodes WHERE id = ?1
+             UNION ALL
+             SELECT nodes.id, nodes.parent_id FROM nodes JOIN upward ON nodes.id = upward.parent_id
+         )
+         SELECT EXISTS (SELECT 1 FROM upward WHERE id = ?2)",
+        [node_id, root_id],
+        |row| row.get(0),
+    )?;
+    if !within || personal_member_of(db, node_id)?.is_some() {
+        return Ok(false);
+    }
+    Ok(governing_node(db, node_id)? == governing_node(db, root_id)?)
+}
+
+/// The node a Share Link reader reads through, as `readable_through` and the
+/// tree ask: the one governing its link's root. Everything it governs
+/// beneath the root is shown; what it governs elsewhere is not, which
+/// whoever uses this leaves out themself. None for any other principal.
+pub fn shared_through(db: &Connection, principal: &Principal) -> rusqlite::Result<Option<(String, String)>> {
+    let Principal::ShareReader { root_id, .. } = principal else { return Ok(None) };
+    if personal_member_of(db, root_id)?.is_some() {
+        return Ok(None);
+    }
+    Ok(governing_node(db, root_id)?.map(|governing| (root_id.clone(), governing)))
 }
 
 /// The highest Role the Grants on a node itself give any of these holders.
@@ -356,6 +391,11 @@ fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Resu
             )?;
             return statement.query_map([id], |row| row.get(0))?.collect();
         }
+        // The node governing the link's root; search leaves out what it
+        // governs outside the root (`ops::search`).
+        Principal::ShareReader { .. } => {
+            return Ok(shared_through(db, principal)?.map(|(_, governing)| governing).into_iter().collect());
+        }
         Principal::Member { id, .. } => (holders_of(db, principal)?, Some(id)),
         Principal::Agent { .. } => (holders_of(db, principal)?, None),
     };
@@ -398,7 +438,7 @@ pub fn is_guest_account(db: &Connection, member_id: &str) -> rusqlite::Result<bo
 /// those to all Members, a Guest's own alone, or a standalone Agent's own alone.
 fn holders_of(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     Ok(match principal {
-        Principal::Anonymous | Principal::PublicReader => Vec::new(),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Vec::new(),
         Principal::Member { id, .. } if is_guest(db, principal)? => vec![Holder::Member(id.clone()).stored()],
         Principal::Member { id, .. } => vec![Holder::Member(id.clone()).stored(), Holder::AllMembers.stored()],
         Principal::Agent { id, .. } => vec![Holder::Agent(id.clone()).stored()],

@@ -15,6 +15,7 @@ export type EntryMenuItem =
   | 'import-markdown'
   | 'import-confluence'
   | 'copy-link'
+  | 'share'
   | 'export-pdf'
   | 'export-markdown'
   | 'trash'
@@ -25,17 +26,18 @@ export type EntryMenuItem =
  * an address, so only they offer a link. Anyone who sees it may export it,
  * as a PDF first, and as Markdown when `signedIn`: someone reading a Public
  * Turtle without an account gets the PDF alone. Its Grants are offered when
- * `managesAccess` (see canManageAccess). Moving to the Trash comes
- * last, apart from the rest.
+ * `managesAccess` (see canManageAccess), and a Share Link when `shares`
+ * (see mayShare). Moving to the Trash comes last, apart from the rest.
  */
 export function entryMenuItems(
   kind: Kind,
   role: Role,
-  { signedIn = true, managesAccess = false }: { signedIn?: boolean; managesAccess?: boolean } = {},
+  { signedIn = true, managesAccess = false, shares = false }: { signedIn?: boolean; managesAccess?: boolean; shares?: boolean } = {},
 ): EntryMenuItem[] {
   const changing: EntryMenuItem[] = role === 'read' ? [] : ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence']
   if (managesAccess) changing.push('access')
   const link: EntryMenuItem[] = kind === 'page' ? ['copy-link'] : []
+  if (shares) link.push('share')
   const exports: EntryMenuItem[] = signedIn ? ['export-pdf', 'export-markdown'] : ['export-pdf']
   return [...changing, ...link, ...exports, ...(role === 'read' ? [] : (['trash'] as const))]
 }

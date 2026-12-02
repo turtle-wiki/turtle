@@ -69,12 +69,18 @@ pub struct SearchResult {
 
 pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResult<SearchResults> {
     areas::reading(principal)?;
-    let readable = {
+    let (readable, pages) = {
         let db = core.db();
         if let Some(area_id) = &input.area_id {
             areas::readable_area(&db, principal, area_id)?;
         }
-        permissions::readable_through(&db, principal)?
+        // Through a Share Link, the node it reads through also governs Pages
+        // outside its root, which are left out by name.
+        let pages = match permissions::shared_through(&db, principal)? {
+            Some((root, _)) => Some(super::tree::pages_in_subtree(&db, &root)?),
+            None => None,
+        };
+        (permissions::readable_through(&db, principal)?, pages)
     };
     // The index applies the access itself, so what the caller cannot read is
     // never among the hits, not even to be dropped later.
@@ -86,6 +92,7 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         tags: &tags,
         area_id: input.area_id.as_deref(),
         readable: Some(&readable),
+        pages: pages.as_deref(),
         limit: limit + 1,
     })?;
     let more = hits.len() > limit;
