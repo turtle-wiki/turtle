@@ -246,3 +246,7 @@ test('when an import from Markdown leaves a report, the toast leads to it instea
   options.action.onClick()
   expect(router.navigate).toHaveBeenCalledWith('/p/r1/import-report')
 })
+
+test('while an import from Confluence links earlier imports to itself, the toast tells how many of their Pages it has looked through', () => {
+  expect(stageOf(progress({ stage: 'linking', done: 3, total: 40 }))).toBe('Linking Pages imported earlier: 3 of 40')
+})

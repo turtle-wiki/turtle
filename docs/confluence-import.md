@@ -128,7 +128,14 @@ An export holds one space, and a link in it names the page it points at by space
 
 The address is the one your Confluence has in the browser: on Confluence Cloud it ends in `/wiki`, as in `https://example.atlassian.net/wiki`, on Data Center it is the site's own, such as `https://confluence.example.com`. The export does not hold it, so the import has to be told. Through the HTTP API or MCP it is the input `confluence_url`.
 
-To move several spaces that link to each other, import them one after another and give the address each time. Each space then links to the ones imported before it as Page links. Its links to spaces that follow later lead to Confluence, and stay that way: an import does not go back and change the Pages of earlier imports.
+To move several spaces that link to each other, import them one after another and give the address each time. Each space links to the ones imported before it as Page links at once. Its links to spaces that follow later lead to Confluence until those spaces come: an import goes back to the Pages that earlier imports from Confluence created, and turns each of their links to a page it has just brought in into a Page link. So the spaces end up linked to each other both ways, whichever comes first.
+
+That going back finds a link by the form `…/pages/viewpage.action?spaceKey=…&title=…` alone, whatever address comes before `/pages/`, so a link written that way in Confluence itself is found too. It changes only:
+
+- Pages that an import from Confluence created, not Pages written in Turtle or imported from Markdown;
+- Pages that whoever imports may change. A Page they may not change keeps its links to Confluence; the Import report counts it, without naming it. A Page in the Trash is left as it is.
+
+Each Page changed gets one new Version, by whoever imports, holding all its links changed; the Version before holds the links to Confluence. The Import report says how many links in how many Pages were turned into Page links. Undoing the later import leaves those links as Page links: they point at Pages in the Trash, and work again once those are restored. A link imported without the address keeps only its text, which nothing marks as a link to Confluence, so a later import cannot find it: give the address with every import.
 
 ## Limits
 

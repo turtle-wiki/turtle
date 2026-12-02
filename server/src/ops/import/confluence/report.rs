@@ -3,6 +3,7 @@
 //! come across exactly can be checked off one by one.
 
 use super::coverage::{known_as, Coverage, Outcome, Tally};
+use super::linking::LinkedEarlier;
 use crate::ops::import::Problem;
 
 /// The longest space name the report's title holds; a longer one is cut
@@ -27,8 +28,9 @@ pub struct Checked {
 }
 
 /// The report Page's content, in Markdown. `pages` holds what each imported
-/// Page's content held, and where it is.
-pub fn markdown(coverage: &Coverage, pages: &[Checked], problems: &[Problem], date: &str) -> String {
+/// Page's content held, and where it is, and `linked` what became of the
+/// links earlier imports kept to the space.
+pub fn markdown(coverage: &Coverage, pages: &[Checked], linked: &LinkedEarlier, problems: &[Problem], date: &str) -> String {
     let mut out = format!(
         "This Page tells how the Confluence space **{}** came across when it was imported on {date}. To undo the import, choose **Imports** in the menu of this Area.\n\n",
         coverage.space
@@ -56,6 +58,24 @@ pub fn markdown(coverage: &Coverage, pages: &[Checked], problems: &[Problem], da
     for found in &coverage.elements {
         out += &format!("| {} | {} | {} | {} |\n", cell(&found.name), how_well(found.outcome), found.count, cell(&found.becomes));
     }
+    if linked.links > 0 || linked.skipped > 0 {
+        out += "\n## Links from earlier imports\n\n";
+        if linked.links > 0 {
+            out += &format!(
+                "- {} in {} imported from Confluence before led to this space in Confluence and now lead to its Pages here.\n",
+                counted(linked.links, "link", "links"),
+                counted(linked.pages, "Page", "Pages")
+            );
+        }
+        if linked.skipped > 0 {
+            out += &format!(
+                "- {} imported from Confluence before {} links to this space that still lead to Confluence: whoever imported this space may not change {}.\n",
+                counted(linked.skipped, "Page", "Pages"),
+                if linked.skipped == 1 { "holds" } else { "hold" },
+                if linked.skipped == 1 { "it" } else { "them" }
+            );
+        }
+    }
     if !coverage.not_imported.is_empty() {
         out += "\n## Not imported\n\n";
         for item in &coverage.not_imported {
@@ -69,6 +89,11 @@ pub fn markdown(coverage: &Coverage, pages: &[Checked], problems: &[Problem], da
         }
     }
     out
+}
+
+/// A count with what it counts: "1 link", "3 links".
+fn counted(count: u32, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 /// The least well kept outcome among what a Page held.

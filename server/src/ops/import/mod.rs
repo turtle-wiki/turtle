@@ -377,6 +377,9 @@ pub(super) enum Step {
     Creating { done: u32, total: u32 },
     /// The content of `done` of `total` Pages is written.
     Writing { done: u32, total: u32 },
+    /// `done` of `total` Pages of earlier imports from Confluence are looked
+    /// through for links to point at what this import created.
+    Linking { done: u32, total: u32 },
 }
 
 /// Is told each step of writing a bundle.
