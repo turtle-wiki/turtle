@@ -200,3 +200,57 @@ async fn a_link_in_a_public_turtle_stays_out_of_search_engines() {
     let sitemap = get(&server, "/sitemap.xml", None).await;
     assert!(sitemap.body.contains("/a/") && !sitemap.body.contains("/s/"), "{}", sitemap.body);
 }
+
+#[tokio::test]
+async fn a_pages_markdown_file_is_read_through_the_link_with_its_links_kept_inside_it() {
+    let server = TestServer::start().await;
+    let h = handbook(&server).await;
+    let upgrade = h.ada.call("create_page", json!({"area_id": h.area, "parent_id": h.guides, "title": "Upgrade"})).await["id"].as_str().unwrap().to_string();
+    let markdown = format!("Run the binary.\n\n![Diagram](/api/attachments/{})\n\nThen [](turtle:{upgrade}). See [](turtle:{}).\n", h.inside, h.salaries);
+    h.ada.call("replace_page", json!({"page_id": h.install, "markdown": markdown})).await;
+    let link = share(&h.ada, json!({"area_id": h.area, "entry_id": h.guides})).await;
+
+    let file = get(&server, &format!("{link}/p/{}.md", h.install), None).await;
+    assert_eq!(file.status, 200, "{}", file.body);
+    assert_eq!(file.header("Content-Type"), Some("text/markdown; charset=utf-8"));
+    assert_eq!(file.header("X-Robots-Tag"), Some("noindex, nofollow"));
+    assert!(file.body.starts_with("# Install\n"), "{}", file.body);
+    assert!(file.body.contains(&format!("{link}/p/{}\n", h.install)), "its source is the link's address of it: {}", file.body);
+    assert!(file.body.contains(&format!("[Upgrade](<http://{}", server.addr())) && file.body.contains(&format!("{link}/p/{upgrade}.md>)")), "{}", file.body);
+    assert!(file.body.contains(&format!("{link}/attachments/{}>)", h.inside)), "{}", file.body);
+    assert!(!file.body.contains(&h.salaries) && !file.body.contains("Salaries"), "{}", file.body);
+
+    assert_eq!(get(&server, &format!("{link}/p/{}.md", h.salaries), None).await.status, 404);
+
+    let id = h.ada.call("list_share_links", json!({"area_id": h.area})).await["links"][0]["id"].clone();
+    h.ada.call("revoke_share_link", json!({"id": id})).await;
+    assert_eq!(get(&server, &format!("{link}/p/{}.md", h.install), None).await.status, 404);
+}
+
+#[tokio::test]
+async fn behind_a_password_the_markdown_file_waits_for_it_and_the_menu_offers_no_assistant() {
+    let server = TestServer::start().await;
+    let h = handbook(&server).await;
+    let open = share(&h.ada, json!({"area_id": h.area, "entry_id": h.guides})).await;
+    let locked = share(&h.ada, json!({"area_id": h.area, "entry_id": h.guides, "password": "correct horse"})).await;
+
+    let page = get(&server, &format!("{open}/p/{}", h.install), None).await;
+    assert!(page.body.contains("<summary>Copy page</summary>"), "{}", page.body);
+    for entry in ["Copy as Markdown", "Copy Markdown address", "View as Markdown", "Open in ChatGPT", "Open in Claude"] {
+        assert!(page.body.contains(entry), "{entry} is missing: {}", page.body);
+    }
+    assert!(page.body.contains(&format!("{open}/copy-page.js")), "{}", page.body);
+    assert!(page.header("Content-Security-Policy").unwrap().contains("script-src 'self'"));
+    let script = get(&server, &format!("{open}/copy-page.js"), None).await;
+    assert_eq!((script.status, script.header("Content-Type")), (200, Some("text/javascript; charset=utf-8")));
+
+    assert_eq!(get(&server, &format!("{locked}/p/{}.md", h.install), None).await.status, 404);
+    let path = format!("{locked}/unlock");
+    let right = http::request(server.addr(), "POST", &path, &[("Content-Type", "application/x-www-form-urlencoded")], "password=correct+horse").await;
+    let cookie = right.header("Set-Cookie").unwrap().split(';').next().unwrap().to_string();
+    let file = get(&server, &format!("{locked}/p/{}.md", h.install), Some(&cookie)).await;
+    assert_eq!(file.status, 200, "{}", file.body);
+    let page = get(&server, &format!("{locked}/p/{}", h.install), Some(&cookie)).await;
+    assert!(page.body.contains("Copy as Markdown") && page.body.contains("View as Markdown"), "{}", page.body);
+    assert!(!page.body.contains("Open in ChatGPT") && !page.body.contains("Open in Claude"), "{}", page.body);
+}

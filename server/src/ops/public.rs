@@ -106,8 +106,44 @@ pub fn sitemap(core: &Core) -> Result<Vec<Listed>, OpError> {
     Ok(listed)
 }
 
-/// A Page's Markdown file, for the principal, with addresses under `base`
-/// (where this Turtle is reached, without a trailing slash): `# <title>`,
+/// Where the addresses in a Page's Markdown file lead: to the Pages and
+/// Attachments of this Turtle, or to those a Share Link shows, at the
+/// link's own addresses. `base` is where this Turtle is reached, without a
+/// trailing slash.
+pub enum Addresses<'a> {
+    Turtle { base: &'a str },
+    ShareLink { base: &'a str, secret: &'a str },
+}
+
+impl Addresses<'_> {
+    /// The full address of a Page.
+    pub fn page(&self, page_id: &str, title: &str) -> String {
+        match self {
+            Addresses::Turtle { base } => format!("{base}{}", readable_address('p', page_id, title)),
+            Addresses::ShareLink { base, secret } => format!("{base}/s/{}/p/{}", encoded(secret), encoded(page_id)),
+        }
+    }
+
+    /// The full address of a Page's Markdown file.
+    pub fn markdown(&self, page_id: &str, title: &str) -> String {
+        format!("{}.md", self.page(page_id, title))
+    }
+
+    /// An address in a Page's content, such as an Attachment's
+    /// `/api/attachments/<id>`, as a full address; one that leads outside
+    /// Turtle as it is.
+    fn file(&self, address: &str) -> String {
+        match self {
+            Addresses::Turtle { base } => absolute(address, base),
+            Addresses::ShareLink { base, secret } => match address.strip_prefix("/api/attachments/") {
+                Some(id) => format!("{base}/s/{}/attachments/{id}", encoded(secret)),
+                None => absolute(address, base),
+            },
+        }
+    }
+}
+
+/// A Page's Markdown file, for the principal, with addresses made by `at`: `# <title>`,
 /// its description as a quote when it has one, `Source: <its address>`,
 /// then its content. Unlike `get_page_markdown`, which keeps `turtle:`
 /// addresses for an Agent to write back, everything in it can be followed
@@ -115,7 +151,7 @@ pub fn sitemap(core: &Core) -> Result<Vec<Listed>, OpError> {
 /// its text alone when the principal may not read that Page; a Mention is
 /// the person's name alone, without `@`; an Attachment or image is its full address.
 /// Not found for a Page the principal may not read, as for the Page itself.
-pub fn page_file(core: &Core, principal: &Principal, page_id: &str, base: &str) -> Result<String, OpError> {
+pub fn page_file(core: &Core, principal: &Principal, page_id: &str, at: &Addresses) -> Result<String, OpError> {
     let page = tree::get_page(core, principal, PageId { id: page_id.to_string() })?.output;
     let blocks = core.live().content(&page.id)?;
     let titles = super::links::linked_titles(core, principal, &blocks)?;
@@ -125,8 +161,8 @@ pub fn page_file(core: &Core, principal: &Principal, page_id: &str, base: &str) 
     if !description.is_empty() {
         let _ = write!(file, "> {description}\n\n");
     }
-    let _ = write!(file, "Source: {base}{}\n\n", readable_address('p', &page.id, &page.title));
-    let outside = map_inlines(blocks, &mut |inline| outside_inline(inline, &titles, &names, base));
+    let _ = write!(file, "Source: {}\n\n", at.page(&page.id, &page.title));
+    let outside = map_inlines(blocks, &mut |inline| outside_inline(inline, &titles, &names, at));
     file.push_str(&crate::markdown::to_markdown(&outside));
     Ok(file)
 }
@@ -161,7 +197,7 @@ pub fn llms_full(core: &Core, base: &str) -> Result<String, OpError> {
         let mut pages = Vec::new();
         collect_pages(&tree.entries, &mut pages);
         for (id, _) in pages {
-            files.push(page_file(core, &reader, &id, base)?);
+            files.push(page_file(core, &reader, &id, &Addresses::Turtle { base })?);
         }
     }
     Ok(files.join("\n---\n\n"))
@@ -209,19 +245,19 @@ fn markdown_text(text: &str) -> String {
 }
 
 /// An element of running text as it is followed from outside Turtle.
-fn outside_inline(inline: Inline, titles: &HashMap<String, String>, names: &HashMap<String, String>, base: &str) -> Option<Inline> {
+fn outside_inline(inline: Inline, titles: &HashMap<String, String>, names: &HashMap<String, String>, at: &Addresses) -> Option<Inline> {
     match inline {
         Inline::PageLink { page_id } => {
             let title = titles.get(&page_id)?;
-            let link = format!("{base}{}.md", readable_address('p', &page_id, title));
+            let link = at.markdown(&page_id, title);
             Some(Inline::Text { text: title.clone(), marks: Marks { link: Some(link), ..Marks::default() } })
         }
         Inline::Mention { person_id } => {
             names.get(&person_id).map(|name| Inline::Text { text: name.clone(), marks: Marks::default() })
         }
-        Inline::Image { src, alt } => Some(Inline::Image { src: absolute(&src, base), alt }),
+        Inline::Image { src, alt } => Some(Inline::Image { src: at.file(&src), alt }),
         Inline::Text { text, mut marks } => {
-            marks.link = marks.link.map(|link| absolute(&link, base));
+            marks.link = marks.link.map(|link| at.file(&link));
             Some(Inline::Text { text, marks })
         }
         other => Some(other),
@@ -469,7 +505,7 @@ mod tests {
             ),
         );
 
-        let file = page_file(&core, &ken, &release, "https://wiki.example.org").unwrap();
+        let file = page_file(&core, &ken, &release, &Addresses::Turtle { base: "https://wiki.example.org" }).unwrap();
 
         assert_eq!(
             file,
@@ -479,11 +515,11 @@ mod tests {
         );
         let heading_only = new_page(&core, &grace, &handbook.id, None, "Later", "## To do");
         assert_eq!(
-            page_file(&core, &ken, &heading_only, "https://wiki.example.org").unwrap(),
+            page_file(&core, &ken, &heading_only, &Addresses::Turtle { base: "https://wiki.example.org" }).unwrap(),
             format!("# Later\n\nSource: https://wiki.example.org/p/{heading_only}/later\n\n## To do\n")
         );
         let outsider = member(&core, "Eve", false);
-        assert_eq!(page_file(&core, &outsider, &release, "https://wiki.example.org").unwrap_err().kind(), "not_found");
+        assert_eq!(page_file(&core, &outsider, &release, &Addresses::Turtle { base: "https://wiki.example.org" }).unwrap_err().kind(), "not_found");
     }
 
     #[test]

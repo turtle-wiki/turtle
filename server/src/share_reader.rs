@@ -1,12 +1,14 @@
 //! What someone given a Share Link reads at its address, `/s/` and its
 //! secret: the shared Area or Subtree as a site, or as one document with a
-//! table of contents, its search, its Attachments and a PDF of it, all as
-//! plain HTML that needs no account and no script. A password, if the link
+//! table of contents, its search, its Attachments, a PDF of it and each
+//! Page's Markdown file, all as plain HTML that needs no account. Only the
+//! two copy entries of a Page's "Copy page" menu need a script, which the
+//! page loads from its own address. A password, if the link
 //! has one, is entered once per browser. Search engines are told to keep
 //! out of all of it, also in a Public Turtle. What the link shows is decided
 //! in `ops::share_links` and the read operations; this only writes it.
 
-use crate::ops::public::encoded;
+use crate::ops::public::{self, encoded, Addresses};
 use crate::ops::share_links::{self, Opened, SharedSite};
 use crate::ops::tree::{Entry, Kind};
 use crate::ops::{self, Core, OpError, Principal};
@@ -46,6 +48,7 @@ pub fn router(core: Arc<Core>, client_address_header: Option<HeaderName>) -> Rou
         .route("/s/{secret}/pdf", get(pdf))
         .route("/s/{secret}/attachments/{id}", get(attachment))
         .route("/s/{secret}/unlock", post(unlock))
+        .route("/s/{secret}/copy-page.js", get(copy_script))
         .with_state(Shared { core, client_address_header })
 }
 
@@ -112,6 +115,7 @@ fn internal(error: OpError) -> Response {
 }
 
 async fn home(State(shared): State<Shared>, Path(secret): Path<String>, headers: HeaderMap) -> Response {
+    let base = crate::public_turtle::base_address(&shared.core, &headers);
     let read = as_reader(&shared, secret.clone(), &headers, |core, reader| {
         let site = share_links::site(core, reader)?;
         let root = site.root_page.as_deref().map(|id| share_links::page(core, reader, id)).transpose()?;
@@ -120,7 +124,7 @@ async fn home(State(shared): State<Shared>, Path(secret): Path<String>, headers:
     .await;
     match read {
         Ok((site, Some(root))) => {
-            let main = page_main(&secret, &root);
+            let main = page_main(&secret, &base, &site, &root);
             site_page(&secret, &site, &root.title, Some(&root.id), &main)
         }
         Ok((site, None)) => {
@@ -138,17 +142,45 @@ async fn home(State(shared): State<Shared>, Path(secret): Path<String>, headers:
 }
 
 async fn page(State(shared): State<Shared>, Path((secret, page_id)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    if let Some(page_id) = page_id.strip_suffix(".md") {
+        return markdown_file(&shared, secret, page_id.to_string(), &headers).await;
+    }
+    let base = crate::public_turtle::base_address(&shared.core, &headers);
     let read = as_reader(&shared, secret.clone(), &headers, move |core, reader| {
         Ok((share_links::site(core, reader)?, share_links::page(core, reader, &page_id)?))
     })
     .await;
     match read {
         Ok((site, page)) => {
-            let main = page_main(&secret, &page);
+            let main = page_main(&secret, &base, &site, &page);
             site_page(&secret, &site, &page.title, Some(&page.id), &main)
         }
         Err(refused) => refused_page(&secret, refused),
     }
+}
+
+/// A Page's Markdown file as the link shows it: its Page links lead to the
+/// Markdown files of the link's Pages, and one outside it is its text
+/// alone. Refused, as any file, for a link that is locked, no longer works,
+/// or does not show the Page.
+async fn markdown_file(shared: &Shared, secret: String, page_id: String, headers: &HeaderMap) -> Response {
+    let base = crate::public_turtle::base_address(&shared.core, headers);
+    let asked = secret.clone();
+    let read = as_reader(shared, secret, headers, move |core, reader| {
+        public::page_file(core, reader, &page_id, &Addresses::ShareLink { base: &base, secret: &asked })
+    })
+    .await;
+    match read {
+        Ok(file) => with_reader_headers(([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], file).into_response()),
+        Err(refused) => refused_file(refused),
+    }
+}
+
+/// What makes the two copy entries of the "Copy page" menu work: copying
+/// the Page's Markdown, read from its address, or that address. Each says
+/// in the menu whether it worked. The same for every link.
+async fn copy_script() -> Response {
+    with_reader_headers(([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], COPY_SCRIPT).into_response())
 }
 
 async fn document(State(shared): State<Shared>, Path(secret): Path<String>, headers: HeaderMap) -> Response {
@@ -340,10 +372,38 @@ fn file_address(secret: &str, url: &str) -> String {
     }
 }
 
-fn page_main(secret: &str, page: &share_links::SharedPage) -> String {
+fn page_main(secret: &str, base: &str, site: &SharedSite, page: &share_links::SharedPage) -> String {
     // The Page's own headings stand beneath its title.
     let content = content_html_with(&page.markdown, &|page_id| page_address(secret, page_id), &|url| file_address(secret, url), 1);
-    format!("<article><h1>{}</h1>{content}</article>", escaped(&page.title))
+    let menu = copy_page_menu(secret, base, site, page);
+    format!("<article><div class=\"page-head\"><h1>{}</h1>{menu}</div>{content}</article>", escaped(&page.title))
+}
+
+/// The "Copy page" menu of a Page: copying its Markdown or the address of
+/// it, and viewing it. Opening it in ChatGPT or Claude is offered only where
+/// an assistant can read that address, which a password keeps it from.
+/// The copy entries stay hidden until the script makes them work.
+fn copy_page_menu(secret: &str, base: &str, site: &SharedSite, page: &share_links::SharedPage) -> String {
+    let at = Addresses::ShareLink { base, secret };
+    let address = at.markdown(&page.id, &page.title);
+    let path = format!("{}.md", page_address(secret, &page.id));
+    let mut menu = format!(
+        "<details class=\"copy-page\"><summary>Copy page</summary><ul>\
+         <li><button type=\"button\" data-copy=\"markdown\" data-path=\"{path}\" hidden>Copy as Markdown</button></li>\
+         <li><button type=\"button\" data-copy=\"address\" data-address=\"{0}\" hidden>Copy Markdown address</button></li>\
+         <li><a href=\"{path}\" target=\"_blank\" rel=\"noopener\">View as Markdown</a></li>",
+        escaped(&address)
+    );
+    if !site.password {
+        let prompt = encoded(&format!("Read {address} so I can ask questions about it."));
+        let _ = write!(
+            menu,
+            "<li><a href=\"https://chatgpt.com/?q={prompt}\" target=\"_blank\" rel=\"noopener\">Open in ChatGPT</a></li>\
+             <li><a href=\"https://claude.ai/new?q={prompt}\" target=\"_blank\" rel=\"noopener\">Open in Claude</a></li>"
+        );
+    }
+    menu.push_str("</ul><p class=\"copied\" role=\"status\"></p></details>");
+    menu
 }
 
 /// A tree as nested lists: a Page as a link to it, a Folder by its title;
@@ -433,8 +493,9 @@ fn message_page(status: StatusCode, message: &str) -> Response {
 #[allow(clippy::too_many_arguments)]
 fn html_page(status: StatusCode, title: &str, site_title: &str, secret: Option<&str>, nav: &str, main: &str, view: View, query: &str) -> Response {
     let mut html = format!(
-        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n",
-        if title == site_title { escaped(title) } else { format!("{} · {}", escaped(title), escaped(site_title)) }
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>{}</title>\n<style>{STYLE}</style>\n{}</head>\n<body>\n",
+        if title == site_title { escaped(title) } else { format!("{} · {}", escaped(title), escaped(site_title)) },
+        secret.map(|secret| format!("<script src=\"{}/copy-page.js\" defer></script>\n", link_address(secret))).unwrap_or_default()
     );
     if let Some(secret) = secret {
         let link = link_address(secret);
@@ -463,7 +524,7 @@ fn with_reader_headers(mut response: Response) -> Response {
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.entry(header::CONTENT_SECURITY_POLICY).or_insert(HeaderValue::from_static(
-        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
     ));
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response
@@ -510,5 +571,44 @@ section{margin-top:40px}
 .lock input{display:block;width:100%;font:inherit;padding:8px 10px;margin:6px 0 12px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
 .lock button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:var(--accent);color:var(--bg);cursor:pointer}
 .problem{color:#b3261e}
+.page-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.copy-page{position:relative;font-size:.92em}
+.copy-page summary{cursor:pointer;color:var(--muted);list-style:none;padding:2px 10px;border:1px solid var(--line);border-radius:6px}
+.copy-page ul{position:absolute;right:0;z-index:1;list-style:none;margin:4px 0 0;padding:6px 0;min-width:15em;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.copy-page li a,.copy-page li button{display:block;width:100%;padding:4px 14px;text-align:left;font:inherit;color:var(--fg);background:none;border:0;text-decoration:none;cursor:pointer}
+.copy-page li a:hover,.copy-page li button:hover{background:var(--code)}
+.copied{margin:4px 0 0;color:var(--muted)}
+.copied:empty{display:none}
 @media (max-width:760px){.layout{grid-template-columns:1fr}.tree{border-bottom:1px solid var(--line);padding-bottom:12px}}
 ";
+
+/// The script of the "Copy page" menu. Safari refuses to write to the
+/// clipboard once a fetch has come between the click and the write, so
+/// where the clipboard takes content still on its way, it is given it at
+/// the click.
+const COPY_SCRIPT: &str = r#"for (const button of document.querySelectorAll('[data-copy]')) {
+  button.hidden = false
+  button.addEventListener('click', async () => {
+    const status = button.closest('.copy-page').querySelector('.copied')
+    const markdown = button.dataset.copy === 'markdown'
+    try {
+      if (!markdown) {
+        await navigator.clipboard.writeText(button.dataset.address)
+      } else {
+        const text = fetch(button.dataset.path).then(response => {
+          if (!response.ok) throw new Error('The Markdown was answered with ' + response.status + '.')
+          return response.text()
+        })
+        if (navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then(made => new Blob([made], { type: 'text/plain' })) })])
+        } else {
+          await navigator.clipboard.writeText(await text)
+        }
+      }
+      status.textContent = markdown ? 'Markdown copied.' : 'Markdown address copied.'
+    } catch {
+      status.textContent = markdown ? 'The Markdown could not be copied. Try again.' : 'The address could not be copied. Copy it from here: ' + button.dataset.address
+    }
+  })
+}
+"#;

@@ -538,6 +538,9 @@ pub struct SharedSite {
     pub root_page: Option<String>,
     /// The Area's top, or the Page or Folder itself, with what is beneath.
     pub entries: Vec<tree::Entry>,
+    /// Whether the link has a password, so that what it shows cannot be
+    /// read at its addresses without that password.
+    pub password: bool,
 }
 
 impl SharedSite {
@@ -566,7 +569,15 @@ pub fn site(core: &Core, reader: &Principal) -> Result<SharedSite, OpError> {
         (true, Some(root)) => (root.title.clone(), (root.kind == Kind::Page).then(|| root.id.clone())),
         _ => (area.name.clone(), None),
     };
-    Ok(SharedSite { title, area, root_page, entries })
+    let password = match reader {
+        Principal::ShareReader { link_id, .. } => core.db().query_row(
+            "SELECT password_hash IS NOT NULL FROM share_links WHERE id = ?1",
+            [link_id],
+            |row| row.get(0),
+        )?,
+        _ => false,
+    };
+    Ok(SharedSite { title, area, root_page, entries, password })
 }
 
 /// A Page read through a Share Link; one it does not show is not found.
