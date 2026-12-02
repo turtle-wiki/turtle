@@ -150,7 +150,7 @@ async fn markdown_file(published: &Published, id: String, headers: HeaderMap) ->
     let base = base_address(&core, &headers);
     let made = tokio::task::spawn_blocking(move || {
         let principal = crate::http_api::principal(&core, &headers)?;
-        let file = public::page_file(&core, &principal, &id, &base);
+        let file = public::page_file(&core, &principal, &id, &public::Addresses::Turtle { base: &base });
         Ok::<_, crate::http_api::Refusal>(file.map_err(|error| (principal.is_anonymous(), error)))
     })
     .await;
@@ -379,7 +379,7 @@ pub(crate) fn escaped(text: &str) -> String {
 
 /// Where this Turtle is reached: its public URL, or else the host the
 /// request was sent to.
-fn base_address(core: &Core, headers: &HeaderMap) -> String {
+pub(crate) fn base_address(core: &Core, headers: &HeaderMap) -> String {
     if let Some(url) = core.public_url() {
         return url.as_str().to_string();
     }
