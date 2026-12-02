@@ -69,12 +69,18 @@ pub struct SearchResult {
 
 pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResult<SearchResults> {
     areas::reading(principal)?;
-    let readable = {
+    let (readable, pages) = {
         let db = core.db();
         if let Some(area_id) = &input.area_id {
             areas::readable_area(&db, principal, area_id)?;
         }
-        permissions::readable_through(&db, principal)?
+        // Through a Share Link, the node it reads through also governs Pages
+        // outside its root, which are left out by name.
+        let pages = match permissions::shared_through(&db, principal)? {
+            Some((root, _)) => Some(super::tree::pages_in_subtree(&db, &root)?),
+            None => None,
+        };
+        (permissions::readable_through(&db, principal)?, pages)
     };
     // The index applies the access itself, so what the caller cannot read is
     // never among the hits, not even to be dropped later.
@@ -86,6 +92,7 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         tags: &tags,
         area_id: input.area_id.as_deref(),
         readable: Some(&readable),
+        pages: pages.as_deref(),
         limit: limit + 1,
     })?;
     let more = hits.len() > limit;
@@ -110,7 +117,8 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         if permissions::in_trash(&db, &hit.page_id)? {
             continue;
         }
-        let path = path_to(&db, &hit.page_id)?;
+        // Only the Folders and Pages above it that they can read are named.
+        let path = super::tree::path_to(&db, principal, &hit.page_id)?.into_iter().map(|entry| entry.title).collect();
         results.push(SearchResult { page_id: hit.page_id, title, area_id, area_name, path, snippet: hit.snippet });
     }
     Ok(SearchResults { results, more }.into())
@@ -131,23 +139,6 @@ fn words_and_tags(query: &str) -> (String, Vec<String>) {
         }
     }
     (words.join(" "), tags)
-}
-
-/// The titles above a node, from the top of its Area down.
-fn path_to(db: &Connection, node_id: &str) -> rusqlite::Result<Vec<String>> {
-    let mut statement = db.prepare(
-        "WITH RECURSIVE upward (id, parent_id, title, depth) AS (
-             SELECT id, parent_id, title, 0 FROM nodes WHERE id = ?1
-             UNION ALL
-             SELECT nodes.id, nodes.parent_id, nodes.title, upward.depth + 1
-             FROM nodes JOIN upward ON nodes.id = upward.parent_id
-         )
-         SELECT title FROM upward
-         WHERE depth > 0 AND parent_id IS NOT NULL
-         ORDER BY depth DESC",
-    )?;
-    let titles = statement.query_map([node_id], |row| row.get(0))?;
-    titles.collect()
 }
 
 /// The documents for what is pending, read from the database.

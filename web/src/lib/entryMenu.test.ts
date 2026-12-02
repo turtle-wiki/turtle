@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { copyLink, entryMenuItems } from './entryMenu'
+import { canManageAccess, copyLink, entryMenuItems } from './entryMenu'
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('svelte-sonner', () => ({ toast }))
@@ -22,8 +22,8 @@ test('a Folder has no address of its own, so it offers no link', () => {
 })
 
 test('someone reading a Public Turtle without an account gets no Markdown export, which needs signing in', () => {
-  expect(entryMenuItems('page', 'read', false)).toEqual(['copy-link', 'export-pdf'])
-  expect(entryMenuItems('folder', 'read', false)).toEqual(['export-pdf'])
+  expect(entryMenuItems('page', 'read', { signedIn: false })).toEqual(['copy-link', 'export-pdf'])
+  expect(entryMenuItems('folder', 'read', { signedIn: false })).toEqual(['export-pdf'])
 })
 
 const page = { id: 'p1', title: 'Deploying to production' }
@@ -48,4 +48,23 @@ test('without a clipboard at all, the address is shown as well', async () => {
   expect(toast).toHaveBeenCalledWith('The link could not be copied. Copy it from here.', {
     description: 'https://turtle.example/p/p1/deploying-to-production',
   })
+})
+
+test('an Admin of the Area manages access to any Entry, an Admin of an Entry only once it has its own', () => {
+  const area = { role: 'admin' as const, partial: false, personal: false }
+  expect(canManageAccess({ role: 'admin', own_grants: false }, area)).toBe(true)
+  const someOfIt = { role: 'read' as const, partial: true, personal: false }
+  expect(canManageAccess({ role: 'admin', own_grants: false }, someOfIt)).toBe(false)
+  expect(canManageAccess({ role: 'admin', own_grants: true }, someOfIt)).toBe(true)
+  expect(canManageAccess({ role: 'admin', own_grants: false }, { ...area, personal: true })).toBe(false)
+  expect(entryMenuItems('folder', 'admin', { managesAccess: true })).toContain('access')
+  expect(entryMenuItems('folder', 'admin')).not.toContain('access')
+})
+
+test('an Admin of the whole Area may share a Page or Folder, after copying its link', () => {
+  expect(entryMenuItems('page', 'admin', { shares: true })).toEqual([
+    'new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
+  ])
+  expect(entryMenuItems('folder', 'admin', { shares: true })).toContain('share')
+  expect(entryMenuItems('folder', 'admin')).not.toContain('share')
 })

@@ -355,7 +355,7 @@ pub fn revoke_token(core: &Core, principal: &Principal, input: TokenId) -> OpRes
 /// for them through their Token, named after the Token, or a standalone Agent.
 pub(crate) fn author_of(core: &Core, principal: &Principal) -> Result<crate::live::Author, OpError> {
     let (member_id, token) = match principal {
-        Principal::Anonymous | Principal::PublicReader => return Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => return Err(OpError::NotPermitted("Sign in first.".into())),
         Principal::Agent { id, .. } => return Ok(crate::live::Author::Agent(id.clone())),
         Principal::Member { id, token, .. } => (id, token),
     };
@@ -707,7 +707,7 @@ mod tests {
         assert_eq!(create_page(&core, &agent, page.into()).unwrap_err().kind(), "not_permitted");
 
         let holder = crate::ops::grants::GrantHolder::Member { member_id: "member-ken".into() };
-        crate::ops::grants::remove_grant(&core, &grace, crate::ops::grants::RemoveGrant { area_id: engineering, holder }).unwrap();
+        crate::ops::grants::remove_grant(&core, &grace, crate::ops::grants::RemoveGrant { area_id: engineering, entry_id: None, holder }).unwrap();
         assert!(area_names(&core, &agent).is_empty());
         let listed = list_tokens(&core, &ken, TokensOf::default()).unwrap().output.tokens;
         assert_eq!(listed[0].areas, Some(vec![]));
@@ -830,10 +830,10 @@ mod tests {
         let open = area(&core, &ada, "Open to all");
         area(&core, &ada, "Secret");
         let to_all = crate::ops::grants::GrantHolder::AllMembers;
-        let grant = crate::ops::grants::SetGrant { area_id: open, holder: to_all, role: Role::Write };
+        let grant = crate::ops::grants::SetGrant { area_id: open, entry_id: None, holder: to_all, role: Role::Write };
         crate::ops::grants::set_grant(&core, &ada, grant).unwrap();
         let holder = crate::ops::grants::GrantHolder::Agent { agent_id: reviewer.clone() };
-        let grant = crate::ops::grants::SetGrant { area_id: engineering.clone(), holder, role: Role::Write };
+        let grant = crate::ops::grants::SetGrant { area_id: engineering.clone(), entry_id: None, holder, role: Role::Write };
         crate::ops::grants::set_grant(&core, &ada, grant).unwrap();
         let (_, agent) = agent(&core, &ada, for_agent(&reviewer, "CI"));
 

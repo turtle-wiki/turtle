@@ -394,6 +394,35 @@ const MIGRATIONS: &[&str] = &[
          title TEXT NOT NULL,
          page_id TEXT NOT NULL
      );",
+    // A Page or Folder that broke Inheritance governs its Subtree with its
+    // own Grants, also once none are left: then only the Admins of its Area
+    // reach it. An Area's root always governs and is never marked.
+    "ALTER TABLE nodes ADD COLUMN own_grants INTEGER NOT NULL DEFAULT 0;
+     UPDATE nodes SET own_grants = 1
+     WHERE parent_id IS NOT NULL AND id IN (SELECT node_id FROM grants);",
+    // Listing Areas asks each one someone cannot read as a whole for its
+    // Subtrees with Grants of their own.
+    "CREATE INDEX nodes_with_own_grants ON nodes (area_id) WHERE own_grants;",
+    // A Share Link on an Area's root or on a Page or Folder. Unlike a Token,
+    // its secret is kept as it is: it only reads, and an Admin copies the
+    // address again from the list. It belongs to the Area, not to whoever
+    // made it, so removing them keeps it. It goes when its root is deleted
+    // for good. A Workspace Admin can turn every Share Link off at once; they
+    // are kept for when they are turned on again.
+    "CREATE TABLE share_links (
+         id TEXT PRIMARY KEY,
+         secret TEXT NOT NULL UNIQUE,
+         root_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
+         label TEXT NOT NULL DEFAULT '',
+         password_hash TEXT,
+         expires_at INTEGER,
+         created_at INTEGER NOT NULL,
+         member_id TEXT REFERENCES members (id) ON DELETE SET NULL,
+         agent_id TEXT REFERENCES agents (id) ON DELETE SET NULL,
+         agent TEXT NOT NULL DEFAULT ''
+     );
+     CREATE INDEX share_links_by_root ON share_links (root_id);
+     ALTER TABLE workspace_settings ADD COLUMN share_links INTEGER NOT NULL DEFAULT 1;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

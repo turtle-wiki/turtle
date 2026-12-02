@@ -3,7 +3,7 @@
  * item is one operation, except copying a link, which needs none.
  */
 import { toast } from 'svelte-sonner'
-import type { Kind, Role } from './operations.gen'
+import type { Area, Entry, Kind, Role } from './operations.gen'
 import { pageAddress } from './routes'
 
 export type EntryMenuItem =
@@ -11,9 +11,11 @@ export type EntryMenuItem =
   | 'new-folder'
   | 'rename'
   | 'move'
+  | 'access'
   | 'import-markdown'
   | 'import-confluence'
   | 'copy-link'
+  | 'share'
   | 'export-pdf'
   | 'export-markdown'
   | 'trash'
@@ -23,12 +25,19 @@ export type EntryMenuItem =
  * its Area. Changing it, moving it and importing beneath it included, needs Write. Only Pages have
  * an address, so only they offer a link. Anyone who sees it may export it,
  * as a PDF first, and as Markdown when `signedIn`: someone reading a Public
- * Turtle without an account gets the PDF alone. Moving to the Trash comes
- * last, apart from the rest.
+ * Turtle without an account gets the PDF alone. Its Grants are offered when
+ * `managesAccess` (see canManageAccess), and a Share Link when `shares`
+ * (see mayShare). Moving to the Trash comes last, apart from the rest.
  */
-export function entryMenuItems(kind: Kind, role: Role, signedIn = true): EntryMenuItem[] {
+export function entryMenuItems(
+  kind: Kind,
+  role: Role,
+  { signedIn = true, managesAccess = false, shares = false }: { signedIn?: boolean; managesAccess?: boolean; shares?: boolean } = {},
+): EntryMenuItem[] {
   const changing: EntryMenuItem[] = role === 'read' ? [] : ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence']
+  if (managesAccess) changing.push('access')
   const link: EntryMenuItem[] = kind === 'page' ? ['copy-link'] : []
+  if (shares) link.push('share')
   const exports: EntryMenuItem[] = signedIn ? ['export-pdf', 'export-markdown'] : ['export-pdf']
   return [...changing, ...link, ...exports, ...(role === 'read' ? [] : (['trash'] as const))]
 }
@@ -52,4 +61,18 @@ export async function copyLink(
   } catch {
     failed()
   }
+}
+
+/** Whether someone is Admin of a whole Area that has Grants: one they reach only parts of, or their Personal Area, has none to give. */
+export function isAdminOfArea(area: Pick<Area, 'role' | 'partial' | 'personal'>): boolean {
+  return area.role === 'admin' && !area.partial && !area.personal
+}
+
+/**
+ * Whether someone may open the Grants of an Entry: an Admin of its Area, who
+ * breaks or restores its Inheritance, or the Admin of an Entry that already
+ * has Grants of its own.
+ */
+export function canManageAccess(entry: Pick<Entry, 'role' | 'own_grants'>, area: Pick<Area, 'role' | 'partial' | 'personal'>): boolean {
+  return isAdminOfArea(area) || (entry.role === 'admin' && entry.own_grants)
 }

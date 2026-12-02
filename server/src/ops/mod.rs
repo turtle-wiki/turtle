@@ -16,6 +16,8 @@ pub mod export;
 pub mod fonts;
 #[cfg(test)]
 mod every_operation;
+#[cfg(test)]
+mod subtree_access;
 pub mod grants;
 pub mod import;
 pub mod intranet;
@@ -30,6 +32,7 @@ pub mod public;
 pub mod quick_notes;
 pub mod recent;
 pub mod search;
+pub mod share_links;
 pub mod tags;
 pub mod tokens;
 pub mod trash;
@@ -403,6 +406,15 @@ pub enum Principal {
     /// but the Personal Areas, and does nothing else an Anonymous caller
     /// could not. Never sees Versions, Profiles or the Trash.
     PublicReader,
+    /// Nobody signed in, reading through a Share Link: its root and what is
+    /// beneath it, without the Subtrees beneath that have Grants of their own
+    /// (ADR-0016), and nothing else. Like `PublicReader`, never sees
+    /// Versions, Profiles or the Trash.
+    ShareReader {
+        link_id: String,
+        /// The node the link was made on: an Area's root, a Page or a Folder.
+        root_id: String,
+    },
     Member {
         id: String,
         workspace_admin: bool,
@@ -432,13 +444,13 @@ impl Principal {
         match self {
             Principal::Member { token, .. } => token.as_ref(),
             Principal::Agent { token, .. } => Some(token),
-            Principal::Anonymous | Principal::PublicReader => None,
+            Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => None,
         }
     }
 
-    /// Whether nobody is signed in, in a Public Turtle or not.
+    /// Whether nobody is signed in: in a Public Turtle, through a Share Link, or neither.
     pub fn is_anonymous(&self) -> bool {
-        matches!(self, Principal::Anonymous | Principal::PublicReader)
+        matches!(self, Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. })
     }
 
     /// Whether the caller may manage Members. A Token limited to chosen Areas
@@ -448,7 +460,7 @@ impl Principal {
             Principal::Member { workspace_admin, token, .. } => {
                 *workspace_admin && token.as_ref().is_none_or(|token| token.areas.is_none())
             }
-            Principal::Agent { .. } | Principal::Anonymous | Principal::PublicReader => false,
+            Principal::Agent { .. } | Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => false,
         }
     }
 }
@@ -699,6 +711,7 @@ pub fn catalogue() -> Catalogue {
     pdf_styles::register(&mut catalogue);
     fonts::register(&mut catalogue);
     links::register(&mut catalogue);
+    share_links::register(&mut catalogue);
     tokens::register(&mut catalogue);
     connections::register(&mut catalogue);
     catalogue

@@ -49,6 +49,13 @@ pub struct MovedEntry {
     pub path: Vec<PathEntry>,
     /// Where it was: moving it there puts it back.
     pub was: Place,
+    /// True when it went to another Area and it, or something beneath it,
+    /// had Grants of its own: those were dropped, and it inherits the
+    /// Grants of the place it is in now.
+    pub dropped_own_grants: bool,
+    /// When other Grants decide who can read it now: the names of whoever
+    /// holds one, "All Members" first. Absent when that did not change.
+    pub readers: Option<Vec<String>>,
 }
 
 pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpResult<MovedEntry> {
@@ -98,6 +105,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
         }
     }
     let was = place_of(&db, &input.id)?;
+    let governed_by = permissions::governing_node(&db, &input.id)?;
     let position = position_before(&db, &parent_id, &input.id, input.to.before_id.as_deref())?;
     db.execute(
         "UPDATE nodes SET parent_id = ?1, position = ?2 WHERE id = ?3",
@@ -112,20 +120,27 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
         for (node, _) in &nodes {
             statement.execute([&area.id, node])?;
         }
+        // A Share Link never shows another Area than its own.
+        super::share_links::revoke_within(&db, &input.id)?;
     }
+    // Own Grants name the people of the Area they were given in, so they do
+    // not travel to another.
+    let dropped_own_grants = other_area && permissions::drop_own_grants(&db, nodes.iter().map(|(node, _)| node))?;
+    let access_moved = other_area || permissions::governing_node(&db, &input.id)? != governed_by;
+    let readers = if access_moved { Some(super::grants::readers_of(&db, &input.id)?) } else { None };
     let path = tree::path_to(&db, principal, &input.id)?;
     db.commit()?;
-    // Search keeps each Page's Area and place; access follows the new Area,
-    // so open editors check theirs again.
+    // Search keeps each Page's Area and place; access follows the Grants of
+    // the new place, so open editors check theirs again.
     for (node, kind) in &nodes {
         if *kind == Kind::Page {
             core.page_changed(node);
         }
     }
-    if other_area {
+    if access_moved {
         core.access_changed();
     }
-    Ok(MovedEntry { id: input.id, kind: moving.kind, title: moving.title, area, path, was }.into())
+    Ok(MovedEntry { id: input.id, kind: moving.kind, title: moving.title, area, path, was, dropped_own_grants, readers }.into())
 }
 
 fn no_sibling() -> OpError {
@@ -412,7 +427,7 @@ mod tests {
         let engineering = area(&core, &grace, "Engineering");
         let notes = page(&core, &grace, &engineering, None, "Notes");
         let ken = member(&core, "Ken", false);
-        let kens = Area { id: personal_area(&core, &ken), name: String::new(), role: Role::Admin, personal: true };
+        let kens = Area { id: personal_area(&core, &ken), name: String::new(), role: Role::Admin, personal: true, partial: false };
 
         let refused = moving(&core, &grace, &notes, to(&kens, None, None)).unwrap_err();
         assert_eq!(refused.kind(), "not_found");

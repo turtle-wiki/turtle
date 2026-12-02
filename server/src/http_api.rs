@@ -240,7 +240,7 @@ async fn call_operation(
 /// last address in it, the one the proxy added, since a client can put
 /// anything before it. Some proxies add the client's port. None without a
 /// proxy, or if the header holds no address.
-fn client_address(header: Option<&HeaderName>, headers: &HeaderMap) -> Option<IpAddr> {
+pub(crate) fn client_address(header: Option<&HeaderName>, headers: &HeaderMap) -> Option<IpAddr> {
     let value = headers.get_all(header?).iter().next_back()?.to_str().ok()?;
     let last = value.rsplit(',').next()?.trim();
     last.parse()

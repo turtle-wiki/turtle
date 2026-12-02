@@ -357,8 +357,8 @@ impl Chapter<'_> {
                 if let Some(title) = found.in_pdf.get(page_id) {
                     return Some(plain(title, Some(pdf::Link::Part(page_label(page_id)))));
                 }
-                // Nothing to someone who cannot read the Page, as everywhere.
-                let title = found.outside.get(page_id)?;
+                // Never the title of a Page the reader cannot read.
+                let Some(title) = found.outside.get(page_id) else { return Some(plain(links::NO_ACCESS, None)) };
                 // Without its public URL, Turtle cannot say where the Page is.
                 let link = found.public_url.as_ref().map(|base| pdf::Link::Url(format!("{base}/p/{page_id}")));
                 Some(plain(title, link))
@@ -789,17 +789,19 @@ mod tests {
         // Secrets has Grants of its own, which leave Ken out; Rotation, beneath it, lets him read again.
         let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
         let db = core.db();
+        permissions::set_own_grants(&db, &secrets, true).unwrap();
         permissions::grant(&db, &secrets, &Holder::Member(grace_id.clone()), Role::Admin).unwrap();
         drop(db);
         let rotation = core.db().query_row("SELECT id FROM nodes WHERE title = 'Rotation'", [], |row| row.get::<_, String>(0)).unwrap();
         let Principal::Member { id: ken_id, .. } = &ken else { unreachable!() };
+        permissions::set_own_grants(&core.db(), &rotation, true).unwrap();
         permissions::grant(&core.db(), &rotation, &Holder::Member(ken_id.clone()), Role::Read).unwrap();
 
         let pages = pages_of(&export_area(&core, &ken, &area_id));
 
         assert_eq!(
             pages[1..],
-            ["ENGINEERING Contents Runbook 3 Rotation 4 2", "ENGINEERING Runbook Keep safe. 3", "ENGINEERING Rotation Rotate monthly. 4"]
+            ["ENGINEERING Contents Runbook 3 Rotation 4 2", "ENGINEERING Runbook Keep No access safe. 3", "ENGINEERING Rotation Rotate monthly. 4"]
                 .map(squashed)
         );
         let hidden = ToExportPdf { area_id: area_id.clone(), entry_id: Some(secrets), subtitle: None, pdf_style_id: None };

@@ -2,8 +2,8 @@ import { expect, test } from 'vitest'
 import type { Entry } from './operations.gen'
 import { above, findEntry, foldable, visibleRows } from './tree'
 
-const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, children })
-const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, children })
+const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
+const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', own_grants: false, children })
 
 // Runbooks
 //   Deploying

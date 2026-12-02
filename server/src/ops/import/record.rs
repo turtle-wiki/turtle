@@ -424,6 +424,7 @@ mod tests {
         give_role(&core, &area_id, &ken, Role::Read);
         let folder = crate::ops::tree::create_folder(&core, &grace, NewEntry { area_id: area_id.clone(), parent_id: None, title: "Ken's".into() }).unwrap().output.id;
         let Principal::Member { id: ken_id, .. } = &ken else { panic!("Ken is a Member") };
+        permissions::set_own_grants(&core.db(), &folder, true).unwrap();
         permissions::grant(&core.db(), &folder, &permissions::Holder::Member(ken_id.clone()), Role::Write).unwrap();
         let content = zip_of(&[("Runbook.md", "Restart it.")]);
         import(&core, &ken, ToImport { area_id: area_id.clone(), parent_id: Some(folder), zip: ZipGiven::sent(content) }).unwrap();

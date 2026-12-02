@@ -51,7 +51,8 @@ Terms in capitals are defined in [GLOSSARY.md](../GLOSSARY.md). The reasons behi
 - Workspace level: Workspace Admin and Member. Any Member may create an Area and becomes its Admin.
 - Area level: the Roles Read, Write and Admin, given through Grants to a Member, an Agent, or all Members.
 - A new Area is private to its creator. An Area someone cannot read is invisible to them, including its name.
-- The data model already allows Grants on Subtrees and Grants to groups, although neither is offered yet.
+- The data model already allows Grants to groups, although they are not offered yet. Grants on Subtrees came after the MVP with Breaking Inheritance.
+- Reading without an account, of one Area or Subtree, came after the MVP with Share Links.
 
 ### Accounts
 
@@ -77,7 +78,7 @@ Terms in capitals are defined in [GLOSSARY.md](../GLOSSARY.md). The reasons behi
 
 In roughly this order:
 
-1. **Breaking Inheritance.** A Page or Folder gets its own Grants for its Subtree, starting as a copy of the inherited ones. They can narrow or widen access. Area Admins can never be locked out. Someone with access to only a Subtree sees the Area by name with that Subtree as its top entry; ancestors and siblings stay invisible, including their titles.
+1. **Breaking Inheritance.** A Page or Folder gets its own Grants for its Subtree, starting as a copy of the inherited ones. They can narrow or widen access. Area Admins can never be locked out. Someone with access to only a Subtree sees the Area by name with that Subtree as its top entry; ancestors and siblings stay invisible, including their titles. A link to something they cannot read says "No access". A Subtree moved to another Area drops its own Grants.
 2. **Groups** as recipients of Grants.
 3. **Guests.** Invited by an Area Admin to specific Areas or Subtrees with Read or Write.
 4. **Share Links.** Read-only public access to an Area or Subtree, as a navigable site or as one document with a table of contents. Revocable, optional password and expiry, hidden from search engines.

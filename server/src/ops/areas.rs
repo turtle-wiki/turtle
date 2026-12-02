@@ -43,6 +43,10 @@ pub struct Area {
     /// Whether this is the caller's Personal Area: theirs alone, never
     /// granted, renamed or deleted. Nobody else ever sees it.
     pub personal: bool,
+    /// Whether the caller reaches only some Subtrees of the Area, through
+    /// their own Grants. Its tree then holds those alone, at its top; their
+    /// Role on the Area is Read, and each entry of the tree says theirs there.
+    pub partial: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -104,6 +108,7 @@ pub fn create_area(core: &Core, principal: &Principal, input: NewArea) -> OpResu
         name,
         role: Role::Admin,
         personal: false,
+        partial: false,
     }
     .into())
 }
@@ -160,11 +165,16 @@ pub(super) fn administered_area(
         return Err(OpError::NotPermitted(refusal.into()));
     }
     if area.personal {
-        return Err(OpError::NotPermitted(
-            "Your Personal Area is yours alone: it keeps its name, and nobody else can be given a Role on it. To share Pages, create another Area.".into(),
-        ));
+        return Err(personal_area_refused());
     }
     Ok(area)
+}
+
+/// Why nothing is granted or renamed in a Personal Area.
+pub(super) fn personal_area_refused() -> OpError {
+    OpError::NotPermitted(
+        "Your Personal Area is yours alone: it keeps its name, and nobody else can be given a Role on it. To share Pages, create another Area.".into(),
+    )
 }
 
 /// An Area the principal can read. One they cannot read is reported exactly
@@ -181,13 +191,40 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
         )
         .optional()?;
     let (name, root_id, personal) = found.ok_or_else(not_found)?;
-    let role = permissions::role_on(db, principal, &root_id)?.ok_or_else(not_found)?;
+    let (role, partial) = reach(db, principal, id, &root_id)?.ok_or_else(not_found)?;
     Ok(Area {
         id: id.to_string(),
         name,
         role,
         personal,
+        partial,
     })
+}
+
+/// The Role a principal holds on an Area, and whether they reach only some
+/// Subtrees of it; `None` when they reach nothing of it.
+fn reach(db: &Connection, principal: &Principal, area_id: &str, root_id: &str) -> rusqlite::Result<Option<(Role, bool)>> {
+    // Through a Share Link, the Area its root is in, and no other.
+    if let Principal::ShareReader { root_id: shared, .. } = principal {
+        let in_area: bool = db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM nodes WHERE id = ?1 AND area_id = ?2)",
+            [shared.as_str(), area_id],
+            |row| row.get(0),
+        )?;
+        let reached = in_area && permissions::role_on(db, principal, shared)?.is_some();
+        return Ok(reached.then_some((Role::Read, shared != root_id)));
+    }
+    if let Some(role) = permissions::role_on(db, principal, root_id)? {
+        return Ok(Some((role, false)));
+    }
+    let mut statement = db.prepare("SELECT id FROM nodes WHERE area_id = ?1 AND own_grants")?;
+    let subtrees = statement.query_map([area_id], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+    for subtree in subtrees {
+        if permissions::role_on(db, principal, &subtree)?.is_some() {
+            return Ok(Some((Role::Read, true)));
+        }
+    }
+    Ok(None)
 }
 
 /// The principal's own Personal Area, or `None` when they have none they can
@@ -219,8 +256,8 @@ pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Ar
     let mut areas = Vec::new();
     for row in rows {
         let (id, name, root_id, personal) = row?;
-        if let Some(role) = permissions::role_on(&db, principal, &root_id)? {
-            areas.push(Area { id, name, role, personal });
+        if let Some((role, partial)) = reach(&db, principal, &id, &root_id)? {
+            areas.push(Area { id, name, role, personal, partial });
         }
     }
     Ok(AreaList { areas }.into())
@@ -249,17 +286,17 @@ pub fn public_announcement(core: &Core) -> Result<String, OpError> {
 pub fn signed_in(principal: &Principal) -> Result<(), OpError> {
     match principal {
         Principal::Member { .. } | Principal::Agent { .. } => Ok(()),
-        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
-/// Refuses nobody signed in, except to a Public Turtle, for what anyone
-/// may read there (ADR-0015): Areas, trees, Pages, Attachments, Tags,
-/// search and the PDF Export. What a node lets them read is up to
-/// `permissions::role_on`.
+/// Refuses nobody signed in, except to a Public Turtle (ADR-0015) or
+/// through a Share Link, for what may be read there: Areas, trees, Pages,
+/// Attachments, Tags (not through a Share Link), search and the PDF Export.
+/// What a node lets them read is up to `permissions::role_on`.
 pub fn reading(principal: &Principal) -> Result<(), OpError> {
     match principal {
-        Principal::PublicReader => Ok(()),
+        Principal::PublicReader | Principal::ShareReader { .. } => Ok(()),
         _ => signed_in(principal),
     }
 }
@@ -270,7 +307,7 @@ pub fn signed_in_member<'a>(principal: &'a Principal, refusal: &str) -> Result<&
     match principal {
         Principal::Member { id, .. } => Ok(id),
         Principal::Agent { .. } => Err(OpError::NotPermitted(refusal.into())),
-        Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
@@ -470,7 +507,7 @@ mod tests {
         let personal = personal_area(&core, &grace);
 
         let seen = get_area(&core, &grace, AreaId { id: personal.clone() }).unwrap().output;
-        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true });
+        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false });
         for other in [&linus, &ada] {
             assert_eq!(listed(&core, other), [("Personal".into(), true, Role::Admin)], "{other:?}");
             let hidden = get_area(&core, other, AreaId { id: personal.clone() }).unwrap_err();
