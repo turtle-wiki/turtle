@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "create_area",
-        "Creates an Area. The caller becomes its Admin and is the only one with access. A standalone Agent, and a Token limited to chosen Areas, cannot.",
+        "Creates an Area. The caller becomes its Admin and is the only one with access. A Guest, a standalone Agent, and a Token limited to chosen Areas, cannot.",
         create_area,
     );
     catalogue
@@ -79,6 +79,12 @@ pub fn create_area(core: &Core, principal: &Principal, input: NewArea) -> OpResu
         principal,
         "An Agent cannot create an Area. Ask an Admin of an Area to give the Agent a Role there.",
     )?;
+    let guest = permissions::is_guest(&core.db(), principal)?;
+    if guest {
+        return Err(OpError::NotPermitted(
+            "A Guest cannot create an Area. Ask whoever invited you for access to another one.".into(),
+        ));
+    }
     if principal.token().is_some_and(|token| token.areas.is_some()) {
         return Err(OpError::NotPermitted(
             "This Token is limited to chosen Areas, so it cannot create a new one.".into(),

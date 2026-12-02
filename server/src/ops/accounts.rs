@@ -48,6 +48,9 @@ pub struct Member {
     pub name: String,
     pub email: String,
     pub workspace_admin: bool,
+    /// An outside person invited to chosen Areas or Subtrees: no Personal
+    /// Area, and they cannot create Areas.
+    pub guest: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -140,7 +143,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         Principal::Anonymous | Principal::PublicReader | Principal::Agent { .. } => None,
         Principal::Member { id, .. } => Some(
             db.query_row(
-                "SELECT id, name, email, workspace_admin FROM members WHERE id = ?1",
+                "SELECT id, name, email, workspace_admin, guest FROM members WHERE id = ?1",
                 [id],
                 read_member,
             )?,
@@ -197,6 +200,7 @@ pub fn create_first_account(
         name,
         email,
         workspace_admin: true,
+        guest: false,
     };
     let password_hash = hash_password(&input.password)?;
 
@@ -233,10 +237,10 @@ pub fn sign_in(core: &Core, _: &Principal, client: Client, input: Credentials) -
         return Err(refused());
     }
     let found = core.db().query_row(
-        "SELECT id, name, email, workspace_admin, password_hash FROM members
+        "SELECT id, name, email, workspace_admin, guest, password_hash FROM members
          WHERE email = ?1 AND deactivated_at IS NULL",
         [normalize_email(&input.email)],
-        |row| Ok((read_member(row)?, row.get::<_, String>(4)?)),
+        |row| Ok((read_member(row)?, row.get::<_, String>(5)?)),
     );
     let (member, stored_hash) = match found {
         Ok(found) => (Some(found.0), found.1),
@@ -331,6 +335,7 @@ pub(super) fn read_member(row: &rusqlite::Row) -> rusqlite::Result<Member> {
         name: row.get(1)?,
         email: row.get(2)?,
         workspace_admin: row.get(3)?,
+        guest: row.get(4)?,
     })
 }
 

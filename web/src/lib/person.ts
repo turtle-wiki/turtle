@@ -15,7 +15,7 @@ export type Present = Person | { name: string; agent: true; member?: string }
 
 /**
  * What an Agent on a Page is called beside its mark: an app or script acting
- * for a Member as its changes are credited, "Ada via Claude"; a standalone
+ * for a person as its changes are credited, "Ada via Claude"; a standalone
  * Agent as one.
  */
 export function presenceLabel(present: { name: string; agent: true; member?: string }): string {

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "list_versions",
-        "Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members, Agents acting for a Member, and standalone Agents, told apart. Needs the Read Role.",
+        "Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members and Guests, Agents acting for a person, and standalone Agents, told apart. Needs the Read Role.",
         list_versions,
     );
     catalogue.add(
@@ -44,7 +44,8 @@ pub struct VersionsOfPage {
 pub enum Author {
     /// A Member who made the changes themself.
     Member { id: String, name: String },
-    /// An Agent acting for a Member through one of the Member's Tokens.
+    /// An Agent acting for a person, a Member or Guest, through one of their
+    /// Tokens.
     AgentForMember {
         /// The Agent's name, which is the name of the Token it acted through.
         name: String,

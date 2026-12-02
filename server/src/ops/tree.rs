@@ -138,7 +138,8 @@ pub struct PathEntry {
 pub struct LastEdited {
     /// Seconds since the Unix epoch.
     pub at: i64,
-    /// Members, Agents acting for a Member, and standalone Agents, told apart.
+    /// Members and Guests, Agents acting for a person, and standalone Agents,
+    /// told apart.
     /// Empty for nobody signed in to a Public Turtle, who is not told.
     pub by: Vec<Author>,
 }

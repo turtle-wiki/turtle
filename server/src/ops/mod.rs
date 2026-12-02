@@ -19,6 +19,7 @@ mod every_operation;
 #[cfg(test)]
 mod subtree_access;
 pub mod grants;
+pub mod guests;
 pub mod import;
 pub mod intranet;
 pub mod links;
@@ -686,6 +687,7 @@ pub fn catalogue() -> Catalogue {
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
     grants::register(&mut catalogue);
+    guests::register(&mut catalogue);
     tree::register(&mut catalogue);
     trash::register(&mut catalogue);
     quick_notes::register(&mut catalogue);
@@ -773,7 +775,7 @@ pub(crate) mod testing {
         }
     }
 
-    /// A signed-in Guest, created directly: Turtle cannot invite Guests yet.
+    /// A signed-in Guest, created directly so a test needs no invitation.
     /// A Guest has no Personal Area.
     pub fn guest(core: &Core, name: &str) -> Principal {
         let id = format!("guest-{}", name.to_lowercase());

@@ -257,6 +257,8 @@ export type Grant = {
 Admin Role here whatever its own Grants say, and cannot be removed
 here. Always false on an Area. */
   area_admin: boolean
+  /** The holder is a Guest. */
+  guest: boolean
   holder: GrantHolder
   /** The Member's or Agent's name, or "All Members". */
   name: string
@@ -269,6 +271,8 @@ export type GrantableAgent = {
 }
 
 export type GrantableMember = {
+  /** A Guest, who can be given Read or Write but never Admin. */
+  guest: boolean
   id: string
   name: string
 }
@@ -293,8 +297,29 @@ caller holds on the Page or Folder. */
   entry_id?: string | null
   /** All Members first, then each Member by name. */
   grants: Grant[]
-  /** Every active Member by name, to choose whom to give a Role. */
+  /** The invitations of Guests here that have not been accepted yet and
+still work, by email address. */
+  invitations: GuestInvitation[]
+  /** Every active Member and Guest by name, to choose whom to give a Role. */
   members: GrantableMember[]
+}
+
+export type GuestInvitation = {
+  email: string
+  /** When its link stops working, in seconds since the Unix epoch. */
+  expires_at: number
+  id: string
+  /** The Role the Guest gets on accepting. */
+  role: Role
+}
+
+export type GuestInvited = {
+  /** The Grant given at once to the Guest who already had the address;
+absent for a new invitation. */
+  grant?: Grant | null
+  /** The invitation link, as invite_member gives one; absent when the
+address already belonged to a Guest. */
+  link?: SingleUseLink | null
 }
 
 export type Imported = {
@@ -377,7 +402,8 @@ export type Language = "en" | "de"
 export type LastEdited = {
   /** Seconds since the Unix epoch. */
   at: number
-  /** Members, Agents acting for a Member, and standalone Agents, told apart.
+  /** Members and Guests, Agents acting for a person, and standalone Agents,
+told apart.
 Empty for nobody signed in to a Public Turtle, who is not told. */
   by: Author[]
 }
@@ -393,6 +419,9 @@ it comes in with an import. Set with `TURTLE_MAX_ATTACHMENT_MB`. */
 
 export type Member = {
   email: string
+  /** An outside person invited to chosen Areas or Subtrees: no Personal
+Area, and they cannot create Areas. */
+  guest: boolean
   id: string
   name: string
   workspace_admin: boolean
@@ -402,6 +431,8 @@ export type MemberEntry = {
   /** False once the Member has been deactivated. */
   active: boolean
   email: string
+  /** An outside person invited to chosen Areas or Subtrees. */
+  guest: boolean
   id: string
   name: string
   /** The address their Profile picture is shown from; absent without one. */
@@ -990,19 +1021,19 @@ export type Operations = {
     }
     output: Member
   }
-  /** Lists every Member by name, deactivated ones included. Only for a Workspace Admin. */
+  /** Lists every Member and Guest by name, deactivated ones included, with Guests marked as such. Only for a Workspace Admin. */
   list_members: {
     input: Record<string, never>
     output: MemberList
   }
-  /** Deactivates a Member: their sessions end at once and they can no longer sign in. Only for a Workspace Admin. */
+  /** Deactivates a Member or Guest: their sessions end at once and they can no longer sign in. Only for a Workspace Admin. */
   deactivate_member: {
     input: {
       id: string
     }
     output: MemberEntry
   }
-  /** Makes a Member Workspace Admin, or takes that away. The last Workspace Admin keeps it. Only for a Workspace Admin. */
+  /** Makes a Member Workspace Admin, or takes that away. The last Workspace Admin keeps it, and a Guest can never be made one. Only for a Workspace Admin. */
   set_workspace_admin: {
     input: {
       /** The Member's ID. */
@@ -1012,7 +1043,14 @@ export type Operations = {
     }
     output: MemberEntry
   }
-  /** Creates a single-use link that lets a Member set a new password; it expires. Turtle mails it to them when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. Only for a Workspace Admin. */
+  /** Turns a Guest into a Member: they get a Personal Area, are reached by Grants to all Members, and keep the Grants they hold. A Member cannot be turned into a Guest. Only for a Workspace Admin. */
+  make_member: {
+    input: {
+      id: string
+    }
+    output: MemberEntry
+  }
+  /** Creates a single-use link that lets a Member or Guest set a new password; it expires. Turtle mails it to them when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. Only for a Workspace Admin. */
   create_password_reset: {
     input: {
       id: string
@@ -1085,7 +1123,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: ProfilePicture
   }
-  /** Creates an Area. The caller becomes its Admin and is the only one with access. A standalone Agent, and a Token limited to chosen Areas, cannot. */
+  /** Creates an Area. The caller becomes its Admin and is the only one with access. A Guest, a standalone Agent, and a Token limited to chosen Areas, cannot. */
   create_area: {
     input: {
       name: string
@@ -1112,7 +1150,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
-  /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, and the active Members and standalone Agents one can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
+  /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests and standalone Agents a Grant can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
       area_id: string
@@ -1121,7 +1159,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: GrantList
   }
-  /** Gives a Member, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include standalone Agents. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area. */
+  /** Gives a Member, a Guest, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area. */
   set_grant: {
     input: {
       area_id: string
@@ -1155,6 +1193,28 @@ included. Absent for content that is in no Page yet. */
       entry_id: string
     }
     output: RoleAfterwards
+  }
+  /** Invites an outside person by email address as a Guest with Read or Write on an Area, or with entry_id on a Page or Folder that has its own Grants; a Guest never holds Admin. A new address gets a single-use link that expires: Turtle mails it when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. An address that already belongs to a Guest gets the Grant at once. An address of a Member is refused: give them a Grant instead. Needs the Admin Role on the Area, or on the Page or Folder. */
+  invite_guest: {
+    input: {
+      area_id: string
+      email: string
+      /** A Page or Folder of the Area with its own Grants; the Area itself if absent. */
+      entry_id?: string | null
+      /** Read or Write; a Guest never holds Admin. */
+      role: Role
+    }
+    output: GuestInvited
+  }
+  /** Withdraws an invitation of a Guest that has not been accepted yet, as list_grants lists it, so its link stops working. Needs the Admin Role on the Area, or on the Page or Folder. */
+  withdraw_guest_invitation: {
+    input: {
+      area_id: string
+      /** A Page or Folder of the Area with its own Grants; the Area itself if absent. */
+      entry_id?: string | null
+      invitation_id: string
+    }
+    output: null
   }
   /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Needs the Write Role. */
   create_page: {
@@ -1329,7 +1389,7 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
     }
     output: PageTags
   }
-  /** Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members, Agents acting for a Member, and standalone Agents, told apart. Needs the Read Role. */
+  /** Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members and Guests, Agents acting for a person, and standalone Agents, told apart. Needs the Read Role. */
   list_versions: {
     input: {
       /** The Page whose Versions to list. */

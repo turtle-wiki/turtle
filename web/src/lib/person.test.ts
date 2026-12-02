@@ -46,7 +46,7 @@ test('anything else that arrives from another browser is shown in a quiet colour
   expect(personColor({})).toBe('var(--color-muted)')
 })
 
-test('an app acting for a Member is named the way its changes are credited', () => {
+test('an app acting for a person is named the way its changes are credited', () => {
   expect(presenceLabel({ name: 'Claude', agent: true, member: 'Ada' })).toBe('Ada via Claude')
 })
 

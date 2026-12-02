@@ -194,14 +194,14 @@ fn require_oauth(core: &Core) -> Result<(), OpError> {
     }
 }
 
-/// The Member who may decide on a connection: signed in to Turtle in a
-/// browser, not acting through a Token. Turtle has no Guests yet; when it
-/// does, they are refused here, since only Members may connect an app.
+/// The Member or Guest who may decide on a connection: signed in to Turtle
+/// in a browser, not acting through a Token. A Guest may connect an app like
+/// a Member: its Token never reaches more than they do.
 fn deciding_member(principal: &Principal) -> Result<&str, OpError> {
     match principal {
         Principal::Member { id, token: None, .. } => Ok(id),
         Principal::Member { token: Some(_), .. } | Principal::Agent { .. } => Err(OpError::NotPermitted(
-            "Only a Member signed in to Turtle in a browser can allow an app to connect.".into(),
+            "Only a Member or Guest signed in to Turtle in a browser can allow an app to connect.".into(),
         )),
         Principal::Anonymous | Principal::PublicReader => Err(OpError::NotPermitted("Sign in first.".into())),
     }
@@ -805,6 +805,27 @@ mod tests {
         assert!(principal_for_token(&core, &issued.access_token).unwrap().is_some());
         core.advance(1);
         assert_eq!(principal_for_token(&core, &issued.access_token).unwrap(), None);
+    }
+
+    #[test]
+    fn a_guest_allows_a_client_which_reaches_no_more_than_the_guest() {
+        use super::super::areas::{create_area, list_areas, NewArea};
+        use super::super::permissions::Role;
+        use super::super::testing::{give_role, guest};
+        let core = offering_oauth();
+        let grace = member(&core, "Grace", false);
+        let gus = guest(&core, "Gus");
+        let engineering = create_area(&core, &grace, NewArea { name: "Engineering".into() }).unwrap().output.id;
+        create_area(&core, &grace, NewArea { name: "Sales".into() }).unwrap();
+        give_role(&core, &engineering, &gus, Role::Write);
+        let client = claude(&core);
+
+        let issued = connect(&core, &gus, &client, answer(&client, true));
+        let acting = principal_for_token(&core, &issued.access_token).unwrap().expect("the access token works");
+        let areas = list_areas(&core, &acting, crate::ops::accounts::Nothing {}).unwrap().output.areas;
+        let seen: Vec<_> = areas.iter().map(|area| (area.name.as_str(), area.role)).collect();
+        assert_eq!(seen, [("Engineering", Role::Write)]);
+        assert_eq!(changes(&core, &issued), Err("not_permitted".into()), "a Guest's app cannot create an Area");
     }
 
     /// Ada allows Claude and Claude exchanges its code.

@@ -6,6 +6,7 @@ use super::accounts::{
     check_password, digest, hash_password, random_hex, read_member, start_session, valid_email, valid_name,
     Member, Nothing,
 };
+use super::permissions::Holder;
 use super::{attempts, profiles, Catalogue, Client, Core, OpError, OpResult, Principal, Reply, SessionChange};
 use crate::mail::Mail;
 use rusqlite::{Connection, OptionalExtension};
@@ -28,23 +29,28 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_members",
-            "Lists every Member by name, deactivated ones included. Only for a Workspace Admin.",
+            "Lists every Member and Guest by name, deactivated ones included, with Guests marked as such. Only for a Workspace Admin.",
             list_members,
         )
         .changes = false;
     catalogue.add(
         "deactivate_member",
-        "Deactivates a Member: their sessions end at once and they can no longer sign in. Only for a Workspace Admin.",
+        "Deactivates a Member or Guest: their sessions end at once and they can no longer sign in. Only for a Workspace Admin.",
         deactivate_member,
     );
     catalogue.add(
         "set_workspace_admin",
-        "Makes a Member Workspace Admin, or takes that away. The last Workspace Admin keeps it. Only for a Workspace Admin.",
+        "Makes a Member Workspace Admin, or takes that away. The last Workspace Admin keeps it, and a Guest can never be made one. Only for a Workspace Admin.",
         set_workspace_admin,
     );
     catalogue.add(
+        "make_member",
+        "Turns a Guest into a Member: they get a Personal Area, are reached by Grants to all Members, and keep the Grants they hold. A Member cannot be turned into a Guest. Only for a Workspace Admin.",
+        make_member,
+    );
+    catalogue.add(
         "create_password_reset",
-        "Creates a single-use link that lets a Member set a new password; it expires. Turtle mails it to them when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. Only for a Workspace Admin.",
+        "Creates a single-use link that lets a Member or Guest set a new password; it expires. Turtle mails it to them when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. Only for a Workspace Admin.",
         create_password_reset,
     );
     catalogue
@@ -118,13 +124,15 @@ pub struct Joining {
     pub password: String,
 }
 
-/// A Member as a Workspace Admin sees them.
+/// A Member or Guest as a Workspace Admin sees them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct MemberEntry {
     pub id: String,
     pub name: String,
     pub email: String,
     pub workspace_admin: bool,
+    /// An outside person invited to chosen Areas or Subtrees.
+    pub guest: bool,
     /// False once the Member has been deactivated.
     pub active: bool,
     /// The address their Profile picture is shown from; absent without one.
@@ -195,6 +203,11 @@ pub fn set_workspace_admin(
     let mut db = core.db();
     let transaction = db.transaction()?;
     let target = member_entry(&transaction, &input.id)?;
+    if input.workspace_admin && target.guest {
+        return Err(OpError::Conflict(
+            "A Guest cannot be made Workspace Admin. Make them a Member first.".into(),
+        ));
+    }
     if input.workspace_admin && !target.active {
         return Err(OpError::Conflict(
             "A deactivated Member cannot be made Workspace Admin.".into(),
@@ -214,6 +227,25 @@ pub fn set_workspace_admin(
         ..target
     }
     .into())
+}
+
+pub fn make_member(core: &Core, principal: &Principal, input: MemberId) -> OpResult<MemberEntry> {
+    require_workspace_admin(principal)?;
+    let mut db = core.db();
+    let transaction = db.transaction()?;
+    let target = member_entry(&transaction, &input.id)?;
+    if !target.guest {
+        return Err(OpError::Conflict("This person already is a Member.".into()));
+    }
+    if !target.active {
+        return Err(OpError::Conflict("A deactivated Guest cannot be made a Member.".into()));
+    }
+    transaction.execute("UPDATE members SET guest = 0 WHERE id = ?1", [&target.id])?;
+    super::areas::create_personal_area(&transaction, &target.id, core.now())?;
+    transaction.commit()?;
+    // Grants to all Members reach them from now on.
+    core.access_changed();
+    Ok(MemberEntry { guest: false, ..target }.into())
 }
 
 pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpResult<SingleUseLink> {
@@ -258,27 +290,45 @@ pub fn accept_invitation(core: &Core, _: &Principal, client: Client, input: Join
 
     let mut db = core.db();
     let transaction = db.transaction()?;
-    let email: String = transaction
+    let secret_digest = digest(&input.secret);
+    let to_member: Option<String> = transaction
         .query_row(
             "SELECT email FROM single_use_links WHERE id = ?1 AND kind = 'invitation' AND expires_at > ?2",
-            rusqlite::params![digest(&input.secret), core.now()],
+            rusqlite::params![secret_digest, core.now()],
             |row| row.get(0),
         )
-        .optional()?
-        .ok_or_else(unusable_link)?;
-    transaction.execute("DELETE FROM single_use_links WHERE id = ?1", [digest(&input.secret)])?;
+        .optional()?;
+    // A link that invites no Member may invite a Guest to an Area or Subtree.
+    let (email, as_guest) = match to_member {
+        Some(email) => {
+            transaction.execute("DELETE FROM single_use_links WHERE id = ?1", [&secret_digest])?;
+            (email, None)
+        }
+        None => {
+            let accepted = super::guests::take_invitation(&transaction, &secret_digest, core.now())?
+                .ok_or_else(unusable_link)?;
+            (accepted.email.clone(), Some(accepted))
+        }
+    };
     let inserted = transaction.execute(
-        "INSERT INTO members (id, email, name, password_hash, workspace_admin, created_at)
-         VALUES (?1, ?2, ?3, ?4, 0, ?5)
+        "INSERT INTO members (id, email, name, password_hash, workspace_admin, guest, created_at)
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6)
          ON CONFLICT (email) DO NOTHING",
-        rusqlite::params![id, email, name, password_hash, core.now()],
+        rusqlite::params![id, email, name, password_hash, as_guest.is_some(), core.now()],
     )?;
     if inserted == 0 {
         return Err(OpError::Conflict(
-            "There already is a Member with this email address. Sign in instead.".into(),
+            "There already is an account with this email address. Sign in instead.".into(),
         ));
     }
-    super::areas::create_personal_area(&transaction, &id, core.now())?;
+    match &as_guest {
+        // A Guest has no Personal Area, only the Grant they were invited with.
+        Some(accepted) => {
+            super::permissions::grant(&transaction, &accepted.node_id, &Holder::Member(id.clone()), accepted.role)?
+        }
+        None => super::areas::create_personal_area(&transaction, &id, core.now())?,
+    }
+    super::guests::grant_the_others(&transaction, &email, &id, core.now())?;
     let secret = start_session(core, &transaction, &id)?;
     transaction.commit()?;
     Ok(Reply {
@@ -287,12 +337,13 @@ pub fn accept_invitation(core: &Core, _: &Principal, client: Client, input: Join
             name,
             email,
             workspace_admin: false,
+            guest: as_guest.is_some(),
         },
         session: SessionChange::Start(secret),
     })
 }
 
-const ENTRY_COLUMNS: &str = "id, name, email, workspace_admin, deactivated_at IS NULL, picture_hash";
+const ENTRY_COLUMNS: &str = "id, name, email, workspace_admin, deactivated_at IS NULL, picture_hash, guest";
 
 fn read_entry(row: &rusqlite::Row) -> rusqlite::Result<MemberEntry> {
     let id: String = row.get(0)?;
@@ -303,6 +354,7 @@ fn read_entry(row: &rusqlite::Row) -> rusqlite::Result<MemberEntry> {
         name: row.get(1)?,
         email: row.get(2)?,
         workspace_admin: row.get(3)?,
+        guest: row.get(6)?,
         active: row.get(4)?,
     })
 }
@@ -411,7 +463,7 @@ pub fn reset_password(core: &Core, _: &Principal, client: Client, input: NewPass
     let transaction = db.transaction()?;
     let member = transaction
         .query_row(
-            "SELECT members.id, members.name, members.email, members.workspace_admin
+            "SELECT members.id, members.name, members.email, members.workspace_admin, members.guest
              FROM single_use_links JOIN members ON members.id = single_use_links.member_id
              WHERE single_use_links.id = ?1 AND single_use_links.kind = 'password_reset' AND single_use_links.expires_at > ?2
                AND members.deactivated_at IS NULL",
@@ -449,19 +501,19 @@ enum LinkFor<'a> {
 }
 
 /// A single-use link just stored, before it is mailed or returned.
-struct IssuedLink {
+pub(super) struct IssuedLink {
     /// Its address after the public URL, starting with a slash.
-    address: String,
+    pub(super) address: String,
     /// What the database keeps in place of its secret.
-    id: String,
-    expires_at: i64,
+    pub(super) id: String,
+    pub(super) expires_at: i64,
 }
 
 /// Where a password reset link leads, after the public URL.
 const RESET_PATH: &str = "reset-password";
 
 /// The whole address of a link, for a mail.
-fn full_address(core: &Core, address: &str) -> Result<String, OpError> {
+pub(super) fn full_address(core: &Core, address: &str) -> Result<String, OpError> {
     let public_url = core
         .public_url()
         .ok_or_else(|| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
@@ -471,7 +523,7 @@ fn full_address(core: &Core, address: &str) -> Result<String, OpError> {
 /// Mails a link to the person it is for when Turtle sends mail, or else
 /// returns it to pass on. When its mail cannot be sent, the link is returned
 /// too, so the Workspace Admin can still get it to them.
-fn deliver(core: &Core, issued: IssuedLink, mail: impl FnOnce(&str) -> Mail) -> Result<SingleUseLink, OpError> {
+pub(super) fn deliver(core: &Core, issued: IssuedLink, mail: impl FnOnce(&str) -> Mail) -> Result<SingleUseLink, OpError> {
     let to_pass_on = |mail_failed_to| SingleUseLink {
         address: Some(issued.address.clone()),
         mailed_to: None,
@@ -486,7 +538,9 @@ fn deliver(core: &Core, issued: IssuedLink, mail: impl FnOnce(&str) -> Mail) -> 
         Err(error) => {
             // Nobody will hold the link, and a stored reset link keeps the
             // Member from asking for another.
-            core.db().execute("DELETE FROM single_use_links WHERE id = ?1", [&issued.id])?;
+            let db = core.db();
+            db.execute("DELETE FROM single_use_links WHERE id = ?1", [&issued.id])?;
+            super::guests::discard(&db, &issued.id)?;
             return Err(error);
         }
     };
@@ -531,15 +585,18 @@ fn issue_link(core: &Core, db: &Connection, about: LinkFor) -> Result<IssuedLink
 /// made-up links cost no slow hash. Using the link checks it again.
 fn usable_link(core: &Core, client: Client, secret: &str, kind: &str) -> Result<(), OpError> {
     let attempt = attempts::begin(core, client, None)?;
-    let usable = core
-        .db()
+    let db = core.db();
+    let usable = db
         .query_row(
             "SELECT 1 FROM single_use_links WHERE id = ?1 AND kind = ?2 AND expires_at > ?3",
             rusqlite::params![digest(secret), kind, core.now()],
             |_| Ok(()),
         )
         .optional()?
-        .is_some();
+        .is_some()
+        // An invitation link may also invite a Guest.
+        || (kind == "invitation" && super::guests::is_usable(&db, &digest(secret), core.now())?);
+    drop(db);
     if !usable {
         return Err(unusable_link());
     }
@@ -549,7 +606,7 @@ fn usable_link(core: &Core, client: Client, secret: &str, kind: &str) -> Result<
 
 fn unusable_link() -> OpError {
     OpError::NotPermitted(
-        "This link has already been used or has expired. Ask a Workspace Admin for a new one.".into(),
+        "This link has already been used or has expired. Ask whoever sent it for a new one.".into(),
     )
 }
 
@@ -654,6 +711,7 @@ mod tests {
             name: name.into(),
             email: format!("{id}@example.org"),
             workspace_admin,
+            guest: false,
             active,
             picture: None,
         }
