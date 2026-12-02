@@ -67,8 +67,9 @@ const FIRST_AGENT_CLIENT: u64 = 1 << 32;
 pub enum Author {
     /// A Member, by ID.
     Member(String),
-    /// An Agent acting for a Member through one of their Tokens. It has no
-    /// identity of its own, so it is known by the Token's name as it was.
+    /// An Agent acting for a person, a Member or Guest, through one of their
+    /// Tokens. It has no identity of its own, so it is known by the Token's
+    /// name as it was.
     AgentForMember { member_id: String, agent: String },
     /// A standalone Agent, by ID.
     Agent(String),
@@ -570,7 +571,7 @@ fn agent_update_frame(agent: &serde_json::Value, update: &[u8]) -> Vec<u8> {
 }
 
 /// Tells the editors which Agent just changed the Page, as presence without
-/// a cursor: Agents have none. An Agent acting for a Member is named with
+/// a cursor: Agents have none. An Agent acting for a person is named with
 /// them. Editors forget it after a while unless the Agent writes again,
 /// which is what an Agent being there means.
 fn announce_presence(page: &OpenPage, agent_clock: &Mutex<u64>, author: &Author, user: serde_json::Value) {

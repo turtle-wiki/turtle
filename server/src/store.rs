@@ -423,6 +423,20 @@ const MIGRATIONS: &[&str] = &[
      );
      CREATE INDEX share_links_by_root ON share_links (root_id);
      ALTER TABLE workspace_settings ADD COLUMN share_links INTEGER NOT NULL DEFAULT 1;",
+    // An invitation of a Guest to an Area's root or to a Subtree with its own
+    // Grants, stored by a digest of its secret until it is accepted. It
+    // keeps the Area it was made in, so it lapses once its Subtree leaves.
+    "CREATE TABLE guest_invitations (
+         id TEXT PRIMARY KEY,
+         secret_digest TEXT NOT NULL UNIQUE,
+         email TEXT NOT NULL,
+         node_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
+         area_id TEXT NOT NULL,
+         role TEXT NOT NULL CHECK (role IN ('read', 'write')),
+         created_at INTEGER NOT NULL,
+         expires_at INTEGER NOT NULL
+     );
+     CREATE INDEX guest_invitations_by_node ON guest_invitations (node_id);",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

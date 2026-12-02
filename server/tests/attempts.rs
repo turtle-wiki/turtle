@@ -26,7 +26,7 @@ async fn made_up_link(server: &TestServer, number: usize, forwarded_for: &str) -
     body["error"]["message"].as_str().unwrap().to_string()
 }
 
-const UNUSABLE: &str = "This link has already been used or has expired. Ask a Workspace Admin for a new one.";
+const UNUSABLE: &str = "This link has already been used or has expired. Ask whoever sent it for a new one.";
 const TOO_MANY: &str = "Too many attempts failed. Try again in 15 minutes.";
 
 #[tokio::test]

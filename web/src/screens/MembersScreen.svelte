@@ -60,6 +60,16 @@
     if (entry.id === session.member?.id) await session.load()
   }
 
+  async function makeMember(member: MemberEntry) {
+    const sure = await ask({
+      title: `Make ${member.name} a Member?`,
+      message: 'They get a Personal Area, can create Areas, and are given every Role given to all Members. They keep the Roles they hold. A Member cannot be made a Guest again.',
+      action: 'Make Member',
+    })
+    if (!sure) return
+    return attempt(async () => changed(await call('make_member', { id: member.id })))
+  }
+
   function setAdmin(member: MemberEntry, workspace_admin: boolean) {
     return attempt(async () => changed(await call('set_workspace_admin', { id: member.id, workspace_admin })))
   }
@@ -149,12 +159,15 @@
             <ProfilePicture name={member.name} picture={member.picture} />
             <div class="item">
               <span class="item-name">{member.name}</span>
-              <small class="hint">{[member.email, member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated'].filter(Boolean).join(' · ')}</small>
+              <small class="hint">{[member.email, member.guest && 'Guest', member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated'].filter(Boolean).join(' · ')}</small>
             </div>
           </div>
           {#if member.active}
             <div class="controls">
-              {#if member.workspace_admin}
+              {#if member.guest}
+                <!-- A Guest is never Workspace Admin; made a Member, they can be. -->
+                <button type="button" class="btn" disabled={busy} onclick={() => makeMember(member)}>Make Member</button>
+              {:else if member.workspace_admin}
                 <button type="button" class="btn" disabled={busy} onclick={() => setAdmin(member, false)}>Remove Workspace Admin</button>
               {:else}
                 <button type="button" class="btn" disabled={busy} onclick={() => setAdmin(member, true)}>Make Workspace Admin</button>

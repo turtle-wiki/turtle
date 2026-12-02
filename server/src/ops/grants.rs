@@ -8,6 +8,7 @@
 use super::areas::{self, Area};
 use super::permissions::{self, Holder, Role};
 use super::tree::{self, root_of};
+use super::guests::{self, GuestInvitation};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -17,13 +18,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_grants",
-            "Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, and the active Members and standalone Agents one can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants.",
+            "Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests and standalone Agents a Grant can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants.",
             list_grants,
         )
         .changes = false;
     catalogue.add(
         "set_grant",
-        "Gives a Member, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include standalone Agents. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area.",
+        "Gives a Member, a Guest, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area.",
         set_grant,
     );
     catalogue.add(
@@ -66,14 +67,19 @@ pub struct Grant {
     /// Admin Role here whatever its own Grants say, and cannot be removed
     /// here. Always false on an Area.
     pub area_admin: bool,
+    /// The holder is a Guest.
+    pub guest: bool,
 }
 
-/// A Member who can be given a Grant. Only the name: email addresses are
-/// for Workspace Admins, and any Member can be the Admin of an Area.
+/// A Member or Guest who can be given a Grant. Only the name: email
+/// addresses are for Workspace Admins, and any Member can be the Admin of an
+/// Area.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct GrantableMember {
     pub id: String,
     pub name: String,
+    /// A Guest, who can be given Read or Write but never Admin.
+    pub guest: bool,
 }
 
 /// A standalone Agent that can be given a Grant.
@@ -92,10 +98,13 @@ pub struct GrantList {
     pub entry_id: Option<String>,
     /// All Members first, then each Member by name.
     pub grants: Vec<Grant>,
-    /// Every active Member by name, to choose whom to give a Role.
+    /// Every active Member and Guest by name, to choose whom to give a Role.
     pub members: Vec<GrantableMember>,
     /// Every active standalone Agent by name, likewise.
     pub agents: Vec<GrantableAgent>,
+    /// The invitations of Guests here that have not been accepted yet and
+    /// still work, by email address.
+    pub invitations: Vec<GuestInvitation>,
 }
 
 /// What a change of Grants leaves the caller with.
@@ -141,17 +150,17 @@ pub struct InheritanceOf {
 
 /// Where Grants are managed: the root of an Area, or a Page or Folder with
 /// its own Grants.
-struct Target {
-    area: Area,
-    node_id: String,
+pub(super) struct Target {
+    pub(super) area: Area,
+    pub(super) node_id: String,
     /// Whether it is a Page or Folder rather than the Area's root.
-    entry: bool,
+    pub(super) entry: bool,
 }
 
 pub fn list_grants(core: &Core, principal: &Principal, input: GrantsOfArea) -> OpResult<GrantList> {
     let db = core.db();
     let target = administered(&db, principal, &input.area_id, input.entry_id.as_deref())?;
-    Ok(grant_list(&db, target)?.into())
+    Ok(grant_list(&db, principal, target, core.now())?.into())
 }
 
 pub fn set_grant(core: &Core, principal: &Principal, input: SetGrant) -> OpResult<RoleAfterwards> {
@@ -161,6 +170,11 @@ pub fn set_grant(core: &Core, principal: &Principal, input: SetGrant) -> OpResul
     let holder = holder_of(&transaction, &input.holder)?;
     if target.entry {
         stays_admin_of_area(&transaction, &target.node_id, &holder)?;
+    }
+    if let Holder::Member(member_id) = &holder {
+        if permissions::is_guest_account(&transaction, member_id)? {
+            guests::refuse_admin(input.role)?;
+        }
     }
     permissions::grant(&transaction, &target.node_id, &holder, input.role)?;
     if !target.entry {
@@ -221,7 +235,7 @@ pub fn break_inheritance(core: &Core, principal: &Principal, input: InheritanceO
     transaction.commit()?;
     access_moved(core, &pages);
     let area = area_with_role(&db, principal, &entry.area_id, entry.role)?;
-    Ok(grant_list(&db, Target { area, node_id: input.entry_id, entry: true })?.into())
+    Ok(grant_list(&db, principal, Target { area, node_id: input.entry_id, entry: true }, core.now())?.into())
 }
 
 pub fn restore_inheritance(core: &Core, principal: &Principal, input: InheritanceOf) -> OpResult<RoleAfterwards> {
@@ -304,7 +318,7 @@ fn role_afterwards(db: &Connection, principal: &Principal, node_id: &str) -> OpR
 
 /// Where the principal manages Grants: the Area, which they are Admin of, or
 /// a Page or Folder in it with its own Grants, which they are Admin of.
-fn administered(db: &Connection, principal: &Principal, area_id: &str, node_id: Option<&str>) -> Result<Target, OpError> {
+pub(super) fn administered(db: &Connection, principal: &Principal, area_id: &str, node_id: Option<&str>) -> Result<Target, OpError> {
     areas::signed_in(principal)?;
     let Some(node_id) = node_id else {
         let area = areas::administered_area(db, principal, area_id, "Only an Admin of this Area can manage who has access to it.")?;
@@ -366,14 +380,19 @@ fn holder_of(db: &Connection, holder: &GrantHolder) -> Result<Holder, OpError> {
     Ok(holder.into())
 }
 
-fn grant_list(db: &Connection, target: Target) -> Result<GrantList, OpError> {
+/// The Grants on a node and whom they could go to. A standalone Agent is not
+/// offered Guests to pick, since it may not see who they are: it invites a
+/// Guest by email address instead.
+fn grant_list(db: &Connection, principal: &Principal, target: Target, now: i64) -> Result<GrantList, OpError> {
     let Target { area, node_id, entry } = target;
     let grants = grants_named(db, &node_id, entry)?;
+    let offers_guests = !matches!(principal, Principal::Agent { .. });
     let mut statement = db.prepare(
-        "SELECT id, name FROM members WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
+        "SELECT id, name, guest FROM members WHERE deactivated_at IS NULL AND (NOT guest OR ?1)
+         ORDER BY name COLLATE NOCASE, id",
     )?;
     let members = statement
-        .query_map([], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)? }))?
+        .query_map([offers_guests], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)?, guest: row.get(2)? }))?
         .collect::<Result<_, _>>()?;
     let mut statement = db.prepare(
         "SELECT id, name FROM agents WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
@@ -381,7 +400,8 @@ fn grant_list(db: &Connection, target: Target) -> Result<GrantList, OpError> {
     let agents = statement
         .query_map([], |row| Ok(GrantableAgent { id: row.get(0)?, name: row.get(1)? }))?
         .collect::<Result<_, _>>()?;
-    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, agents })
+    let invitations = guests::pending(db, &node_id, now)?;
+    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, agents, invitations })
 }
 
 /// The names of whoever holds a Grant that lets them read a Page or Folder:
@@ -411,18 +431,20 @@ fn grants_named(db: &Connection, node_id: &str, entry: bool) -> Result<Vec<Grant
     }
     let mut grants = Vec::new();
     for (holder, role, area_admin) in held {
-        let (holder, name) = match holder {
-            Holder::AllMembers => (GrantHolder::AllMembers, "All Members".into()),
+        let (holder, name, guest) = match holder {
+            Holder::AllMembers => (GrantHolder::AllMembers, "All Members".into(), false),
             Holder::Member(member_id) => {
-                let name = db.query_row("SELECT name FROM members WHERE id = ?1", [&member_id], |row| row.get(0))?;
-                (GrantHolder::Member { member_id }, name)
+                let (name, guest) = db.query_row("SELECT name, guest FROM members WHERE id = ?1", [&member_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+                (GrantHolder::Member { member_id }, name, guest)
             }
             Holder::Agent(agent_id) => {
                 let name = db.query_row("SELECT name FROM agents WHERE id = ?1", [&agent_id], |row| row.get(0))?;
-                (GrantHolder::Agent { agent_id }, name)
+                (GrantHolder::Agent { agent_id }, name, false)
             }
         };
-        grants.push(Grant { holder, name, role, area_admin });
+        grants.push(Grant { holder, name, role, area_admin, guest });
     }
     grants.sort_by(|a, b| {
         let all_members_first = |grant: &Grant| grant.holder != GrantHolder::AllMembers;

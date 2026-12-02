@@ -22,7 +22,7 @@ pub enum Role {
 }
 
 impl Role {
-    fn stored(self) -> &'static str {
+    pub(super) fn stored(self) -> &'static str {
         match self {
             Role::Read => "read",
             Role::Write => "write",
@@ -30,7 +30,7 @@ impl Role {
         }
     }
 
-    fn from_stored(stored: &str) -> Option<Role> {
+    pub(super) fn from_stored(stored: &str) -> Option<Role> {
         match stored {
             "read" => Some(Role::Read),
             "write" => Some(Role::Write),
@@ -267,10 +267,13 @@ pub fn has_own_grants(db: &Connection, node_id: &str) -> rusqlite::Result<bool> 
 }
 
 /// Marks whether a Page or Folder has its own Grants. Taking them away also
-/// drops the Grants it has.
+/// drops the Grants it has and the Guest invitations to it.
 pub fn set_own_grants(db: &Connection, node_id: &str, own: bool) -> rusqlite::Result<()> {
     if !own {
         db.execute("DELETE FROM grants WHERE node_id = ?1", [node_id])?;
+        // A Guest invited to the Subtree would have been given a Grant it no
+        // longer has, so the invitation lapses.
+        db.execute("DELETE FROM guest_invitations WHERE node_id = ?1", [node_id])?;
     }
     db.execute("UPDATE nodes SET own_grants = ?1 WHERE id = ?2", rusqlite::params![own, node_id])?;
     Ok(())
@@ -420,8 +423,13 @@ fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Resu
 /// Whether the principal is a Guest: a Member account of an outside person.
 pub fn is_guest(db: &Connection, principal: &Principal) -> rusqlite::Result<bool> {
     let Principal::Member { id, .. } = principal else { return Ok(false) };
+    is_guest_account(db, id)
+}
+
+/// Whether the Member account with this ID is a Guest's.
+pub fn is_guest_account(db: &Connection, member_id: &str) -> rusqlite::Result<bool> {
     let guest = db
-        .query_row("SELECT guest FROM members WHERE id = ?1", [id], |row| row.get(0))
+        .query_row("SELECT guest FROM members WHERE id = ?1", [member_id], |row| row.get(0))
         .optional()?;
     Ok(guest.unwrap_or(false))
 }

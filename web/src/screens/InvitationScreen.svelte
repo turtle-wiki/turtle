@@ -21,7 +21,7 @@
 </script>
 
 <AccountForm
-  heading="Join the Workspace"
+  heading="Join Turtle"
   intro="You have been invited to Turtle. Choose your name and a password to create your account."
   submitLabel="Create account"
   onsubmit={join}
