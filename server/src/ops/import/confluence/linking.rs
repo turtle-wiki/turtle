@@ -58,11 +58,16 @@ pub(super) fn link_earlier(
             return LinkedEarlier::default();
         }
     };
-    let total = earlier.len() as u32;
-    progress(Step::Linking { done: 0, total });
+    // The progress counts only the Pages the importer may read, so it tells
+    // nothing about the others; those are still looked through, and counted
+    // as skipped where they hold links.
+    let readable: Vec<bool> = earlier.iter().map(|page_id| may_read(core, principal, page_id)).collect();
+    let total = readable.iter().filter(|readable| **readable).count() as u32;
+    let mut done = 0;
+    progress(Step::Linking { done, total });
     let target = |address: &str| named_by(address).filter(|(key, _)| key == space_key).and_then(|(_, title)| imported.get(&title).cloned());
     let mut linked = LinkedEarlier::default();
-    for (done, page_id) in earlier.iter().enumerate() {
+    for (page_id, readable) in earlier.iter().zip(readable) {
         match link_page(core, principal, page_id, &target) {
             Ok(Linked::Changed { links }) => {
                 linked.links += links;
@@ -82,9 +87,18 @@ pub(super) fn link_earlier(
                 ));
             }
         }
-        progress(Step::Linking { done: done as u32 + 1, total });
+        if readable {
+            done += 1;
+            progress(Step::Linking { done, total });
+        }
     }
     linked
+}
+
+/// Whether the importer may read a Page, outside the Trash.
+fn may_read(core: &Core, principal: &Principal, page_id: &str) -> bool {
+    let db = core.db();
+    matches!(permissions::in_trash(&db, page_id), Ok(false)) && matches!(permissions::role_on(&db, principal, page_id), Ok(Some(_)))
 }
 
 /// What the Problems of linking earlier imports are told under.

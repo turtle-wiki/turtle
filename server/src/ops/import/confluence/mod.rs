@@ -1465,6 +1465,31 @@ mod tests {
     }
 
     #[test]
+    fn the_progress_of_linking_counts_only_the_pages_the_importer_may_read() {
+        use crate::ops::permissions::Role;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let (ops, hr) = (area(&core, &grace, "Ops"), area(&core, &grace, "HR"));
+        crate::ops::testing::give_role(&core, &hr, &ken, Role::Read);
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE));
+        import_with(&core, &grace, &hr, operations(to_deploy), Some(CONFLUENCE));
+
+        let steps = std::cell::RefCell::new(Vec::new());
+        let progress = |step: super::super::Step| {
+            if let super::super::Step::Linking { done, total } = step {
+                steps.borrow_mut().push((done, total));
+            }
+        };
+        let imported = HashMap::from([("Deploy".to_string(), "deploy".to_string())]);
+        let linked = linking::link_earlier(&core, &ken, "later", "KB", &imported, &progress, &mut Vec::new());
+
+        assert_eq!(steps.into_inner(), [(0, 1), (1, 1)]);
+        assert_eq!(linked.skipped, 2);
+    }
+
+    #[test]
     fn the_report_tells_how_many_links_in_how_many_pages_were_turned_into_page_links() {
         let core = fresh();
         let grace = member(&core, "Grace", false);
