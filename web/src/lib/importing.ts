@@ -164,7 +164,7 @@ async function run(file: File, start: (upload_id: string) => Promise<ImportProgr
   /** Whether it got as far as creating Pages and Folders, which a failure keeps. */
   let creating = false
   while (progress.stage !== 'done' && progress.stage !== 'failed') {
-    creating ||= progress.stage === 'creating' || progress.stage === 'writing'
+    creating ||= progress.stage === 'creating' || progress.stage === 'writing' || progress.stage === 'linking'
     toast.loading(title, { id, description: stageOf(progress) })
     await new Promise(resolve => setTimeout(resolve, ASKED_EVERY))
     try {
@@ -199,6 +199,9 @@ export function stageOf(progress: ImportProgress): string {
       break
     case 'writing':
       lines.push(`Writing the Pages' content: ${progress.done} of ${progress.total}`)
+      break
+    case 'linking':
+      lines.push(`Linking Pages imported earlier: ${progress.done} of ${progress.total}`)
       break
   }
   // What will not come across is told as soon as it is known.

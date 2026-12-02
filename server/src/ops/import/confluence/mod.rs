@@ -15,18 +15,21 @@
 //! and title. So Turtle remembers which page each Page came from (`origin`):
 //! a link to a page of a space imported before becomes a Page link, and one
 //! to a page that was never imported leads to it in Confluence, if the
-//! importer told where that is.
+//! importer told where that is. Once a later import has brought that page
+//! in, it turns such links in earlier imports into Page links (`linking`).
 
 mod coverage;
 mod csv;
 mod dom;
 mod entities;
+mod linking;
 mod origin;
 mod report;
 mod storage;
 mod xml;
 
 pub use coverage::Coverage;
+pub use linking::LinkedEarlier;
 
 use super::running::{self, ImportProgress};
 use super::uploads::For;
@@ -46,7 +49,7 @@ pub(in crate::ops) fn register(catalogue: &mut Catalogue) {
     );
     catalogue.add(
         "import_confluence",
-        "Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text; so spaces that link to each other are best imported one after another, with confluence_url. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role.",
+        "Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text. Once its Pages are created, it turns the links to Confluence that earlier imports from Confluence kept to the pages of this space into Page links, in each Page of theirs the caller may change, with one Version per Page; so spaces that link to each other, imported one after another with confluence_url, end up linked both ways. earlier_links tells how many links in how many Pages, and how many Pages were skipped because the caller may not change them. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role.",
         import_confluence,
     );
     catalogue.add(
@@ -101,6 +104,9 @@ pub struct ImportedFromConfluence {
     pub problems: Vec<super::Problem>,
     /// How much of the space came across.
     pub coverage: Coverage,
+    /// The links that Pages of earlier imports from Confluence kept to the
+    /// pages of this space, which are now Page links to its Pages.
+    pub earlier_links: LinkedEarlier,
 }
 
 pub fn check_confluence_import(core: &Core, principal: &Principal, input: ConfluenceExport) -> OpResult<Coverage> {
@@ -117,8 +123,8 @@ pub fn import_confluence(core: &Core, principal: &Principal, input: ToImportFrom
     let read = read_export(core, principal, input.zip, For::Importing, confluence_url)?;
     let coverage = read.coverage.clone();
     let import_id = super::record::new_id()?;
-    let imported = write(core, principal, &input.area_id, input.parent_id.as_deref(), read, &import_id, &|_| {})?;
-    Ok(ImportedFromConfluence { import_id, entries: imported.entries, report_page_id: imported.report_page_id, problems: imported.problems, coverage }.into())
+    let (imported, earlier_links) = write(core, principal, &input.area_id, input.parent_id.as_deref(), read, &import_id, &|_| {})?;
+    Ok(ImportedFromConfluence { import_id, entries: imported.entries, report_page_id: imported.report_page_id, problems: imported.problems, coverage, earlier_links }.into())
 }
 
 pub fn start_import_confluence(core: &Core, principal: &Principal, input: ToImportFromConfluence) -> OpResult<ImportProgress> {
@@ -130,7 +136,7 @@ pub fn start_import_confluence(core: &Core, principal: &Principal, input: ToImpo
         let read = read_taken(core, principal, zip, confluence_url)?;
         following.read(&read.coverage);
         let step = |step| following.step(step);
-        write(core, principal, &input.area_id, input.parent_id.as_deref(), read, following.import_id(), &step)
+        Ok(write(core, principal, &input.area_id, input.parent_id.as_deref(), read, following.import_id(), &step)?.0)
     })
 }
 
@@ -152,7 +158,8 @@ fn confluence_url(given: Option<String>) -> Result<Option<String>, OpError> {
     Ok(Some(given.trim_end_matches('/').to_string()))
 }
 
-/// Creates what was read, then the report on it as a Page beside it.
+/// Creates what was read, points the links earlier imports kept to it at
+/// it, then writes the report on it as a Page beside it.
 fn write(
     core: &Core,
     principal: &Principal,
@@ -161,11 +168,13 @@ fn write(
     read: ReadExport,
     import_id: &str,
     progress: super::Progress,
-) -> Result<super::Imported, OpError> {
+) -> Result<(super::Imported, LinkedEarlier), OpError> {
     let ReadExport { bundle, coverage, space_key, found } = read;
     let written = write_bundle(core, principal, area_id, parent_id, bundle, import_id, progress)?;
     let mut pages = Vec::new();
     let mut imported = written.imported;
+    // The Page each page became, by its title, for links of earlier imports to point at.
+    let mut by_title = HashMap::new();
     for found in found {
         let Some(page_id) = written.pages.get(&found.key) else { continue };
         // The Page is there: one whose origin cannot be kept is told, and the rest goes on.
@@ -173,13 +182,15 @@ fn write(
             eprintln!("keeping where imported Page {page_id} came from failed: {error:?}");
             imported.problems.push(super::Problem::new(found.key.clone(), "Turtle could not keep which Confluence page it came from, so a later import cannot point links at it."));
         }
+        by_title.entry(found.origin.title.clone()).or_insert_with(|| page_id.clone());
         pages.push(report::Checked { page_id: page_id.clone(), path: found.path, tally: found.tally });
     }
+    let linked = linking::link_earlier(core, principal, import_id, &space_key, &by_title, progress, &mut imported.problems);
     let date = super::record::date_of(core.now());
-    let markdown = report::markdown(&coverage, &pages, &imported.problems, &date);
+    let markdown = report::markdown(&coverage, &pages, &linked, &imported.problems, &date);
     let entry = crate::ops::tree::NewEntry { area_id: area_id.into(), parent_id: parent_id.map(Into::into), title: report::title(&coverage, &date) };
     super::write_report(core, principal, import_id, entry, markdown, &mut imported)?;
-    Ok(imported)
+    Ok((imported, linked))
 }
 
 /// What one page's content held, and where the page is, for the report.
@@ -642,12 +653,13 @@ mod tests {
             let now = match step {
                 super::super::Step::Creating { .. } => "began creating Pages and Folders",
                 super::super::Step::Writing { .. } => "began writing the Pages' content",
+                super::super::Step::Linking { .. } => "began linking earlier imports",
             };
             if stage.replace(now) != now {
                 told(now);
             }
         };
-        let imported = write(&core, &writer, &area_id, None, read, "i1", &step).unwrap();
+        let (imported, _) = write(&core, &writer, &area_id, None, read, "i1", &step).unwrap();
         told(&format!("imported, with {} problems,", imported.problems.len()));
     }
 
@@ -1147,10 +1159,14 @@ mod tests {
     }
 
     #[test]
-    fn a_started_import_from_confluence_tells_the_report_on_the_space_and_what_it_created() {
+    fn a_started_import_from_confluence_tells_the_report_on_the_space_and_what_it_created_and_links_earlier_imports_as_its_last_step() {
         let core = fresh();
         let grace = member(&core, "Grace", false);
         let area_id = area(&core, &grace, "Wiki");
+        let ops = area(&core, &grace, "Ops");
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let runbook = import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE)).entries[0].id.clone();
+        import_with(&core, &grace, &ops, operations("<p>Nothing to link.</p>"), Some(CONFLUENCE));
 
         let started = start_import_confluence(&core, &grace, ToImportFromConfluence { area_id: area_id.clone(), parent_id: None, zip: ZipGiven::sent(knowledge_base()), confluence_url: None })
             .unwrap()
@@ -1160,10 +1176,13 @@ mod tests {
 
         assert_eq!(progress.stage, running::Stage::Done);
         assert_eq!(progress.coverage.unwrap().space, "Knowledge Base");
-        // Four Pages of the space hold content to write.
-        assert_eq!((progress.done, progress.total), (4, 4));
-        assert_eq!(progress.imported.unwrap().entries[0].title, "Home");
+        // The last step looked through the two Pages of earlier imports, after writing the four of the space.
+        assert_eq!((progress.done, progress.total), (2, 2));
+        let imported = progress.imported.unwrap();
+        assert_eq!(imported.entries[0].title, "Home");
         assert_eq!(outline(&core, &grace, &area_id), ["Home", "  Guides (folder)", "    Set up", "    Deploy", "  Contact", "Import report: Knowledge Base (2023-11-14)"]);
+        let deploy = &imported.entries[0].children[0].children[1].id;
+        assert_eq!(markdown_of(&core, &grace, &runbook), format!("[Deploy](turtle:{deploy})\n"));
     }
 
     #[test]
@@ -1325,6 +1344,206 @@ mod tests {
 
         assert_eq!(markdown_of(&core, &grace, &imported.entries[0].id), TO_NO_PAGE);
         assert_eq!(links_found(&imported.coverage), [("link to a page outside the space", 1), ("link", 1)]);
+    }
+
+    const CONFLUENCE: &str = "https://example.atlassian.net/wiki";
+
+    fn versions_of(core: &Core, reader: &Principal, page_id: &str) -> Vec<crate::ops::versions::VersionSummary> {
+        crate::ops::versions::list_versions(core, reader, crate::ops::versions::VersionsOfPage { page_id: page_id.into() }).unwrap().output.versions
+    }
+
+    #[test]
+    fn a_space_imported_later_turns_the_links_earlier_imports_kept_to_it_into_page_links_in_one_version_by_the_importer() {
+        use crate::ops::permissions::Role;
+        use crate::ops::versions::Author;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        crate::ops::testing::give_role(&core, &ops, &ken, Role::Write);
+        crate::ops::testing::give_role(&core, &wiki, &ken, Role::Write);
+        // Two links to Deploy, so the Page shows that one Version holds both.
+        let twice = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link> and <ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let runbook = import_with(&core, &grace, &ops, operations(twice), Some(CONFLUENCE)).entries[0].id.clone();
+        let quiet = import_with(&core, &grace, &ops, operations("<p>Nothing to link.</p>"), Some(CONFLUENCE)).entries[0].id.clone();
+        let (runbook_versions, quiet_versions) = (versions_of(&core, &grace, &runbook).len(), versions_of(&core, &grace, &quiet).len());
+
+        let imported = import_with(&core, &ken, &wiki, knowledge_base(), None);
+
+        let deploy = deploy_of(&imported);
+        assert_eq!(markdown_of(&core, &grace, &runbook), format!("[Deploy](turtle:{deploy}) and [Deploy](turtle:{deploy})\n"));
+        let versions = versions_of(&core, &grace, &runbook);
+        assert_eq!(versions.len(), runbook_versions + 1);
+        assert!(matches!(&versions[0].authors[..], [Author::Member { name, .. }] if name == "Ken"), "{:?}", versions[0].authors);
+        assert_eq!(versions_of(&core, &grace, &quiet).len(), quiet_versions);
+        let before = crate::ops::versions::get_version(&core, &grace, crate::ops::versions::VersionOfPage { page_id: runbook.clone(), number: versions[1].number }).unwrap().output;
+        let to_confluence = "[Deploy](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB\\&title=Deploy>)";
+        assert_eq!(before.markdown, format!("{to_confluence} and {to_confluence}\n"));
+        assert_eq!(imported.earlier_links, LinkedEarlier { links: 2, pages: 1, skipped: 0 });
+    }
+
+    /// A space "Knowledge Base" (KB) with the one page titled `title`.
+    fn knowledge_base_holding(title: &str) -> String {
+        export(&[space("1", "KB", "Knowledge Base"), page("2", "PLACEHOLDER", None, None, Some("200")).xml().replace("PLACEHOLDER", title), body("200", "2", "<p>Here.</p>")], &[])
+    }
+
+    #[test]
+    fn a_title_that_needs_encoding_is_matched_whatever_address_confluence_was_given_as() {
+        let title = "Q&A: R/3 + SAP? Über uns";
+        let encoded = "Q%26A%3A+R%2F3+%2B+SAP%3F+%C3%9Cber+uns";
+        // One link kept with the address given to this import, one written in Confluence with another host and scheme.
+        let storage = format!(
+            "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Q&amp;A: R/3 + SAP? Über uns\" /></ac:link> \
+             <a href=\"http://old-confluence.example.com/pages/viewpage.action?spaceKey=KB&amp;title={encoded}\">old</a></p>"
+        );
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        let runbook = import_with(&core, &grace, &ops, operations(&storage), Some(CONFLUENCE)).entries[0].id.clone();
+
+        let imported = import_with(&core, &grace, &wiki, knowledge_base_holding(title), None);
+
+        let target = &imported.entries[0].id;
+        assert_eq!(markdown_of(&core, &grace, &runbook), format!("[Q\\&A: R/3 + SAP? Über uns](turtle:{target}) [Q\\&A: R/3 + SAP? Über uns](turtle:{target})\n"));
+        assert_eq!(imported.earlier_links, LinkedEarlier { links: 2, pages: 1, skipped: 0 });
+    }
+
+    #[test]
+    fn a_link_in_a_page_no_confluence_import_created_or_naming_no_page_of_the_import_is_left_alone() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        let to_deploy = "[Deploy](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB&title=Deploy>)";
+        let written = crate::ops::tree::create_page(
+            &core,
+            &grace,
+            crate::ops::tree::NewPage { entry: crate::ops::tree::NewEntry { area_id: ops.clone(), parent_id: None, title: "Notes".into() }, markdown: Some(to_deploy.into()) },
+        )
+        .unwrap()
+        .output
+        .id;
+        let elsewhere = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Nowhere\" /></ac:link> \
+            <ac:link><ri:page ri:space-key=\"HR\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let runbook = import_with(&core, &grace, &ops, operations(elsewhere), Some(CONFLUENCE)).entries[0].id.clone();
+        let (written_before, runbook_before) = (markdown_of(&core, &grace, &written), markdown_of(&core, &grace, &runbook));
+        let versions_before = versions_of(&core, &grace, &runbook).len();
+
+        let imported = import_with(&core, &grace, &wiki, knowledge_base(), None);
+
+        assert_eq!(markdown_of(&core, &grace, &written), written_before);
+        assert_eq!(markdown_of(&core, &grace, &runbook), runbook_before);
+        assert_eq!(versions_of(&core, &grace, &runbook).len(), versions_before);
+        assert_eq!(imported.earlier_links, LinkedEarlier::default());
+        let report = markdown_of(&core, &grace, imported.report_page_id.as_deref().unwrap());
+        assert!(!report.contains("Links from earlier imports"), "{report}");
+    }
+
+    #[test]
+    fn a_page_the_importer_may_not_change_keeps_its_links_to_confluence_and_is_counted_in_the_report_without_its_name() {
+        use crate::ops::permissions::Role;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let (ops, hr, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "HR"), area(&core, &grace, "Wiki"));
+        crate::ops::testing::give_role(&core, &wiki, &ken, Role::Write);
+        // Ken may read the Runbook in HR but not change it, and may not read the one in Ops.
+        crate::ops::testing::give_role(&core, &hr, &ken, Role::Read);
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let hidden = import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE)).entries[0].id.clone();
+        let readable = import_with(&core, &grace, &hr, operations(to_deploy), Some(CONFLUENCE)).entries[0].id.clone();
+        let kept = "[Deploy](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB\\&title=Deploy>)\n";
+
+        let imported = import_with(&core, &ken, &wiki, knowledge_base(), None);
+
+        assert_eq!(markdown_of(&core, &grace, &hidden), kept);
+        assert_eq!(markdown_of(&core, &grace, &readable), kept);
+        assert_eq!(imported.earlier_links, LinkedEarlier { links: 0, pages: 0, skipped: 2 });
+        let report = markdown_of(&core, &ken, imported.report_page_id.as_deref().unwrap());
+        let section: Vec<&str> = report.lines().skip_while(|line| *line != "## Links from earlier imports").skip(2).take_while(|line| !line.is_empty()).collect();
+        assert_eq!(section, ["- 2 Pages imported from Confluence before hold links to this space that still lead to Confluence: whoever imported this space may not change them."]);
+        assert!(!report.contains(&hidden) && !report.contains(&readable), "{report}");
+    }
+
+    #[test]
+    fn the_progress_of_linking_counts_only_the_pages_the_importer_may_read() {
+        use crate::ops::permissions::Role;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let (ops, hr) = (area(&core, &grace, "Ops"), area(&core, &grace, "HR"));
+        crate::ops::testing::give_role(&core, &hr, &ken, Role::Read);
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE));
+        import_with(&core, &grace, &hr, operations(to_deploy), Some(CONFLUENCE));
+
+        let steps = std::cell::RefCell::new(Vec::new());
+        let progress = |step: super::super::Step| {
+            if let super::super::Step::Linking { done, total } = step {
+                steps.borrow_mut().push((done, total));
+            }
+        };
+        let imported = HashMap::from([("Deploy".to_string(), "deploy".to_string())]);
+        let linked = linking::link_earlier(&core, &ken, "later", "KB", &imported, &progress, &mut Vec::new());
+
+        assert_eq!(steps.into_inner(), [(0, 1), (1, 1)]);
+        assert_eq!(linked.skipped, 2);
+    }
+
+    #[test]
+    fn the_report_tells_how_many_links_in_how_many_pages_were_turned_into_page_links() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        let to_both = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link> <ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Set up\" /></ac:link></p>";
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        import_with(&core, &grace, &ops, operations(to_both), Some(CONFLUENCE));
+        import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE));
+
+        let imported = import_with(&core, &grace, &wiki, knowledge_base(), None);
+
+        assert_eq!(imported.earlier_links, LinkedEarlier { links: 3, pages: 2, skipped: 0 });
+        let report = markdown_of(&core, &grace, imported.report_page_id.as_deref().unwrap());
+        assert!(
+            report.contains("## Links from earlier imports\n\n- 3 links in 2 Pages imported from Confluence before led to this space in Confluence and now lead to its Pages here.\n"),
+            "{report}"
+        );
+    }
+
+    #[test]
+    fn a_page_in_the_trash_is_left_alone_and_not_counted() {
+        use crate::ops::trash::{move_to_trash, restore_from_trash, EntryId};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let runbook = import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE)).entries[0].id.clone();
+        move_to_trash(&core, &grace, EntryId { id: runbook.clone() }).unwrap();
+
+        let imported = import_with(&core, &grace, &wiki, knowledge_base(), None);
+
+        assert_eq!(imported.earlier_links, LinkedEarlier::default());
+        restore_from_trash(&core, &grace, EntryId { id: runbook.clone() }).unwrap();
+        assert_eq!(markdown_of(&core, &grace, &runbook), "[Deploy](<https://example.atlassian.net/wiki/pages/viewpage.action?spaceKey=KB\\&title=Deploy>)\n");
+    }
+
+    #[test]
+    fn undoing_the_later_import_leaves_the_page_links_which_work_again_once_their_target_is_restored() {
+        use crate::ops::import::record::{undo_import, ImportToUndo};
+        use crate::ops::trash::{restore_from_trash, EntryId};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let (ops, wiki) = (area(&core, &grace, "Ops"), area(&core, &grace, "Wiki"));
+        let to_deploy = "<p><ac:link><ri:page ri:space-key=\"KB\" ri:content-title=\"Deploy\" /></ac:link></p>";
+        let runbook = import_with(&core, &grace, &ops, operations(to_deploy), Some(CONFLUENCE)).entries[0].id.clone();
+        let imported = import_with(&core, &grace, &wiki, knowledge_base(), None);
+        let deploy = deploy_of(&imported);
+
+        undo_import(&core, &grace, ImportToUndo { import_id: imported.import_id.clone() }).unwrap();
+
+        // A Page link to a Page in the Trash shows no title.
+        assert_eq!(markdown_of(&core, &grace, &runbook), format!("[No access](turtle:{deploy})\n"));
+        restore_from_trash(&core, &grace, EntryId { id: imported.entries[0].id.clone() }).unwrap();
+        assert_eq!(markdown_of(&core, &grace, &runbook), format!("[Deploy](turtle:{deploy})\n"));
     }
 
     #[test]

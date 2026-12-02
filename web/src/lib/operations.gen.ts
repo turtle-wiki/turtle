@@ -340,6 +340,9 @@ and for one from Markdown when something did not come across. */
 export type ImportedFromConfluence = {
   /** How much of the space came across. */
   coverage: Coverage
+  /** The links that Pages of earlier imports from Confluence kept to the
+pages of this space, which are now Page links to its Pages. */
+  earlier_links: LinkedEarlier
   /** The Pages and Folders created at the top of the import, with what is
 beneath them; the report Page is apart. */
   entries: Entry[]
@@ -363,7 +366,8 @@ before anything is created: what comes across and how well, and which
 attachments are too large for this Turtle. Absent for other imports. */
   coverage?: Coverage | null
   /** How much of the stage is done: Pages and Folders created while
-creating, Pages whose content is written while writing. */
+creating, Pages whose content is written while writing, Pages of
+earlier imports looked through while linking. */
   done: number
   /** Once it failed: why, as a sentence. What it created before is kept. */
   error?: string | null
@@ -415,6 +419,18 @@ it comes in with an import. Set with `TURTLE_MAX_ATTACHMENT_MB`. */
   /** The largest ZIP, in bytes, that can be imported at once. Set with
 `TURTLE_MAX_IMPORT_MB`. */
   import_bytes: number
+}
+
+export type LinkedEarlier = {
+  /** How many links in Pages of earlier imports, which led to these pages
+in Confluence, are now Page links to the Pages they became. */
+  links: number
+  /** How many Pages those links are in; each got one new Version. */
+  pages: number
+  /** How many Pages of earlier imports hold such links but were left as
+they are, because the importer may not change them; their links still
+lead to Confluence. */
+  skipped: number
 }
 
 export type Member = {
@@ -821,7 +837,7 @@ passed on. */
   mailed_to?: string | null
 }
 
-export type Stage = "done" | "failed" | "reading" | "creating" | "writing"
+export type Stage = "done" | "failed" | "reading" | "creating" | "writing" | "linking"
 
 export type TagsInUse = {
   /** The one on the most Pages first; as many alphabetically. */
@@ -1611,7 +1627,7 @@ kept for an hour, and an import uses it up. */
     }
     output: Coverage
   }
-  /** Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text; so spaces that link to each other are best imported one after another, with confluence_url. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role. */
+  /** Imports a Confluence space exported as CSV or XML, a ZIP sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: the page tree in order, folders as Folders, the content of each page's latest version, its attachments as Attachments, links between its pages as Page links, links to pages of a space imported before as Page links too, mentions of people as Mentions of the Members and Guests with the same e-mail address, and global labels as Tags. Info, note, tip and warning macros become Callouts, code macros code blocks and status macros Statuses; a macro Turtle does not know becomes a placeholder naming it, followed by what it held. A link to a page that was never imported leads to that page in Confluence if confluence_url gives the address of the Confluence the space was exported from, and otherwise keeps only its text. Once its Pages are created, it turns the links to Confluence that earlier imports from Confluence kept to the pages of this space into Page links, in each Page of theirs the caller may change, with one Version per Page; so spaces that link to each other, imported one after another with confluence_url, end up linked both ways. earlier_links tells how many links in how many Pages, and how many Pages were skipped because the caller may not change them. Comments, page history, drafts, permissions and personal labels are not imported. Answers with what was created, each file that did not come across, and the same report check_confluence_import gives. Needs the Write Role. */
   import_confluence: {
     input: {
       area_id: string

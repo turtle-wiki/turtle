@@ -44,7 +44,8 @@ pub struct ImportProgress {
     pub import_id: String,
     pub stage: Stage,
     /// How much of the stage is done: Pages and Folders created while
-    /// creating, Pages whose content is written while writing.
+    /// creating, Pages whose content is written while writing, Pages of
+    /// earlier imports looked through while linking.
     pub done: u32,
     /// How much there is to do in the stage; 0 while reading.
     pub total: u32,
@@ -71,6 +72,9 @@ pub enum Stage {
     Creating,
     /// Writing each Page's content, its links pointed at what was imported.
     Writing,
+    /// Looking through the Pages of earlier imports from Confluence and
+    /// turning their links to the space imported into Page links.
+    Linking,
     Done,
     Failed,
 }
@@ -92,6 +96,7 @@ impl Following<'_> {
         let (stage, done, total) = match step {
             Step::Creating { done, total } => (Stage::Creating, done, total),
             Step::Writing { done, total } => (Stage::Writing, done, total),
+            Step::Linking { done, total } => (Stage::Linking, done, total),
         };
         self.imports.change(self.import_id, |progress| {
             progress.stage = stage;

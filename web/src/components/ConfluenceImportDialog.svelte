@@ -63,7 +63,7 @@
       <span>Address of your Confluence</span>
       <input class="input" type="url" inputmode="url" autocomplete="off" placeholder="https://example.atlassian.net/wiki" bind:value={address} />
       <small class="hint">
-        Optional. With it, a link to a page that is not imported leads to that page in Confluence. Without it, such a link keeps only its text.
+        Optional. With it, a link to a page that is not imported leads to that page in Confluence, and becomes a Page link once that page's space is imported too. Without it, such a link keeps only its text for good.
       </small>
     </label>
     {#if error}
