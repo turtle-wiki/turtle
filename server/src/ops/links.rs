@@ -90,22 +90,31 @@ pub(super) fn linked_titles(
     Ok(titles)
 }
 
+/// What a link to a Page shows someone who cannot read it, or when it is in
+/// the Trash, instead of its title.
+pub(super) const NO_ACCESS: &str = "No access";
+
 /// What the Page links and Mentions of some content show the principal.
 pub(super) struct Shown {
     titles: std::collections::HashMap<String, String>,
     names: std::collections::HashMap<String, String>,
+    /// Whether a link to a Page the principal cannot read shows nothing
+    /// rather than NO_ACCESS.
+    leave_out_unreadable: bool,
 }
 
 impl Shown {
     pub(super) fn of(core: &Core, principal: &Principal, blocks: &[crate::model::Block]) -> rusqlite::Result<Shown> {
-        Ok(Shown { titles: linked_titles(core, principal, blocks)?, names: mentioned_names(core, blocks)? })
+        Ok(Shown { titles: linked_titles(core, principal, blocks)?, names: mentioned_names(core, blocks)?, leave_out_unreadable: false })
     }
 
-    /// A Page link's title as `readable_title` gives it, or a Mentioned
-    /// person's current name.
+    /// A Page link's title as `readable_title` gives it, or NO_ACCESS, or a
+    /// Mentioned person's current name. An import does not keep the text of a
+    /// Page link, so NO_ACCESS changes nothing an Export holds.
     pub(super) fn text(&self, linked: Linked) -> Option<String> {
         match linked {
-            Linked::Page(page_id) => self.titles.get(page_id).cloned(),
+            Linked::Page(page_id) if self.leave_out_unreadable => self.titles.get(page_id).cloned(),
+            Linked::Page(page_id) => Some(self.titles.get(page_id).cloned().unwrap_or_else(|| NO_ACCESS.into())),
             Linked::Person(person_id) => self.names.get(person_id).cloned(),
         }
     }
@@ -133,6 +142,13 @@ pub(super) fn mentioned_names(
 /// and Mention with the text `Shown` gives it.
 pub(super) fn markdown_for(core: &Core, principal: &Principal, blocks: &[crate::model::Block]) -> rusqlite::Result<String> {
     let shown = Shown::of(core, principal, blocks)?;
+    Ok(crate::markdown::to_markdown_with_link_texts(blocks, &|linked| shown.text(linked)))
+}
+
+/// Content as Markdown for a page of a Public Turtle, where a link to a
+/// Page nobody may read is left out rather than offered to follow.
+pub(super) fn public_markdown_for(core: &Core, blocks: &[crate::model::Block]) -> rusqlite::Result<String> {
+    let shown = Shown { leave_out_unreadable: true, ..Shown::of(core, &Principal::PublicReader, blocks)? };
     Ok(crate::markdown::to_markdown_with_link_texts(blocks, &|linked| shown.text(linked)))
 }
 
@@ -220,10 +236,10 @@ mod tests {
         let old = page(&core, &grace, &engineering, "Old plan");
         write(&core, &grace, &handbook, &format!("[x](turtle:{secret}) [y](turtle:{old})"));
 
-        assert_eq!(markdown(&core, &ken, &handbook), format!("[](turtle:{secret}) [Old plan](turtle:{old})\n"));
+        assert_eq!(markdown(&core, &ken, &handbook), format!("[No access](turtle:{secret}) [Old plan](turtle:{old})\n"));
         move_to_trash(&core, &grace, EntryId { id: old.clone() }).unwrap();
-        assert_eq!(markdown(&core, &ken, &handbook), format!("[](turtle:{secret}) [](turtle:{old})\n"));
-        assert_eq!(markdown(&core, &grace, &handbook), format!("[Layoffs](turtle:{secret}) [](turtle:{old})\n"));
+        assert_eq!(markdown(&core, &ken, &handbook), format!("[No access](turtle:{secret}) [No access](turtle:{old})\n"));
+        assert_eq!(markdown(&core, &grace, &handbook), format!("[Layoffs](turtle:{secret}) [No access](turtle:{old})\n"));
     }
 
     #[test]
@@ -245,7 +261,7 @@ mod tests {
         assert_eq!(get_version(&core, &ken, first).unwrap().output.markdown, format!("[Setup](turtle:{setup})\n"));
         let both = TwoVersions { page_id: handbook, from: 1, to: 2 };
         let lines: Vec<String> = compare_versions(&core, &ken, both).unwrap().output.lines.into_iter().map(|line| line.text).collect();
-        assert_eq!(lines, [format!("[Setup](turtle:{setup})"), format!("[Setup](turtle:{setup}) [](turtle:{secret})")]);
+        assert_eq!(lines, [format!("[Setup](turtle:{setup})"), format!("[Setup](turtle:{setup}) [No access](turtle:{secret})")]);
     }
 
     #[test]

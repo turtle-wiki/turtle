@@ -6,14 +6,18 @@
 
   const {
     areaId,
+    entryId,
     onrolechange,
   }: {
-    /** An Area the caller is Admin of. */
+    /** An Area the caller is Admin of, or the Area of `entryId`. */
     areaId: string
+    /** A Page or Folder with access of its own, which the caller is Admin of; the Area itself if absent. */
+    entryId?: string
     /** Called once a change leaves the caller without the Admin Role, so the screen can load the Area again. */
     onrolechange: () => void
   } = $props()
-  const id = untrack(() => areaId)
+  /** Where the Grants are: the Area, or one of its Pages or Folders. */
+  const at = untrack(() => (entryId ? { area_id: areaId, entry_id: entryId } : { area_id: areaId }))
 
   const ROLES: Role[] = ['read', 'write', 'admin']
   const ROLE_NAMES: Record<Role, string> = { read: 'Read', write: 'Write', admin: 'Admin' }
@@ -28,7 +32,7 @@
   const choices = $derived(list ? withoutGrant(list) : [])
 
   async function load() {
-    list = await call('list_grants', { area_id: id })
+    list = await call('list_grants', at)
     if (!choices.some(choice => choice.key === newHolder)) newHolder = choices[0]?.key ?? ''
   }
 
@@ -55,7 +59,7 @@
   }
 
   function setRole(holder: GrantHolder, role: Role) {
-    return change(() => call('set_grant', { area_id: id, holder, role }))
+    return change(() => call('set_grant', { ...at, holder, role }))
   }
 
   /** A Role chosen in the list; a refused change shows the Role held before again. */
@@ -64,7 +68,7 @@
   }
 
   function remove(grant: Grant) {
-    return change(() => call('remove_grant', { area_id: id, holder: grant.holder }))
+    return change(() => call('remove_grant', { ...at, holder: grant.holder }))
   }
 
   function add(event: SubmitEvent) {
@@ -74,7 +78,9 @@
 </script>
 
 <section class="section stack">
-  <h2 class="section-title">Who has access</h2>
+  {#if !entryId}
+    <h2 class="section-title">Who has access</h2>
+  {/if}
   {#if loadFailed}
     <p class="muted">Access could not be loaded. Reload the page to try again.</p>
   {:else if list}
@@ -82,20 +88,25 @@
       {#each list.grants as grant (holderKey(grant.holder))}
         <li>
           <span class="item-name">{holderLabel(grant.holder, grant.name)}</span>
-          <div class="controls">
-            <select
-              class="input"
-              aria-label="Role of {holderLabel(grant.holder, grant.name)}"
-              disabled={busy}
-              value={grant.role}
-              onchange={event => choose(grant, event.currentTarget)}
-            >
-              {#each ROLES as role}
-                <option value={role}>{ROLE_NAMES[role]}</option>
-              {/each}
-            </select>
-            <button type="button" class="btn" disabled={busy} onclick={() => remove(grant)}>Remove</button>
-          </div>
+          {#if grant.area_admin}
+            <!-- An Admin of the Area is Admin everywhere in it, and is changed on the Area. -->
+            <span class="muted">Admin of the Area</span>
+          {:else}
+            <div class="controls">
+              <select
+                class="input"
+                aria-label="Role of {holderLabel(grant.holder, grant.name)}"
+                disabled={busy}
+                value={grant.role}
+                onchange={event => choose(grant, event.currentTarget)}
+              >
+                {#each ROLES as role}
+                  <option value={role}>{ROLE_NAMES[role]}</option>
+                {/each}
+              </select>
+              <button type="button" class="btn" disabled={busy} onclick={() => remove(grant)}>Remove</button>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>

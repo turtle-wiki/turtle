@@ -190,6 +190,8 @@
   --width-menu-s: 140px;
   --width-toast: 320px;
   --width-form: 400px;
+  /* A dialog whose rows each hold a name, a choice and a button. */
+  --width-dialog-wide: 480px;
   --width-content: 1200px;
   --width-editor: 420px;
   --width-search-results: 480px;

@@ -463,7 +463,7 @@ mod tests {
     }
 
     fn give(core: &Core, admin: &Principal, area_id: &str, holder: GrantHolder) {
-        let input = SetGrant { area_id: area_id.into(), holder, role: Role::Read };
+        let input = SetGrant { area_id: area_id.into(), entry_id: None, holder, role: Role::Read };
         set_grant(core, admin, input).unwrap();
     }
 

@@ -57,7 +57,7 @@ pub fn page(core: &Core, page_id: &str) -> Result<PublicPage, OpError> {
     let reader = public_reader(core, "There is no such Page.")?;
     let page = tree::get_page(core, &reader, PageId { id: page_id.to_string() })?.output;
     let blocks = core.live().content(&page.id)?;
-    let markdown = super::links::markdown_for(core, &reader, &blocks)?;
+    let markdown = super::links::public_markdown_for(core, &blocks)?;
     let tree = tree::get_tree(core, &reader, TreeOfArea { area_id: page.area.id.clone() })?.output;
     let beneath = find(&tree.entries, &page.id).map(|entry| entry.children.clone()).unwrap_or_default();
     Ok(PublicPage { id: page.id, title: page.title, area: page.area, description: description(&blocks), markdown, beneath })

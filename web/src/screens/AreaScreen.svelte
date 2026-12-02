@@ -11,6 +11,7 @@
   import EntryMenuButton, { openFromRow } from '../components/EntryMenuButton.svelte'
   import Grants from '../components/Grants.svelte'
   import Icon from '../components/Icon.svelte'
+  import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
@@ -37,6 +38,7 @@
     write: 'Your Role here is Write: you can read and change this Area.',
     admin: 'Your Role here is Admin: you can change this Area and its Grants.',
   }
+  const PARTIAL_SENTENCE = 'You have access to some Pages and Folders of this Area: those listed here.'
 
   // The screen is created anew for every Area, so the ID never changes underneath it.
   const props: { id: string } = $props()
@@ -246,7 +248,7 @@
       {:else if session.reader}
         <p class="sub">Anyone can read this Area. Sign in to change it.</p>
       {:else}
-        <p class="sub">{ROLE_SENTENCES[area.role]}</p>
+        <p class="sub">{area.partial ? PARTIAL_SENTENCE : ROLE_SENTENCES[area.role]}</p>
       {/if}
 
       {#if entries && entries.length > 0}
@@ -256,14 +258,14 @@
               {#if entry.kind === 'page'}
                 {@const address = pageAddress(entry.id, entry.title)}
                 <a class="label" href={address} onclick={event => router.follow(event, address)}>
-                  <span class="glyph"></span><span class="title">{entry.title}</span>
+                  <span class="glyph"></span><span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
                 </a>
               {:else}
                 <button type="button" class="label" onclick={() => openFolder(entry)}>
-                  <span class="glyph"><Icon name="folder" size={15} /></span><span class="title">{entry.title}</span>
+                  <span class="glyph"><Icon name="folder" size={15} /></span><span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
                 </button>
               {/if}
-              {#if entryMenuItems(entry.kind, area.role).length > 0}
+              {#if entryMenuItems(entry.kind, entry.role).length > 0}
                 <EntryMenuButton title={entry.title} open={menuFor === entry.id} onopen={trigger => showMenu(entry, trigger)} />
               {/if}
             </li>

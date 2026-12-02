@@ -61,6 +61,13 @@ export function writableAreas(areas: Area[]): Area[] {
   return areas.filter(area => area.role !== 'read')
 }
 
+/** What a move did to who can read an Entry, in words; `undefined` when nothing changed. */
+export function accessAfterMove(moved: Pick<MovedEntry, 'area' | 'dropped_own_grants' | 'readers'>): string | undefined {
+  const dropped = moved.dropped_own_grants ? `Grants of its own in what was moved were dropped: it inherits those of ${moved.area.name}.` : ''
+  const readers = moved.readers ? `Who can read it now: ${moved.readers.join(', ')}.` : ''
+  return [dropped, readers].filter(Boolean).join(' ') || undefined
+}
+
 /** The place an Entry was moved to, in words: its Area and what it is beneath. */
 export function newPlace(moved: { area: Area; path: PathEntry[] }): string {
   if (moved.path.length === 0) return `the top of ${moved.area.name}`
@@ -82,6 +89,7 @@ export async function moveEntry(
   const areas = [...new Set([moved.was.area_id, moved.area.id])]
   await changed(areas)
   toast(`Moved ${entry.title} to ${newPlace(moved)}`, {
+    description: accessAfterMove(moved),
     duration: UNDO_DURATION,
     action: {
       label: 'Undo',

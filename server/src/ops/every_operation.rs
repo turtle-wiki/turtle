@@ -129,6 +129,9 @@ fn table() -> Vec<Row> {
             |f| json!({"area_id": f.area_id, "holder": {"kind": "member", "member_id": f.ken_id}}),
             [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED],
         ),
+        ("break_inheritance", |f| json!({"entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        // The Folder inherits, so there is nothing to restore.
+        ("restore_inheritance", |f| json!({"entry_id": f.folder_id}), ["conflict", REFUSED, REFUSED, HIDDEN, "conflict", REFUSED, REFUSED]),
         ("create_token", |f| json!({"name": "Agent", "area_ids": [f.area_id]}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
         ("list_tokens", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
         ("revoke_token", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
@@ -297,7 +300,8 @@ fn every_operation_respects_the_role_of_its_caller() {
 }
 
 /// What a Personal Area's own Member cannot do there, though they are its Admin.
-const NEVER_IN_A_PERSONAL_AREA: [&str; 5] = ["rename_area", "list_grants", "set_grant", "remove_grant", "delete_area"];
+const NEVER_IN_A_PERSONAL_AREA: [&str; 7] =
+    ["rename_area", "list_grants", "set_grant", "remove_grant", "delete_area", "break_inheritance", "restore_inheritance"];
 
 #[test]
 fn a_personal_area_answers_to_its_member_alone() {
