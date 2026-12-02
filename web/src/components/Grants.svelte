@@ -184,7 +184,7 @@
     {/if}
     <form class="stack" onsubmit={inviteGuest}>
       <p class="muted">
-        Invite an outside person as a Guest. They can read{guestRole === 'write' ? ' and write' : ''} here and nowhere else.
+        Invite an outside person as a Guest. They can read{guestRole === 'write' ? ' and write' : ''} here, and only where they are invited.
         {session.sendsMail ? 'Turtle mails them a link' : 'You get a link to pass on'}, which works once within seven days.
       </p>
       <div class="controls">

@@ -92,7 +92,7 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
             "This email address belongs to a Member. Give them a Grant instead.".into(),
         )),
         Some(Account { active: false, .. }) => Err(OpError::Conflict(
-            "This Guest has been deactivated, so they cannot be given a Role. Ask a Workspace Admin.".into(),
+            "Whoever this email address belongs to was deactivated, so they cannot be given a Role. Ask a Workspace Admin.".into(),
         )),
         Some(Account { id: member_id, name, .. }) => {
             permissions::grant(&transaction, &target.node_id, &Holder::Member(member_id.clone()), input.role)?;
@@ -213,10 +213,14 @@ const STILL_THERE: &str = "nodes.area_id = invitation.area_id
      AND (nodes.parent_id IS NULL OR nodes.own_grants)
      AND NOT EXISTS (SELECT 1 FROM deleted_areas WHERE deleted_areas.area_id = nodes.area_id)";
 
-/// Whether a secret is that of an invitation of a Guest that has not expired.
+/// Whether a secret is that of an invitation of a Guest that has not expired
+/// and has not lapsed.
 pub(super) fn is_usable(db: &Connection, secret_digest: &str, now: i64) -> rusqlite::Result<bool> {
     db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM guest_invitations WHERE secret_digest = ?1 AND expires_at > ?2)",
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM guest_invitations AS invitation JOIN nodes ON nodes.id = invitation.node_id
+              WHERE invitation.secret_digest = ?1 AND invitation.expires_at > ?2 AND {STILL_THERE})"
+        ),
         rusqlite::params![secret_digest, now],
         |row| row.get(0),
     )
@@ -689,5 +693,53 @@ mod tests {
         assert_eq!(seen, [("Engineering", Role::Write), ("Sales", Role::Read)]);
         assert_eq!(listed(&core, &grace, &sales, None), []);
         assert_eq!(accept(&core, &secret_of(&second)).unwrap_err().kind(), "not_permitted");
+    }
+
+    #[test]
+    fn a_guest_writes_no_quick_notes_even_where_they_may_write() {
+        use crate::ops::quick_notes::{create_quick_note, NewQuickNote};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let invited = invite_guest(&core, &grace, invite(&area_id, "gus@example.org", Role::Write)).unwrap().output;
+        let gus = signed_in(&core, &accept(&core, &secret_of(&invited)).unwrap());
+
+        let note = NewQuickNote { title: "Idea".into(), markdown: None, editor_state: None, area_id: Some(area_id) };
+        assert_eq!(create_quick_note(&core, &gus, note).unwrap_err().kind(), "not_permitted");
+    }
+
+    #[test]
+    fn a_standalone_agent_with_admin_is_not_offered_guests_to_pick() {
+        use crate::ops::agents::{create_agent, NewAgent};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ada = member(&core, "Ada", true);
+        let area_id = area(&core, &grace, "Engineering");
+        guest(&core, "Gus");
+        let reviewer = create_agent(&core, &ada, NewAgent { name: "Reviewer".into() }).unwrap().output.id;
+        let holder = GrantHolder::Agent { agent_id: reviewer.clone() };
+        set_grant(&core, &grace, SetGrant { area_id: area_id.clone(), entry_id: None, holder, role: Role::Admin }).unwrap();
+        let robot = Principal::Agent {
+            id: reviewer,
+            token: crate::ops::TokenLimits { id: "t1".into(), read_only: false, areas: None },
+        };
+
+        let named = |by: &Principal| -> Vec<String> {
+            let grants = GrantsOfArea { area_id: area_id.clone(), entry_id: None };
+            list_grants(&core, by, grants).unwrap().output.members.into_iter().map(|member| member.name).collect()
+        };
+        assert!(named(&grace).contains(&"Gus".to_string()));
+        assert!(!named(&robot).contains(&"Gus".to_string()));
+    }
+
+    #[test]
+    fn a_guests_address_is_not_invited_as_a_member() {
+        use crate::ops::members::{invite_member, Invite};
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        guest(&core, "Gus");
+        let refused = invite_member(&core, &ada, Invite { email: "guest-gus@example.org".into() }).unwrap_err();
+        assert_eq!(refused.kind(), "conflict");
+        assert!(refused.message().contains("Make them a Member"), "{}", refused.message());
     }
 }

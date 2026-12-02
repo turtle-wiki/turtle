@@ -160,7 +160,7 @@ pub(super) struct Target {
 pub fn list_grants(core: &Core, principal: &Principal, input: GrantsOfArea) -> OpResult<GrantList> {
     let db = core.db();
     let target = administered(&db, principal, &input.area_id, input.entry_id.as_deref())?;
-    Ok(grant_list(&db, target, core.now())?.into())
+    Ok(grant_list(&db, principal, target, core.now())?.into())
 }
 
 pub fn set_grant(core: &Core, principal: &Principal, input: SetGrant) -> OpResult<RoleAfterwards> {
@@ -235,7 +235,7 @@ pub fn break_inheritance(core: &Core, principal: &Principal, input: InheritanceO
     transaction.commit()?;
     access_moved(core, &pages);
     let area = area_with_role(&db, principal, &entry.area_id, entry.role)?;
-    Ok(grant_list(&db, Target { area, node_id: input.entry_id, entry: true }, core.now())?.into())
+    Ok(grant_list(&db, principal, Target { area, node_id: input.entry_id, entry: true }, core.now())?.into())
 }
 
 pub fn restore_inheritance(core: &Core, principal: &Principal, input: InheritanceOf) -> OpResult<RoleAfterwards> {
@@ -380,14 +380,19 @@ fn holder_of(db: &Connection, holder: &GrantHolder) -> Result<Holder, OpError> {
     Ok(holder.into())
 }
 
-fn grant_list(db: &Connection, target: Target, now: i64) -> Result<GrantList, OpError> {
+/// The Grants on a node and whom they could go to. A standalone Agent is not
+/// offered Guests to pick, since it may not see who they are: it invites a
+/// Guest by email address instead.
+fn grant_list(db: &Connection, principal: &Principal, target: Target, now: i64) -> Result<GrantList, OpError> {
     let Target { area, node_id, entry } = target;
     let grants = grants_named(db, &node_id, entry)?;
+    let offers_guests = !matches!(principal, Principal::Agent { .. });
     let mut statement = db.prepare(
-        "SELECT id, name, guest FROM members WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",
+        "SELECT id, name, guest FROM members WHERE deactivated_at IS NULL AND (NOT guest OR ?1)
+         ORDER BY name COLLATE NOCASE, id",
     )?;
     let members = statement
-        .query_map([], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)?, guest: row.get(2)? }))?
+        .query_map([offers_guests], |row| Ok(GrantableMember { id: row.get(0)?, name: row.get(1)?, guest: row.get(2)? }))?
         .collect::<Result<_, _>>()?;
     let mut statement = db.prepare(
         "SELECT id, name FROM agents WHERE deactivated_at IS NULL ORDER BY name COLLATE NOCASE, id",

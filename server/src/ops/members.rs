@@ -255,15 +255,19 @@ pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpRes
         unreachable!("only a Member is Workspace Admin")
     };
     let db = core.db();
-    let taken: bool = db.query_row(
-        "SELECT EXISTS (SELECT 1 FROM members WHERE email = ?1)",
-        [&email],
-        |row| row.get(0),
-    )?;
-    if taken {
-        return Err(OpError::Conflict(
-            "There already is a Member with this email address.".into(),
-        ));
+    let taken: Option<bool> = db
+        .query_row("SELECT guest FROM members WHERE email = ?1", [&email], |row| row.get(0))
+        .optional()?;
+    match taken {
+        Some(true) => {
+            return Err(OpError::Conflict(
+                "This email address belongs to a Guest. Make them a Member instead.".into(),
+            ))
+        }
+        Some(false) => {
+            return Err(OpError::Conflict("There already is a Member with this email address.".into()))
+        }
+        None => {}
     }
     let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
     let inviter: String = db.query_row("SELECT name FROM members WHERE id = ?1", [inviter], |row| row.get(0))?;
@@ -318,7 +322,7 @@ pub fn accept_invitation(core: &Core, _: &Principal, client: Client, input: Join
     )?;
     if inserted == 0 {
         return Err(OpError::Conflict(
-            "There already is an account with this email address. Sign in instead.".into(),
+            "Someone has already joined with this email address. Sign in instead.".into(),
         ));
     }
     match &as_guest {

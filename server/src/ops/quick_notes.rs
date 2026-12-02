@@ -68,6 +68,9 @@ pub fn create_quick_note(core: &Core, principal: &Principal, input: NewQuickNote
         principal,
         "A standalone Agent has no Personal Area, so it cannot write Quick Notes.",
     )?;
+    if super::permissions::is_guest(&core.db(), principal)? {
+        return Err(OpError::NotPermitted("A Guest has no Quick Notes. Create a Page instead.".into()));
+    }
     let area = match &input.area_id {
         Some(area_id) => super::areas::readable_area(&core.db(), principal, area_id)?,
         None => super::areas::personal_area_of(&core.db(), principal)?.ok_or_else(|| {

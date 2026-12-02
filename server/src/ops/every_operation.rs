@@ -117,7 +117,7 @@ fn table() -> Vec<Row> {
         // The Area is not deleted.
         ("restore_area", |f| json!({"id": f.area_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         // Written into the Area, a Quick Note takes the Write Role there, as any new Page does.
-        ("create_quick_note", |f| json!({"title": "Idea", "area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("create_quick_note", |f| json!({"title": "Idea", "area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         ("list_quick_notes", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("list_recent_pages", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("get_page", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
