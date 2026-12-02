@@ -24,6 +24,7 @@
   import { authorName } from '../lib/versions'
   import Attachments from './Attachments.svelte'
   import ConnectionStatus from './ConnectionStatus.svelte'
+  import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
   import MarkdownView from './MarkdownView.svelte'
   import People from './People.svelte'
@@ -205,6 +206,7 @@
         <People awareness={connection.awareness} {working} />
       {/if}
       <ConnectionStatus {status} />
+      <CopyPageMenu page={{ id, title: page.title, area: page.area }} />
       {#if editor && !session.reader}
         <!-- People never see Markdown unless they ask for it: this is that switch. -->
         <button type="button" class="btn ghost" aria-pressed={markdownShown} onclick={() => (markdownShown = !markdownShown)}>

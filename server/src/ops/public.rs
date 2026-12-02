@@ -3,12 +3,19 @@
 //! sitemap. Not operations: the web app's own address of a Page or Area
 //! carries them, as HTML. Everything is read as `Principal::PublicReader`,
 //! so a search engine gets exactly what a person without an account does.
+//!
+//! Besides, a Page's Markdown file: its Markdown as it is handed outside
+//! Turtle, such as to an LLM, at the Page's own address with `.md`
+//! appended, to anyone who may read the Page; and, in a Public Turtle,
+//! `llms.txt` and `llms-full.txt`, which list and hold every Page's file.
 
 use super::accounts::Nothing;
 use super::areas::{self, Area};
 use super::tree::{self, Entry, Kind, PageId, TreeOfArea};
 use super::{Core, OpError, Principal};
-use crate::model::{Block, Inline};
+use crate::model::{Block, Inline, Marks};
+use std::collections::HashMap;
+use std::fmt::Write as _;
 
 /// A Page as a search engine is given it.
 #[derive(Debug, PartialEq, Eq)]
@@ -97,6 +104,199 @@ pub fn sitemap(core: &Core) -> Result<Vec<Listed>, OpError> {
         listed.extend(page_entries);
     }
     Ok(listed)
+}
+
+/// A Page's Markdown file, for the principal, with addresses under `base`
+/// (where this Turtle is reached, without a trailing slash): `# <title>`,
+/// its description as a quote when it has one, `Source: <its address>`,
+/// then its content. Unlike `get_page_markdown`, which keeps `turtle:`
+/// addresses for an Agent to write back, everything in it can be followed
+/// from outside Turtle: a Page link is the linked Page's `.md` address, or
+/// its text alone when the principal may not read that Page; a Mention is
+/// the person's name alone, without `@`; an Attachment or image is its full address.
+/// Not found for a Page the principal may not read, as for the Page itself.
+pub fn page_file(core: &Core, principal: &Principal, page_id: &str, base: &str) -> Result<String, OpError> {
+    let page = tree::get_page(core, principal, PageId { id: page_id.to_string() })?.output;
+    let blocks = core.live().content(&page.id)?;
+    let titles = super::links::linked_titles(core, principal, &blocks)?;
+    let names = super::links::mentioned_names(core, &blocks)?;
+    let mut file = format!("# {}\n\n", one_line(&page.title));
+    let description = description(&blocks);
+    if !description.is_empty() {
+        let _ = write!(file, "> {description}\n\n");
+    }
+    let _ = write!(file, "Source: {base}{}\n\n", readable_address('p', &page.id, &page.title));
+    let outside = map_inlines(blocks, &mut |inline| outside_inline(inline, &titles, &names, base));
+    file.push_str(&crate::markdown::to_markdown(&outside));
+    Ok(file)
+}
+
+/// `llms.txt`, as the llms.txt proposal has it, when this is a Public
+/// Turtle that is not a Demo; otherwise not found. Under the heading `name`,
+/// every Area anyone may read, in order, lists the Pages anyone may read in
+/// the order of its tree, each as a link to its Markdown file with its
+/// description. A Folder is a line of its own, the Pages in it beneath it.
+pub fn llms_index(core: &Core, name: &str, base: &str) -> Result<String, OpError> {
+    let reader = public_reader(core, "This Turtle is not public.")?;
+    let mut index = format!("# {name}\n");
+    for area in areas::list_areas(core, &reader, Nothing {})?.output.areas {
+        let _ = write!(index, "\n## {}\n", one_line(&area.name));
+        let tree = tree::get_tree(core, &reader, TreeOfArea { area_id: area.id })?.output;
+        let mut listed = String::new();
+        list_entries(core, &tree.entries, 0, base, &mut listed)?;
+        if !listed.is_empty() {
+            let _ = write!(index, "\n{listed}");
+        }
+    }
+    Ok(index)
+}
+
+/// `llms-full.txt`: the Markdown file of every Page `llms.txt` lists, in
+/// its order, separated by a line `---`; not found where it is.
+pub fn llms_full(core: &Core, base: &str) -> Result<String, OpError> {
+    let reader = public_reader(core, "This Turtle is not public.")?;
+    let mut files = Vec::new();
+    for area in areas::list_areas(core, &reader, Nothing {})?.output.areas {
+        let tree = tree::get_tree(core, &reader, TreeOfArea { area_id: area.id })?.output;
+        let mut pages = Vec::new();
+        collect_pages(&tree.entries, &mut pages);
+        for (id, _) in pages {
+            files.push(page_file(core, &reader, &id, base)?);
+        }
+    }
+    Ok(files.join("\n---\n\n"))
+}
+
+/// The lines of `llms.txt` for some Entries of a tree and what is beneath
+/// them, `depth` levels in. A Folder without a Page in it is left out.
+fn list_entries(core: &Core, entries: &[Entry], depth: usize, base: &str, into: &mut String) -> Result<(), OpError> {
+    for entry in entries {
+        let indent = "  ".repeat(depth);
+        let title = one_line(&entry.title);
+        match entry.kind {
+            Kind::Page => {
+                let address = readable_address('p', &entry.id, &entry.title);
+                let _ = write!(into, "{indent}- [{}]({base}{address}.md)", markdown_text(&title));
+                let description = description(&core.live().content(&entry.id)?);
+                if !description.is_empty() {
+                    let _ = write!(into, ": {description}");
+                }
+                into.push('\n');
+            }
+            Kind::Folder => {
+                let mut pages = Vec::new();
+                collect_pages(&entry.children, &mut pages);
+                if pages.is_empty() {
+                    continue;
+                }
+                let _ = writeln!(into, "{indent}- {}", markdown_text(&title));
+            }
+        }
+        list_entries(core, &entry.children, depth + 1, base, into)?;
+    }
+    Ok(())
+}
+
+/// A title or name on one line, as a heading or list item needs it.
+fn one_line(text: &str) -> String {
+    text.replace(['\n', '\r'], " ")
+}
+
+/// Text as a Markdown link or list item holds it: the brackets that would
+/// end a link's text escaped.
+fn markdown_text(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('[', "\\[").replace(']', "\\]")
+}
+
+/// An element of running text as it is followed from outside Turtle.
+fn outside_inline(inline: Inline, titles: &HashMap<String, String>, names: &HashMap<String, String>, base: &str) -> Option<Inline> {
+    match inline {
+        Inline::PageLink { page_id } => {
+            let title = titles.get(&page_id)?;
+            let link = format!("{base}{}.md", readable_address('p', &page_id, title));
+            Some(Inline::Text { text: title.clone(), marks: Marks { link: Some(link), ..Marks::default() } })
+        }
+        Inline::Mention { person_id } => {
+            names.get(&person_id).map(|name| Inline::Text { text: name.clone(), marks: Marks::default() })
+        }
+        Inline::Image { src, alt } => Some(Inline::Image { src: absolute(&src, base), alt }),
+        Inline::Text { text, mut marks } => {
+            marks.link = marks.link.map(|link| absolute(&link, base));
+            Some(Inline::Text { text, marks })
+        }
+        other => Some(other),
+    }
+}
+
+/// An address under this Turtle, such as an Attachment's
+/// `/api/attachments/<id>`, under `base`; any other as it is.
+fn absolute(address: &str, base: &str) -> String {
+    if address.starts_with('/') && !address.starts_with("//") {
+        format!("{base}{address}")
+    } else {
+        address.to_string()
+    }
+}
+
+/// The content with every element of running text replaced by what `map`
+/// makes of it, or left out where it makes nothing.
+fn map_inlines(blocks: Vec<Block>, map: &mut dyn FnMut(Inline) -> Option<Inline>) -> Vec<Block> {
+    fn inlines(content: Vec<Inline>, map: &mut dyn FnMut(Inline) -> Option<Inline>) -> Vec<Inline> {
+        content.into_iter().filter_map(&mut *map).collect()
+    }
+    blocks
+        .into_iter()
+        .map(|block| match block {
+            Block::Paragraph(content) => Block::Paragraph(inlines(content, map)),
+            Block::Heading { level, content } => Block::Heading { level, content: inlines(content, map) },
+            Block::Blockquote(children) => Block::Blockquote(map_inlines(children, map)),
+            Block::Callout { kind, content } => Block::Callout { kind, content: map_inlines(content, map) },
+            Block::BulletList(items) => Block::BulletList(items.into_iter().map(|item| map_inlines(item, map)).collect()),
+            Block::OrderedList { start, items } => {
+                Block::OrderedList { start, items: items.into_iter().map(|item| map_inlines(item, map)).collect() }
+            }
+            Block::TaskList(items) => Block::TaskList(
+                items
+                    .into_iter()
+                    .map(|item| crate::model::TaskItem { checked: item.checked, content: map_inlines(item.content, map) })
+                    .collect(),
+            ),
+            Block::Table(rows) => Block::Table(
+                rows.into_iter().map(|row| row.into_iter().map(|cell| inlines(cell, map)).collect()).collect(),
+            ),
+            other @ (Block::CodeBlock { .. } | Block::HorizontalRule | Block::UnknownDirective { .. }) => other,
+        })
+        .collect()
+}
+
+/// The address of a Page (`p`) or Area (`a`) as the web app writes it: its
+/// ID, then its title or name in lowercase, each run of anything but letters
+/// and digits made a dash.
+pub fn readable_address(prefix: char, id: &str, label: &str) -> String {
+    let mut readable = String::new();
+    for character in label.to_lowercase().chars() {
+        if character.is_alphanumeric() {
+            readable.push(character);
+        } else if !readable.ends_with('-') {
+            readable.push('-');
+        }
+    }
+    let readable = readable.trim_matches('-');
+    if readable.is_empty() {
+        format!("/{prefix}/{}", encoded(id))
+    } else {
+        format!("/{prefix}/{}/{}", encoded(id), encoded(readable))
+    }
+}
+
+/// Text as a URL path segment holds it, as `encodeURIComponent` writes it.
+pub fn encoded(text: &str) -> String {
+    text.bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (byte as char).to_string(),
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
 /// Whether search engines are given anything: in a Public Turtle that is
@@ -244,6 +444,46 @@ mod tests {
                 (false, install, "Install".to_string(), start + 200),
             ]
         );
+    }
+
+    #[test]
+    fn a_pages_markdown_file_holds_only_addresses_that_can_be_followed_from_outside() {
+        use crate::ops::permissions::Role;
+        use crate::ops::testing::give_role;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let handbook = create_area(&core, &grace, NewArea { name: "Handbook".into() }).unwrap().output;
+        let board = create_area(&core, &grace, NewArea { name: "Board".into() }).unwrap().output;
+        give_role(&core, &handbook.id, &ken, Role::Read);
+        let setup = new_page(&core, &grace, &handbook.id, None, "Set up", "Steps.");
+        let secret = new_page(&core, &grace, &board.id, None, "Layoffs", "Secret.");
+        let release = new_page(
+            &core,
+            &grace,
+            &handbook.id,
+            None,
+            "Release",
+            &format!(
+                "Ship it.\n\n## Before [](turtle:{setup})\n\n- Read [](turtle:{secret}) and ask [](turtle:member/member-grace).\n- Open [the notes](/api/attachments/a1) or [the site](https://example.org).\n\n![Pipeline](/api/attachments/a2)\n"
+            ),
+        );
+
+        let file = page_file(&core, &ken, &release, "https://wiki.example.org").unwrap();
+
+        assert_eq!(
+            file,
+            format!(
+                "# Release\n\n> Ship it.\n\nSource: https://wiki.example.org/p/{release}/release\n\nShip it.\n\n## Before [Set up](<https://wiki.example.org/p/{setup}/set-up.md>)\n\n- Read  and ask Grace.\n- Open [the notes](<https://wiki.example.org/api/attachments/a1>) or [the site](<https://example.org>).\n\n![Pipeline](<https://wiki.example.org/api/attachments/a2>)\n"
+            )
+        );
+        let heading_only = new_page(&core, &grace, &handbook.id, None, "Later", "## To do");
+        assert_eq!(
+            page_file(&core, &ken, &heading_only, "https://wiki.example.org").unwrap(),
+            format!("# Later\n\nSource: https://wiki.example.org/p/{heading_only}/later\n\n## To do\n")
+        );
+        let outsider = member(&core, "Eve", false);
+        assert_eq!(page_file(&core, &outsider, &release, "https://wiki.example.org").unwrap_err().kind(), "not_found");
     }
 
     #[test]

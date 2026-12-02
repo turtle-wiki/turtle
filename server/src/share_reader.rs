@@ -6,10 +6,11 @@
 //! out of all of it, also in a Public Turtle. What the link shows is decided
 //! in `ops::share_links` and the read operations; this only writes it.
 
+use crate::ops::public::encoded;
 use crate::ops::share_links::{self, Opened, SharedSite};
 use crate::ops::tree::{Entry, Kind};
 use crate::ops::{self, Core, OpError, Principal};
-use crate::public_turtle::{content_html_with, encoded, escaped};
+use crate::public_turtle::{content_html_with, escaped};
 use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};

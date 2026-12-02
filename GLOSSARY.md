@@ -15,7 +15,7 @@ A Turtle its settings declare a demo: every screen says so and how often the hos
 _Avoid_: Sandbox, trial, playground
 
 **Public Turtle**:
-A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
+A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. It also offers an index of its Pages to LLMs as `llms.txt`. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
 _Avoid_: Published wiki, open Turtle, public mode
 
 **Area**:
@@ -27,7 +27,7 @@ The Area that belongs to one Member alone: only that Member sees it, and nothing
 _Avoid_: Private space, inbox, drafts, home
 
 **Page**:
-A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it.
+A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it. Whoever may read a Page can also read it as a Markdown file, at its address with `.md` appended, to hand it to an LLM.
 _Avoid_: Site, Seite, document, article
 
 **Quick Note**:
