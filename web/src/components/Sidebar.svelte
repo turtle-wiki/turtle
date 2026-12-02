@@ -272,7 +272,7 @@
       {#each navigation.areas.filter(area => !area.personal) as area (area.id)}
         {@render areaRow(area)}
       {/each}
-      {#if !session.reader}
+      {#if !session.reader && !session.member?.guest}
         <button type="button" class="new-area" onclick={() => areaDialog.open()}>
           <Icon name="plus" size={14} /> New Area
         </button>

@@ -2,14 +2,16 @@
 //! an Area. A new operation fails this test until it has a row here.
 
 use super::permissions::Role;
-use super::testing::{fresh, give_role, member, personal_area};
+use super::testing::{fresh, give_role, guest, member, personal_area};
 use super::{catalogue, Principal};
 use serde_json::{json, Value};
 
 /// Who calls: an Area Admin, Write or Read, a Member without a Role, a
-/// Workspace Admin without a Grant, and nobody signed in, to a Turtle that
-/// is not public and to a Public Turtle.
-const COLUMNS: [&str; 7] = ["Admin", "Write", "Read", "no Role", "Workspace Admin", "anonymous", "anonymous, public"];
+/// Workspace Admin without a Grant, nobody signed in, to a Turtle that is
+/// not public and to a Public Turtle, and a Guest with Write, the most a
+/// Guest can hold.
+const COLUMNS: [&str; 8] =
+    ["Admin", "Write", "Read", "no Role", "Workspace Admin", "anonymous", "anonymous, public", "Guest with Write"];
 
 /// What exists before each call. Every call gets a fresh one. The Page has
 /// one Version.
@@ -21,6 +23,8 @@ struct Fixture {
     trashed_id: String,
     /// A Member with Read, the subject of Member and Grant operations.
     ken_id: String,
+    /// A Guest with Read, the subject of turning a Guest into a Member.
+    gus_id: String,
     /// A standalone Agent without a Role, the subject of Agent operations.
     agent_id: String,
     /// An Attachment of the Page.
@@ -28,7 +32,7 @@ struct Fixture {
 }
 
 /// The outcome expected from each column: "ok" or the kind of error.
-type Row = (&'static str, fn(&Fixture) -> Value, [&'static str; 7]);
+type Row = (&'static str, fn(&Fixture) -> Value, [&'static str; 8]);
 
 const OK: &str = "ok";
 const HIDDEN: &str = "not_found";
@@ -49,185 +53,197 @@ fn pdf_style(name: &str, extra: Value) -> Value {
 
 fn table() -> Vec<Row> {
     vec![
-        ("get_session", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK]),
+        ("get_session", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
         (
             "create_first_account",
             |_| json!({"name": "Eve", "email": "eve@example.org", "password": "long enough password"}),
-            ["conflict", "conflict", "conflict", "conflict", "conflict", "conflict", "conflict"],
+            ["conflict", "conflict", "conflict", "conflict", "conflict", "conflict", "conflict", "conflict"],
         ),
-        ("sign_in", |_| json!({"email": "nobody@example.org", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
-        ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK]),
-        ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("sign_in", |_| json!({"email": "nobody@example.org", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
+        ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
+        ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "accept_invitation",
             |_| json!({"secret": "made-up", "name": "Eve", "password": "long enough password"}),
-            [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED],
+            [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED],
         ),
-        ("list_members", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("deactivate_member", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("list_members", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("deactivate_member", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "set_workspace_admin",
             |f| json!({"id": f.ken_id, "workspace_admin": true}),
-            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED],
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
-        ("create_password_reset", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("make_member", |f| json!({"id": f.gus_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("create_password_reset", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Turtle here sends no mail, so nobody can ask for a reset link.
-        ("request_password_reset", |_| json!({"email": "member-ken@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
-        ("reset_password", |_| json!({"secret": "made-up", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
-        ("get_profile", |f| json!({"id": f.ken_id}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("list_profiles", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("get_mentioned_people", |f| json!({"person_ids": [f.ken_id]}), [OK, OK, OK, OK, OK, REFUSED, OK]),
+        ("request_password_reset", |_| json!({"email": "member-ken@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
+        ("reset_password", |_| json!({"secret": "made-up", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
+        ("get_profile", |f| json!({"id": f.ken_id}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("list_profiles", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("get_mentioned_people", |f| json!({"person_ids": [f.ken_id]}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
         // A PNG of one green pixel.
         (
             "set_profile_picture",
             |_| json!({"content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"}),
-            [OK, OK, OK, OK, OK, REFUSED, REFUSED],
+            [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK],
         ),
-        ("remove_profile_picture", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("remove_profile_picture", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Ken has no picture.
-        ("read_profile_picture", |f| json!({"id": f.ken_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("create_agent", |_| json!({"name": "Reviewer"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("list_agents", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("rename_agent", |f| json!({"id": f.agent_id, "name": "Proofreader"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("deactivate_agent", |f| json!({"id": f.agent_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("create_area", |_| json!({"name": "Sales"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("get_area", |f| json!({"id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("list_areas", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK]),
-        ("rename_area", |f| json!({"id": f.area_id, "name": "Renamed"}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("create_page", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("create_folder", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("rename_page", |f| json!({"id": f.page_id, "title": "Renamed"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("rename_folder", |f| json!({"id": f.folder_id, "title": "Renamed"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("read_profile_picture", |f| json!({"id": f.ken_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("create_agent", |_| json!({"name": "Reviewer"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_agents", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("rename_agent", |f| json!({"id": f.agent_id, "name": "Proofreader"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("deactivate_agent", |f| json!({"id": f.agent_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("create_area", |_| json!({"name": "Sales"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, REFUSED]),
+        ("get_area", |f| json!({"id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("list_areas", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
+        ("rename_area", |f| json!({"id": f.area_id, "name": "Renamed"}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("create_page", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("create_folder", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("rename_page", |f| json!({"id": f.page_id, "title": "Renamed"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("rename_folder", |f| json!({"id": f.folder_id, "title": "Renamed"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
             "move_entry",
             |f| json!({"id": f.page_id, "area_id": f.area_id, "before_id": f.folder_id}),
-            [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED],
+            [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK],
         ),
-        ("move_to_trash", |f| json!({"id": f.page_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("get_trash", |f| json!({"area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("restore_from_trash", |f| json!({"id": f.trashed_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("delete_from_trash", |f| json!({"id": f.trashed_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("delete_area", |f| json!({"id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_deleted_areas", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("move_to_trash", |f| json!({"id": f.page_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("get_trash", |f| json!({"area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("restore_from_trash", |f| json!({"id": f.trashed_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("delete_from_trash", |f| json!({"id": f.trashed_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("delete_area", |f| json!({"id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_deleted_areas", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // The Area is not deleted.
-        ("restore_area", |f| json!({"id": f.area_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
+        ("restore_area", |f| json!({"id": f.area_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         // Written into the Area, a Quick Note takes the Write Role there, as any new Page does.
-        ("create_quick_note", |f| json!({"title": "Idea", "area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_quick_notes", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("list_recent_pages", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("get_page", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("get_tree", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("search", |f| json!({"query": "notes", "area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("list_grants", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("create_quick_note", |f| json!({"title": "Idea", "area_id": f.area_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_quick_notes", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("list_recent_pages", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("get_page", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("get_tree", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("search", |f| json!({"query": "notes", "area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("list_grants", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         (
             "set_grant",
             |f| json!({"area_id": f.area_id, "holder": {"kind": "member", "member_id": f.ken_id}, "role": "write"}),
-            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED],
+            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
         ),
         (
             "remove_grant",
             |f| json!({"area_id": f.area_id, "holder": {"kind": "member", "member_id": f.ken_id}}),
-            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED],
+            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
         ),
-        ("break_inheritance", |f| json!({"entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        (
+            "invite_guest",
+            |f| json!({"area_id": f.area_id, "email": "new@example.org", "role": "write"}),
+            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
+        ),
+        // No invitation has been sent, so there is none to withdraw.
+        (
+            "withdraw_guest_invitation",
+            |f| json!({"area_id": f.area_id, "invitation_id": "made-up"}),
+            [HIDDEN, REFUSED, REFUSED, HIDDEN, HIDDEN, REFUSED, REFUSED, REFUSED],
+        ),
+        ("break_inheritance", |f| json!({"entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         // The Folder inherits, so there is nothing to restore.
-        ("restore_inheritance", |f| json!({"entry_id": f.folder_id}), ["conflict", REFUSED, REFUSED, HIDDEN, "conflict", REFUSED, REFUSED]),
-        ("create_token", |f| json!({"name": "Agent", "area_ids": [f.area_id]}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_tokens", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("revoke_token", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("list_members_tokens", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("describe_connecting", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("set_connecting_ai", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("restore_inheritance", |f| json!({"entry_id": f.folder_id}), ["conflict", REFUSED, REFUSED, HIDDEN, "conflict", REFUSED, REFUSED, REFUSED]),
+        ("create_token", |f| json!({"name": "Agent", "area_ids": [f.area_id]}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_tokens", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("revoke_token", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("list_members_tokens", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("describe_connecting", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("set_connecting_ai", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // This Turtle offers no OAuth, so no connection request exists.
-        ("describe_connection_request", |_| json!({"client_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("answer_connection_request", |_| json!({"client_id": "made-up", "allow": true}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("list_versions", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
-        ("get_version", |f| json!({"page_id": f.page_id, "number": 1}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
+        ("describe_connection_request", |_| json!({"client_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("answer_connection_request", |_| json!({"client_id": "made-up", "allow": true}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("list_versions", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("get_version", |f| json!({"page_id": f.page_id, "number": 1}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
             "compare_versions",
             |f| json!({"page_id": f.page_id, "from": 1, "to": 1}),
-            [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED],
+            [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK],
         ),
-        ("restore_version", |f| json!({"page_id": f.page_id, "number": 1}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_tags", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK]),
-        ("add_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("restore_version", |f| json!({"page_id": f.page_id, "number": 1}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_tags", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
+        ("add_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // "hello" in base64.
-        ("attach_file", |f| json!({"page_id": f.page_id, "name": "a.txt", "content": "aGVsbG8="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_attachments", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("read_attachment", |f| json!({"id": f.attachment_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
-        ("remove_attachment", |f| json!({"id": f.attachment_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("attach_file", |f| json!({"page_id": f.page_id, "name": "a.txt", "content": "aGVsbG8="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_attachments", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("read_attachment", |f| json!({"id": f.attachment_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
+        ("remove_attachment", |f| json!({"id": f.attachment_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // It leaves out the Pages the caller cannot read instead of failing; ops::links tests which.
-        ("get_page_titles", |_| json!({"page_ids": ["made-up"]}), [OK, OK, OK, OK, OK, REFUSED, OK]),
-        ("get_page_markdown", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
-        ("export", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
+        ("get_page_titles", |_| json!({"page_ids": ["made-up"]}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
+        ("get_page_markdown", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("export", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // An empty ZIP: what is checked is who may import, not what.
-        ("import", |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_imports", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED]),
+        ("import", |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_imports", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // ops::import::record tests who may undo an import that exists.
-        ("undo_import", |_| json!({"import_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
+        ("undo_import", |_| json!({"import_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         // An empty ZIP is no export: who may import is checked before what.
-        ("check_confluence_import", |_| json!({"content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [INVALID, INVALID, INVALID, INVALID, INVALID, REFUSED, REFUSED]),
+        ("check_confluence_import", |_| json!({"content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [INVALID, INVALID, INVALID, INVALID, INVALID, REFUSED, REFUSED, INVALID]),
         (
             "import_confluence",
             |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}),
-            [INVALID, INVALID, REFUSED, HIDDEN, INVALID, REFUSED, REFUSED],
+            [INVALID, INVALID, REFUSED, HIDDEN, INVALID, REFUSED, REFUSED, INVALID],
         ),
         // An empty ZIP: what is checked is who may start an import, not how it ends.
-        ("start_import", |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("start_import", |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
             "start_import_confluence",
             |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}),
-            [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED],
+            [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK],
         ),
         // Nobody has started an import, so there is none to follow.
-        ("get_import_progress", |_| json!({"import_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("export_pdf", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK]),
+        ("get_import_progress", |_| json!({"import_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("export_pdf", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
         // Every Workspace has the PDF Style "standard", its default.
-        ("list_pdf_styles", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
-        ("create_pdf_style", |_| pdf_style("Handout", json!({})), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
+        ("list_pdf_styles", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("create_pdf_style", |_| pdf_style("Handout", json!({})), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "update_pdf_style",
             |_| pdf_style("Plain", json!({"id": "standard"})),
-            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED],
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
-        ("set_default_pdf_style", |_| json!({"id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("delete_pdf_style", |_| json!({"id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, "conflict", REFUSED, REFUSED]),
+        ("set_default_pdf_style", |_| json!({"id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("delete_pdf_style", |_| json!({"id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, "conflict", REFUSED, REFUSED, REFUSED]),
         (
             "set_pdf_style_logo",
             // A PNG of one pixel.
             |_| json!({"pdf_style_id": "standard", "file_name": "logo.png", "content": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}),
-            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED],
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
-        ("remove_pdf_style_logo", |_| json!({"pdf_style_id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("list_fonts", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED]),
+        ("remove_pdf_style_logo", |_| json!({"pdf_style_id": "standard"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_fonts", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         // A Workspace Admin learns that a file of no bytes is no font.
         (
             "upload_font",
             |_| json!({"file_name": "Corporate.ttf", "content": ""}),
-            [REFUSED, REFUSED, REFUSED, REFUSED, "invalid_input", REFUSED, REFUSED],
+            [REFUSED, REFUSED, REFUSED, REFUSED, "invalid_input", REFUSED, REFUSED, REFUSED],
         ),
-        ("delete_font", |_| json!({"font_id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED]),
-        ("create_share_link", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("describe_sharing", |f| json!({"area_id": f.area_id, "entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("list_share_links", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("delete_font", |_| json!({"font_id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
+        ("create_share_link", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("describe_sharing", |f| json!({"area_id": f.area_id, "entry_id": f.folder_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_share_links", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         // ops::share_links tests who may change and revoke a Share Link that exists.
-        ("change_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("revoke_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED]),
-        ("set_share_links", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED]),
-        ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
-        ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED]),
+        ("change_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("revoke_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("set_share_links", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
         (
             "replace_section",
             |f| json!({"page_id": f.page_id, "heading": "Plan", "markdown": "# Plan"}),
-            ["invalid_input", "invalid_input", REFUSED, HIDDEN, "invalid_input", REFUSED, REFUSED],
+            ["invalid_input", "invalid_input", REFUSED, HIDDEN, "invalid_input", REFUSED, REFUSED, "invalid_input"],
         ),
     ]
 }
 
 /// What exists before each call, written by Grace, who is Admin of the Area,
-/// with Ken given Read on it.
+/// with Ken, a Member, and Gus, a Guest, given Read on it.
 fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Principal, Fixture) {
     let grace = member(core, "Grace", false);
     let ken = member(core, "Ken", false);
@@ -253,6 +269,10 @@ fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Pr
             Principal::Member { id, .. } => id.clone(),
             _ => unreachable!(),
         },
+        gus_id: match guest(core, "Gus") {
+            Principal::Member { id, .. } => id,
+            _ => unreachable!(),
+        },
         agent_id: "agent-archivist".into(),
         attachment_id: String::new(),
     };
@@ -270,6 +290,8 @@ fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Pr
     core.live().write(&page, &crate::markdown::from_markdown("Notes for the team."), &crate::live::Author::member(grace_id));
     core.live().disconnected(&page).unwrap();
     give_role(core, &area_id, &ken, Role::Read);
+    let gus = Principal::Member { id: fixture.gus_id.clone(), workspace_admin: false, session: None, token: None };
+    give_role(core, &area_id, &gus, Role::Read);
     (grace, fixture)
 }
 
@@ -293,11 +315,12 @@ fn every_operation_respects_the_role_of_its_caller() {
             let caller = match column {
                 "anonymous" => Principal::Anonymous,
                 "anonymous, public" => Principal::PublicReader,
+                "Guest with Write" => guest(&core, "Caller"),
                 _ => member(&core, "Caller", column == "Workspace Admin"),
             };
             let role = match column {
                 "Admin" => Some(Role::Admin),
-                "Write" => Some(Role::Write),
+                "Write" | "Guest with Write" => Some(Role::Write),
                 "Read" => Some(Role::Read),
                 _ => None,
             };
@@ -315,7 +338,7 @@ fn every_operation_respects_the_role_of_its_caller() {
 }
 
 /// What a Personal Area's own Member cannot do there, though they are its Admin.
-const NEVER_IN_A_PERSONAL_AREA: [&str; 10] = [
+const NEVER_IN_A_PERSONAL_AREA: [&str; 12] = [
     "rename_area",
     "list_grants",
     "set_grant",
@@ -323,6 +346,8 @@ const NEVER_IN_A_PERSONAL_AREA: [&str; 10] = [
     "delete_area",
     "break_inheritance",
     "restore_inheritance",
+    "invite_guest",
+    "withdraw_guest_invitation",
     "create_share_link",
     "describe_sharing",
     "list_share_links",
@@ -356,6 +381,10 @@ fn a_personal_area_answers_to_its_member_alone() {
                 area_id: area_id.clone(),
                 ken_id: match &ken {
                     Principal::Member { id, .. } => id.clone(),
+                    _ => unreachable!(),
+                },
+                gus_id: match guest(&core, "Gus") {
+                    Principal::Member { id, .. } => id,
                     _ => unreachable!(),
                 },
                 agent_id: "agent-archivist".into(),

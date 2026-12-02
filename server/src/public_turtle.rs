@@ -1,10 +1,13 @@
 //! A Public Turtle (ADR-0015): readable by anyone without an account, and
 //! found by search engines. Besides the setting, this is what search
 //! engines get: a Page's or Area's own address answered with the web app
-//! with the content written into it, `/sitemap.xml` and `/robots.txt`.
+//! with the content written into it, `/sitemap.xml` and `/robots.txt`; and
+//! what LLMs get: `/llms.txt` and `/llms-full.txt`. Besides, in any Turtle,
+//! a Page's Markdown file at its address with `.md` appended, to whoever
+//! may read the Page.
 //! What anyone may read is decided in `ops::public`; this only writes it.
 
-use crate::ops::public::{self, PublicArea, PublicPage};
+use crate::ops::public::{self, encoded, readable_address, PublicArea, PublicPage};
 use crate::ops::tree::{Entry, Kind};
 use crate::ops::{Core, OpError};
 use crate::web_app::{self, File};
@@ -30,6 +33,8 @@ pub fn router(core: Arc<Core>, files: &'static [File]) -> Router {
     Router::new()
         .route("/robots.txt", get(robots))
         .route("/sitemap.xml", get(sitemap))
+        .route("/llms.txt", get(llms_index))
+        .route("/llms-full.txt", get(llms_full))
         .route("/p/{id}", get(page))
         .route("/p/{id}/{title}", get(page_titled))
         .route("/a/{id}", get(area))
@@ -55,7 +60,7 @@ async fn robots(State(published): State<Published>, headers: HeaderMap) -> Respo
     let text = if public::indexed(&published.core) {
         let base = base_address(&published.core, &headers);
         format!(
-            "User-agent: *\nAllow: /p/\nAllow: /a/\nDisallow: /api/\nDisallow: /ws/\nDisallow: /mcp\nDisallow: /oauth/\nDisallow: /search\nDisallow: /settings/\nDisallow: /sign-in\nDisallow: /forgot-password\nDisallow: /setup\nDisallow: /join/\nDisallow: /reset-password/\nDisallow: /authorize\n\nSitemap: {base}/sitemap.xml\n"
+            "User-agent: *\nAllow: /p/\nAllow: /a/\nAllow: /llms.txt\nAllow: /llms-full.txt\nDisallow: /api/\nDisallow: /ws/\nDisallow: /mcp\nDisallow: /oauth/\nDisallow: /search\nDisallow: /settings/\nDisallow: /sign-in\nDisallow: /forgot-password\nDisallow: /setup\nDisallow: /join/\nDisallow: /reset-password/\nDisallow: /authorize\n\nSitemap: {base}/sitemap.xml\n"
         )
     } else {
         "User-agent: *\nDisallow: /\n".to_string()
@@ -88,11 +93,41 @@ async fn sitemap(State(published): State<Published>, headers: HeaderMap) -> Resp
     ([(header::CONTENT_TYPE, "application/xml; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], xml).into_response()
 }
 
+/// The list of every Page anyone may read, for LLMs, in a Public Turtle
+/// that is not a Demo. It is headed with the host this Turtle is reached at,
+/// which is what names a Turtle.
+async fn llms_index(State(published): State<Published>, headers: HeaderMap) -> Response {
+    let base = base_address(&published.core, &headers);
+    let name = base.split_once("://").map_or(base.as_str(), |(_, host)| host).to_string();
+    text_file(&published, move |core| public::llms_index(core, &name, &base)).await
+}
+
+/// Every Page anyone may read, each as its Markdown file, for LLMs.
+async fn llms_full(State(published): State<Published>, headers: HeaderMap) -> Response {
+    let base = base_address(&published.core, &headers);
+    text_file(&published, move |core| public::llms_full(core, &base)).await
+}
+
+async fn text_file(published: &Published, make: impl FnOnce(&Core) -> Result<String, OpError> + Send + 'static) -> Response {
+    let core = published.core.clone();
+    match tokio::task::spawn_blocking(move || make(&core)).await {
+        Ok(Ok(text)) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], text).into_response(),
+        Ok(Err(error)) => crate::http_api::error_response(error),
+        Err(error) => crate::http_api::error_response(OpError::Internal(error.into())),
+    }
+}
+
 async fn page(State(published): State<Published>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    if let Some(id) = id.strip_suffix(MARKDOWN_FILE) {
+        return markdown_file(&published, id.to_string(), headers).await;
+    }
     page_titled(State(published), Path((id, String::new())), headers).await
 }
 
-async fn page_titled(State(published): State<Published>, Path((id, _)): Path<(String, String)>, headers: HeaderMap) -> Response {
+async fn page_titled(State(published): State<Published>, Path((id, title)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    if title.ends_with(MARKDOWN_FILE) {
+        return markdown_file(&published, id, headers).await;
+    }
     if !public::indexed(&published.core) {
         return web_app::shell(published.files);
     }
@@ -101,6 +136,34 @@ async fn page_titled(State(published): State<Published>, Path((id, _)): Path<(St
         Ok(Ok(page)) => written(&published, &headers, &page_html(&page)),
         // A Page anyone may not read gets the web app as it is, which says so.
         _ => web_app::shell(published.files),
+    }
+}
+
+/// What a Page's address ends with to give its Markdown file instead.
+const MARKDOWN_FILE: &str = ".md";
+
+/// A Page's Markdown file, in any Turtle, to whoever may read the Page:
+/// someone signed in, or anyone in a Public Turtle. Refused like the API
+/// refuses, except that nobody signed in gets 401.
+async fn markdown_file(published: &Published, id: String, headers: HeaderMap) -> Response {
+    let core = published.core.clone();
+    let base = base_address(&core, &headers);
+    let made = tokio::task::spawn_blocking(move || {
+        let principal = crate::http_api::principal(&core, &headers)?;
+        let file = public::page_file(&core, &principal, &id, &base);
+        Ok::<_, crate::http_api::Refusal>(file.map_err(|error| (principal.is_anonymous(), error)))
+    })
+    .await;
+    match made {
+        Ok(Ok(Ok(file))) => (
+            [(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")],
+            file,
+        )
+            .into_response(),
+        Ok(Ok(Err((true, OpError::NotPermitted(message))))) => (StatusCode::UNAUTHORIZED, message).into_response(),
+        Ok(Ok(Err((_, error)))) => crate::http_api::error_response(error),
+        Ok(Err(refused)) => refused.into_response(),
+        Err(error) => crate::http_api::error_response(OpError::Internal(error.into())),
     }
 }
 
@@ -127,6 +190,9 @@ struct Written {
     path: String,
     /// The content, as HTML.
     body: String,
+    /// Whether it has a Markdown file, at its address with `.md` appended:
+    /// a Page has, an Area not.
+    markdown_file: bool,
 }
 
 /// A page to write into when Turtle was built without the web app, as a
@@ -138,12 +204,15 @@ const WITHOUT_WEB_APP: &str = "<!doctype html>\n<html lang=\"en\">\n  <head>\n  
 fn written(published: &Published, headers: &HeaderMap, written: &Written) -> Response {
     let shell = web_app::shell_html(published.files).unwrap_or_else(|| WITHOUT_WEB_APP.to_string());
     let canonical = format!("{}{}", base_address(&published.core, headers), written.path);
-    let head = format!(
+    let mut head = format!(
         "<title>{} · Turtle</title>\n    <meta name=\"description\" content=\"{}\" />\n    <link rel=\"canonical\" href=\"{}\" />",
         escaped(&written.title),
         escaped(&written.description),
         escaped(&canonical)
     );
+    if written.markdown_file {
+        let _ = write!(head, "\n    <link rel=\"alternate\" type=\"text/markdown\" href=\"{}{MARKDOWN_FILE}\" />", escaped(&canonical));
+    }
     let html = shell
         .replacen("<title>Turtle</title>", &head, 1)
         .replacen("<div id=\"app\"></div>", &format!("<div id=\"app\">{}</div>", written.body), 1);
@@ -170,6 +239,7 @@ fn page_html(page: &PublicPage) -> Written {
         description: page.description.clone(),
         path: readable_address('p', &page.id, &page.title),
         body,
+        markdown_file: true,
     }
 }
 
@@ -188,6 +258,7 @@ fn area_html(area: &PublicArea) -> Written {
         description,
         path: readable_address('a', &area.area.id, &area.area.name),
         body,
+        markdown_file: false,
     }
 }
 
@@ -288,36 +359,6 @@ fn deepened(level: pulldown_cmark::HeadingLevel, deeper: usize) -> pulldown_cmar
     let levels = [H1, H2, H3, H4, H5, H6];
     let at = levels.iter().position(|known| *known == level).unwrap_or(0);
     levels[(at + deeper).min(5)]
-}
-
-/// The address of a Page (`p`) or Area (`a`) as the web app writes it: its
-/// ID, then its title or name in lowercase, each run of anything but letters
-/// and digits made a dash.
-fn readable_address(prefix: char, id: &str, label: &str) -> String {
-    let mut readable = String::new();
-    for character in label.to_lowercase().chars() {
-        if character.is_alphanumeric() {
-            readable.push(character);
-        } else if !readable.ends_with('-') {
-            readable.push('-');
-        }
-    }
-    let readable = readable.trim_matches('-');
-    if readable.is_empty() {
-        format!("/{prefix}/{}", encoded(id))
-    } else {
-        format!("/{prefix}/{}/{}", encoded(id), encoded(readable))
-    }
-}
-
-/// Text as a URL path segment holds it, as `encodeURIComponent` writes it.
-pub(crate) fn encoded(text: &str) -> String {
-    text.bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => (byte as char).to_string(),
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
 }
 
 /// Text as HTML and XML hold it, in content and in quoted attributes.

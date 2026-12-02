@@ -237,3 +237,103 @@ async fn turtle_refuses_to_start_with_a_public_setting_it_does_not_know() {
     let said = TestServer::refuses_to_start_public("yes").await;
     assert!(said.contains("TURTLE_PUBLIC must be true or false"), "{said}");
 }
+
+#[tokio::test]
+async fn nobody_signed_in_gets_a_pages_markdown_file_from_its_md_address() {
+    let server = TestServer::start_public(Some("https://docs.example.org")).await;
+    let written = write_handbook(&server).await;
+
+    for path in [format!("/p/{}.md", written.install), format!("/p/{}/install-run.md", written.install)] {
+        let file = get(&server, &path).await;
+        assert_eq!(file.status, 200, "{path}: {}", file.body);
+        assert_eq!(file.header("content-type"), Some("text/markdown; charset=utf-8"));
+        let source = format!("https://docs.example.org/p/{}/install-run", written.install);
+        assert!(
+            file.body.starts_with(&format!("# Install & run\n\n> Install Turtle in five minutes.\n\nSource: {source}\n\nInstall Turtle in five minutes.\n\nSee  or ask Grace.\n")),
+            "{}",
+            file.body
+        );
+        assert!(!file.body.contains("turtle:"), "{}", file.body);
+    }
+
+    assert_eq!(get(&server, &format!("/p/{}.md", written.diary)).await.status, 404);
+    assert_eq!(get(&server, "/p/no-such-page.md").await.status, 404);
+}
+
+#[tokio::test]
+async fn a_turtle_that_is_not_public_gives_a_pages_markdown_file_to_those_signed_in_who_may_read_it() {
+    let server = TestServer::start_with_public_url("https://wiki.example.org").await;
+    let written = write_handbook(&server).await;
+    let path = format!("/p/{}/install-run.md", written.install);
+
+    let file = http::request(server.addr(), "GET", &path, &[("Cookie", &written.ada.cookie)], "").await;
+    assert_eq!(file.status, 200, "{}", file.body);
+    assert!(file.body.starts_with("# Install & run\n"), "{}", file.body);
+    let created = written.ada.call("create_token", json!({"name": "Reader", "read_only": true})).await;
+    let bearer = format!("Bearer {}", created["value"].as_str().unwrap());
+    let by_token = http::request(server.addr(), "GET", &path, &[("Authorization", &bearer)], "").await;
+    assert_eq!((by_token.status, by_token.body), (200, file.body));
+
+    assert_eq!(get(&server, &path).await.status, 401);
+    let gus = server.invite(&written.ada, "Gus").await;
+    let hidden = http::request(server.addr(), "GET", &format!("/p/{}.md", written.diary), &[("Cookie", &gus.cookie)], "").await;
+    assert_eq!(hidden.status, 404);
+
+    // An Agent still gets turtle: addresses to write back.
+    let markdown = http::request(server.addr(), "GET", &format!("/api/pages/{}/markdown", written.install), &[("Cookie", &written.ada.cookie)], "").await;
+    assert!(markdown.body.contains("turtle:member/"), "{}", markdown.body);
+}
+
+#[tokio::test]
+async fn a_public_turtle_lists_every_page_anyone_reads_in_llms_txt_and_holds_them_in_llms_full_txt() {
+    let server = TestServer::start_public(Some("https://docs.example.org")).await;
+    let written = write_handbook(&server).await;
+    let ada = &written.ada;
+    let guides = ada.call("create_folder", json!({"area_id": written.handbook, "title": "Guides"})).await["id"].as_str().unwrap().to_string();
+    let upgrade = ada.call("create_page", json!({"area_id": written.handbook, "parent_id": guides, "title": "Upgrade", "markdown": "## Steps"})).await;
+    let upgrade = upgrade["id"].as_str().unwrap().to_string();
+    let docker = ada.call("get_tree", json!({"area_id": written.handbook})).await["entries"][0]["children"][0]["id"].as_str().unwrap().to_string();
+    ada.call("create_area", json!({"name": "Archive"})).await;
+    let base = "https://docs.example.org";
+
+    let index = get(&server, "/llms.txt").await;
+    assert_eq!(index.status, 200);
+    assert_eq!(index.header("content-type"), Some("text/plain; charset=utf-8"));
+    assert_eq!(
+        index.body,
+        format!(
+            "# docs.example.org\n\n## Archive\n\n## Handbook\n\n- [Install & run]({base}/p/{install}/install-run.md): Install Turtle in five minutes.\n  - [Docker]({base}/p/{docker}/docker.md): Use compose.\n- Guides\n  - [Upgrade]({base}/p/{upgrade}/upgrade.md)\n",
+            install = written.install
+        )
+    );
+
+    let full = get(&server, "/llms-full.txt").await;
+    assert_eq!(full.status, 200);
+    let mut files = Vec::new();
+    for page in [&written.install, &docker, &upgrade] {
+        files.push(get(&server, &format!("/p/{page}.md")).await.body);
+    }
+    assert_eq!(full.body, files.join("\n---\n\n"));
+    assert!(!full.body.contains("salaries"), "a Personal Area stays out");
+
+    let robots = get(&server, "/robots.txt").await.body;
+    for rule in ["Allow: /llms.txt", "Allow: /llms-full.txt"] {
+        assert!(robots.lines().any(|line| line == rule), "{rule}: {robots}");
+    }
+    let sitemap = get(&server, "/sitemap.xml").await.body;
+    assert!(!sitemap.contains(".md<"), "{sitemap}");
+    let page = get(&server, &format!("/p/{}", written.install)).await.body;
+    let alternate = format!(r#"<link rel="alternate" type="text/markdown" href="{base}/p/{}/install-run.md" />"#, written.install);
+    assert!(page.contains(&alternate), "{page}");
+}
+
+#[tokio::test]
+async fn there_is_no_llms_txt_in_a_turtle_that_is_not_public_or_is_a_demo() {
+    let server = TestServer::start().await;
+    assert_eq!(get(&server, "/llms.txt").await.status, 404);
+    assert_eq!(get(&server, "/llms-full.txt").await.status, 404);
+    let demo = DemoEnv { email: Some("grace@example.org".into()), password: Some("try turtle now".into()), reset_hours: None };
+    let demo = TestServer::start_public_demo(demo).await;
+    assert_eq!(get(&demo, "/llms.txt").await.status, 404);
+    assert_eq!(get(&demo, "/llms-full.txt").await.status, 404);
+}

@@ -11,6 +11,7 @@
   import { router } from '../lib/router.svelte'
   import { areaAddress } from '../lib/routes'
   import { session } from '../lib/session.svelte'
+  import { areaToStartIn } from '../lib/start'
 
   // Quick Notes land in the Personal Area, so whoever has none gets no box.
   const personal = $derived(navigation.areas?.find(area => area.personal))
@@ -22,10 +23,11 @@
   })
 
   // Someone reading a Public Turtle without an account starts in its Areas,
-  // and in the Area itself when there is only one.
+  // and a Guest in theirs: in the Area itself when there is only one.
   $effect(() => {
     const areas = navigation.areas
-    if (session.reader && areas?.length === 1) router.replace(areaAddress(areas[0].id, areas[0].name))
+    const area = areas && areaToStartIn(areas, { guest: !!session.member?.guest, reader: session.reader })
+    if (area) router.replace(areaAddress(area.id, area.name))
   })
 </script>
 
@@ -48,6 +50,8 @@
     {/if}
   {:else if personal && session.member}
     <QuickNotes {personal} memberId={session.member.id} onsaved={() => recent?.load()} />
+  {:else if session.member?.guest && navigation.areas?.length === 0}
+    <p class="hint">You cannot open any Area at the moment. Ask whoever invited you to Turtle for access.</p>
   {:else if navigation.areas}
     <p class="hint">Open an Area in the sidebar, or press {mac ? '⌘K' : 'Ctrl K'} to search every Area.</p>
   {/if}

@@ -15,7 +15,7 @@ A Turtle its settings declare a demo: every screen says so and how often the hos
 _Avoid_: Sandbox, trial, playground
 
 **Public Turtle**:
-A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
+A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. It also offers an index of its Pages to LLMs as `llms.txt`. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
 _Avoid_: Published wiki, open Turtle, public mode
 
 **Area**:
@@ -27,7 +27,7 @@ The Area that belongs to one Member alone: only that Member sees it, and nothing
 _Avoid_: Private space, inbox, drafts, home
 
 **Page**:
-A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it.
+A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it. Whoever may read a Page can also read it as a Markdown file, at its address with `.md` appended, to hand it to an LLM.
 _Avoid_: Site, Seite, document, article
 
 **Quick Note**:
@@ -129,7 +129,7 @@ A person who belongs to the organisation and has an account in the Workspace, an
 _Avoid_: User, account, Nutzer
 
 **Guest**:
-An outside person with an account who is invited to specific Areas or Subtrees, can hold Read or Write but never Admin, and is not counted among "all Members".
+An outside person with an account who is invited to specific Areas or Subtrees, can hold Read or Write but never Admin, and is not counted among "all Members". An Admin of the Area or Subtree invites them by email address; they have no Personal Area and cannot create Areas. A Workspace Admin can turn a Guest into a Member, never the other way round.
 _Avoid_: External user, collaborator, visitor
 
 **Profile**:
@@ -137,23 +137,23 @@ What Turtle shows others about a Member or Guest: their picture, name and email,
 _Avoid_: Account page, user page, About me
 
 **Workspace Admin**:
-A Member who manages the other Members and can see every Area except the Personal Areas of other active Members.
+A Member who manages the other Members and the Guests and can see every Area except the Personal Areas of other active Members. A Guest is never one.
 _Avoid_: Superuser, owner, root
 
 **Agent**:
-A non-human participant that reads and writes through the same permissions as a person and is always recognisable as non-human. It is either a standalone Agent or an Agent acting for a Member.
+A non-human participant that reads and writes through the same permissions as a person and is always recognisable as non-human. It is either a standalone Agent or an Agent acting for a person.
 _Avoid_: Bot, service account, integration
 
 **Standalone Agent**:
 An Agent with its own name and Tokens, created by a Workspace Admin, that holds only the Roles given to it by name; a Grant to all Members does not include it.
 _Avoid_: Service account, bot user
 
-**Agent acting for a Member**:
-An Agent that acts as a Member through one of the Member's Tokens, with no identity of its own, and is named after that Token.
+**Agent acting for a person**:
+An Agent that acts as a Member or Guest through one of their Tokens, with no identity of its own, and is named after that Token.
 _Avoid_: Personal agent, delegate
 
 **Token**:
-A credential that lets an Agent act, either as the Member who owns it or as a standalone Agent, and never with more access than its owner has. A Member creates one by hand, or an app creates one through OAuth once the Member allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a Member's Tokens of both kinds as apps, and disconnecting one there revokes its Token. In code, a Token made through OAuth is called a connection.
+A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
 
 ### Permissions

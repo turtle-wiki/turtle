@@ -11,7 +11,7 @@ test('authors are named the way a sentence would list them', () => {
   expect(authorNames([])).toBe('Unknown')
 })
 
-test('an Agent acting for a Member is named as the Member via the app', () => {
+test('an Agent acting for a person is named as that person via the app', () => {
   const claude = { kind: 'agent_for_member' as const, name: 'Claude', member_id: 'ada', member_name: 'Ada' }
   expect(authorNames([claude])).toBe('Ada via Claude')
   expect(authorNames([person('Grace'), claude])).toBe('Grace and Ada via Claude')

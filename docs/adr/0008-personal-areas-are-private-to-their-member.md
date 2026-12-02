@@ -13,6 +13,6 @@ When a Member is deactivated, their Personal Area stays as it is and comes back 
 ## Consequences
 
 - A Personal Area is an Area in every other respect (tree, Folders, Versions, Trash), so moving a Quick Note out of it is an ordinary move.
-- An Agent acting for a Member reaches that Member's Personal Area; a standalone Agent never does.
+- An Agent acting for a person reaches that person's Personal Area; a standalone Agent never does.
 - Guests have no Personal Area and no Quick Notes.
 - A Personal Area cannot be renamed, deleted or granted.

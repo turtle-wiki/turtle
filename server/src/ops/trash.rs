@@ -278,6 +278,12 @@ pub fn delete_area(core: &Core, principal: &Principal, input: AreaId) -> OpResul
         "INSERT INTO deleted_areas (area_id, deleted_at, member_id, agent_id, agent) VALUES (?1, ?2, ?3, ?4, ?5)",
         rusqlite::params![area.id, core.now(), member_id, agent_id, agent],
     )?;
+    // A Guest invited into the Area would arrive in the Trash, so the
+    // invitations lapse, and stay lapsed if the Area is restored.
+    db.execute(
+        "DELETE FROM guest_invitations WHERE node_id IN (SELECT id FROM nodes WHERE area_id = ?1)",
+        [&area.id],
+    )?;
     let pages = pages_in_area(&db, &area.id)?;
     drop(db);
     reach_changed(core, &pages);

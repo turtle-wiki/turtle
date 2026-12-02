@@ -473,7 +473,7 @@ Open it.
 
         let sent = presence_sent(&mut frames);
         assert_eq!(sent.len(), 2, "{sent:?}");
-        // An Agent acting for a Member is shown with the Member's name.
+        // An Agent acting for a person is shown with that person's name.
         let expected = serde_json::json!({ "user": { "name": "Claude", "agent": true, "member": "Grace" } });
         assert_eq!((sent[0].2.clone(), sent[1].2.clone()), (expected.clone(), expected));
         assert_eq!(sent[0].0, sent[1].0, "one Agent appears once, however often it writes");

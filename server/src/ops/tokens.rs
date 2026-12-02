@@ -849,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_acting_for_a_member_reaches_their_personal_area_and_a_standalone_agent_never_does() {
+    fn an_agent_acting_for_a_person_reaches_their_personal_area_and_a_standalone_agent_never_does() {
         let core = fresh();
         let ada = member(&core, "Ada", true);
         let grace = member(&core, "Grace", false);
