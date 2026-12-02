@@ -148,7 +148,14 @@ pub(super) fn markdown_for(core: &Core, principal: &Principal, blocks: &[crate::
 /// Content as Markdown for a page of a Public Turtle, where a link to a
 /// Page nobody may read is left out rather than offered to follow.
 pub(super) fn public_markdown_for(core: &Core, blocks: &[crate::model::Block]) -> rusqlite::Result<String> {
-    let shown = Shown { leave_out_unreadable: true, ..Shown::of(core, &Principal::PublicReader, blocks)? };
+    readable_markdown_for(core, &Principal::PublicReader, blocks)
+}
+
+/// Content as Markdown for someone reading without an account, in a Public
+/// Turtle or through a Share Link: a link to a Page they may not read shows
+/// no title rather than one to follow.
+pub(super) fn readable_markdown_for(core: &Core, principal: &Principal, blocks: &[crate::model::Block]) -> rusqlite::Result<String> {
+    let shown = Shown { leave_out_unreadable: true, ..Shown::of(core, principal, blocks)? };
     Ok(crate::markdown::to_markdown_with_link_texts(blocks, &|linked| shown.text(linked)))
 }
 

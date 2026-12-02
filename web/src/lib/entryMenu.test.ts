@@ -60,3 +60,11 @@ test('an Admin of the Area manages access to any Entry, an Admin of an Entry onl
   expect(entryMenuItems('folder', 'admin', { managesAccess: true })).toContain('access')
   expect(entryMenuItems('folder', 'admin')).not.toContain('access')
 })
+
+test('an Admin of the whole Area may share a Page or Folder, after copying its link', () => {
+  expect(entryMenuItems('page', 'admin', { shares: true })).toEqual([
+    'new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
+  ])
+  expect(entryMenuItems('folder', 'admin', { shares: true })).toContain('share')
+  expect(entryMenuItems('folder', 'admin')).not.toContain('share')
+})

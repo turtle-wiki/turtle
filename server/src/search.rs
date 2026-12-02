@@ -60,6 +60,8 @@ pub struct Search<'a> {
     pub area_id: Option<&'a str>,
     /// Only Pages whose `access` is one of these; every Page if absent.
     pub readable: Option<&'a [String]>,
+    /// Only these Pages; every Page if absent.
+    pub pages: Option<&'a [String]>,
     pub limit: usize,
 }
 
@@ -305,6 +307,13 @@ impl Index {
                 return Ok(Vec::new());
             }
             let terms = readable.iter().map(|node| Term::from_field_text(self.fields.access, node));
+            filter(Box::new(TermSetQuery::new(terms)));
+        }
+        if let Some(pages) = query.pages {
+            if pages.is_empty() {
+                return Ok(Vec::new());
+            }
+            let terms = pages.iter().map(|page| Term::from_field_text(self.fields.page_id, page));
             filter(Box::new(TermSetQuery::new(terms)));
         }
         if let Some(area_id) = query.area_id {
