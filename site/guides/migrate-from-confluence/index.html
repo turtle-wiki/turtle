@@ -148,7 +148,7 @@
         <h3>4. Check links and attachments</h3>
         <p>Click through internal links, especially links across spaces. Those break first. Compare attachment counts between source and target. Large files and unusual file types are worth a spot check.</p>
         <h3>5. Map permissions to Areas and roles</h3>
-        <p>List who can read and edit each space today. Then decide how that maps to the new wiki. In Turtle, a Confluence space maps naturally to an Area, and access is set with <a href="https://docs.turtle-wiki.app/p/6dc069f946c77ed6d53f6297255c7e3f/roles-and-grants">roles per Area</a>, such as Read, Write or Admin. Turtle does not yet support permissions on single pages or folders. That is planned for version 0.4. If a space depends on page restrictions, split the restricted pages into their own Area for now.</p>
+        <p>List who can read and edit each space today. Then decide how that maps to the new wiki. In Turtle, a Confluence space maps naturally to an Area, and access is set with <a href="https://docs.turtle-wiki.app/p/6dc069f946c77ed6d53f6297255c7e3f/roles-and-grants">roles per Area</a>, such as Read, Write or Admin. Since version 0.4, a page or folder can also have permissions of its own, so restricted pages can stay where they are; set them again after the import.</p>
         <figure class="shot">
           <img src="/assets/screenshots/05-area-overview-start-here.webp" alt="Turtle Area overview showing the Area start page and the member's role" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
@@ -163,7 +163,7 @@
           <li>Export format: export the space as CSV or XML, with its attachments. Confluence Cloud recommends CSV.</li>
           <li>Macros: of the 54 kinds of Confluence content the import knows, 25 come across exactly, 25 approximately and 4 are left out. A macro it does not know becomes a placeholder naming the macro.</li>
           <li>Attachments, page links, labels and mentions come across. Comments and earlier versions of pages stay in Confluence.</li>
-          <li>Links between spaces, from release 0.3: import the spaces one after another. A link to a page you imported before becomes a link to that Page. A link to a page you have not imported leads to it in Confluence, if you enter the address of your Confluence when you import.</li>
+          <li>Links between spaces: import the spaces one after another and enter the address of your Confluence each time. A link to a page you imported before becomes a link to that Page. A link to a page you have not imported leads to it in Confluence, and since release 0.4 becomes a link to that Page once you import its space.</li>
           <li>Page restrictions and space permissions are not imported. The Grants of the Area decide who may read and change the Pages.</li>
         </ul>
         <figure class="shot">
@@ -186,7 +186,7 @@
 
         <h2 id="what-you-give-up">What you give up</h2>
         <p>Moving to an open-source wiki means owning more of the stack. You install, update and back up the software yourself. In Turtle, backup means stopping Turtle and copying the data directory.</p>
-        <p>You also give up features. Turtle will never support content that cannot be expressed as Markdown, so no Confluence-style macros, whiteboards or databases. Today Turtle has no comments (planned for 0.6), no groups or SSO (planned for 0.5) and no guest access or public share links (planned for 0.4). There is no plugin marketplace.</p>
+        <p>You also give up features. Turtle will never support content that cannot be expressed as Markdown, so no Confluence-style macros, whiteboards or databases. Today Turtle has no comments (planned for 0.6) and no groups or SSO (planned for 0.5). Guest access and read-only share links came with 0.4. There is no plugin marketplace.</p>
         <p>If your team depends on Jira macros or Marketplace apps, staying on Confluence Cloud may be the better choice. Weigh that honestly before you start.</p>
 
         <h2 id="frequently-asked">Frequently asked</h2>
@@ -197,7 +197,7 @@
         <h3>Can I convert Confluence to Markdown myself?</h3>
         <p>Yes. Community scripts convert HTML exports to Markdown files. Expect the same losses as with any importer: macros, layouts and comments. Turtle imports Markdown, so this is a fallback route.</p>
         <h3>Will my page restrictions carry over?</h3>
-        <p>Usually not one to one. In Turtle, access is set per Area with roles, and the import does not bring page restrictions. Permissions on single pages are planned for version 0.4.</p>
+        <p>Usually not one to one. In Turtle, access is set with roles per Area and, since version 0.4, per page or folder. The import does not bring page restrictions, so set those again after it.</p>
         <h3>How long does a Confluence migration take?</h3>
         <p>It depends on the number of spaces, macros and restrictions. The pilot gives you a real estimate. Time the fixes for one space and multiply.</p>
         <h3>Do I have to move before Data Center ends?</h3>
