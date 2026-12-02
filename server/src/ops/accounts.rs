@@ -137,7 +137,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         _ => None,
     };
     let member = match principal {
-        Principal::Anonymous | Principal::PublicReader | Principal::Agent { .. } => None,
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Agent { .. } => None,
         Principal::Member { id, .. } => Some(
             db.query_row(
                 "SELECT id, name, email, workspace_admin FROM members WHERE id = ?1",
@@ -373,7 +373,7 @@ pub(super) fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 
-fn verify_password(password: &str, stored_hash: &str) -> Result<bool, OpError> {
+pub(super) fn verify_password(password: &str, stored_hash: &str) -> Result<bool, OpError> {
     let hash = PasswordHash::new(stored_hash)
         .map_err(|error| anyhow!("a stored password hash is unreadable: {error}"))?;
     Ok(Argon2::default()

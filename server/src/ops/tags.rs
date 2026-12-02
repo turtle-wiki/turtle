@@ -55,6 +55,10 @@ pub struct PageTags {
 
 pub fn list_tags(core: &Core, principal: &Principal, _input: Nothing) -> OpResult<TagsInUse> {
     areas::reading(principal)?;
+    // A Share Link shows its Pages, not the Tags of the Workspace.
+    if matches!(principal, Principal::ShareReader { .. }) {
+        return Err(OpError::NotPermitted("Sign in first.".into()));
+    }
     let db = core.db();
     // Hidden is not found: a Tag counts only on Pages the caller can read, so
     // one carried by no such Page is never named.
