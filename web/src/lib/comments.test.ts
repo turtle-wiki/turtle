@@ -11,6 +11,8 @@ describe('a link in a Comment', () => {
   it('is not followed anywhere else', () => {
     expect(followable('javascript:alert(1)')).toBeNull()
     expect(followable('//evil.example.org')).toBeNull()
+    expect(followable('/\\evil.example.org/login')).toBeNull()
+    expect(followable('/\t/evil.example.org')).toBeNull()
     expect(followable('data:text/html,hi')).toBeNull()
     expect(followable('not an address')).toBeNull()
   })
