@@ -177,3 +177,9 @@ test('a passage edited inside stays highlighted where it is though its quote sta
   const doc = shared(paragraph(text('Run it now.')), paragraph(text('Later, Run it again.')))
   expect(highlightedAfter(doc, 1, 7, () => firstText(doc).insert(4, 'x'))).toEqual([['t1', 'Run xit']])
 })
+
+test('a lost passage whose quote stands twice, overlapping, is no longer highlighted', () => {
+  // "na na" runs from 1 to 6, and stands again from 4 to 9 once the paragraph is split before it.
+  const doc = shared(paragraph(text('na na na')))
+  expect(highlightedAfter(doc, 1, 6, () => split(doc, 0, 0))).toEqual([])
+})

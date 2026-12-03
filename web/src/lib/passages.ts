@@ -235,7 +235,7 @@ function occurrences({ text, at }: Flat, quote: string): { from: number; to: num
     from.push(at[index])
   }
   const found: { from: number; to: number }[] = []
-  for (let index = line.indexOf(wanted); index >= 0; index = line.indexOf(wanted, index + wanted.length)) {
+  for (let index = line.indexOf(wanted); index >= 0; index = line.indexOf(wanted, index + 1)) {
     found.push({ from: from[index], to: from[index + wanted.length - 1] + 1 })
   }
   return found
