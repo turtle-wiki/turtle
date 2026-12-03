@@ -52,7 +52,7 @@ pub fn from_accept_language(header: Option<&str>) -> InterfaceLanguage {
     asked.sort_by(|a, b| b.0.total_cmp(&a.0));
     asked
         .into_iter()
-        .find_map(|(_, tag)| InterfaceLanguage::from_code(&tag.split('-').next().unwrap_or_default().to_ascii_lowercase()))
+        .find_map(|(_, tag)| InterfaceLanguage::from_code(&tag.split(['-', '_']).next().unwrap_or_default().to_ascii_lowercase()))
         .unwrap_or(InterfaceLanguage::En)
 }
 
@@ -408,6 +408,7 @@ mod tests {
         assert_eq!(from_accept_language(Some("fr, it")), En);
         assert_eq!(from_accept_language(Some("en-GB,de")), En);
         assert_eq!(from_accept_language(Some("de;q=0")), En);
+        assert_eq!(from_accept_language(Some("de_DE")), De);
         assert_eq!(from_accept_language(None), En);
     }
 
