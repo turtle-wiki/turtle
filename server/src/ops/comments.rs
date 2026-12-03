@@ -665,7 +665,7 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
             continue;
         }
         let language = accounts::chosen_language(&db, &person_id)?.unwrap_or(InterfaceLanguage::En);
-        let text = markdown_for(&db, &reader, &blocks)?;
+        let text = plain_text(&paragraphs(&db, &reader, &blocks)?);
         let author = author_in_words(language, author);
         let values = [("author", author.as_str()), ("page", page_title.as_str()), ("text", text.trim_end()), ("link", link.as_str())];
         mails.push(Mail {
@@ -675,6 +675,38 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
         });
     }
     Ok(mails)
+}
+
+/// A Comment's paragraphs as a plain-text mail quotes them: Page titles and
+/// names as shown, `@` before a name, a web or mail address after its text.
+fn plain_text(paragraphs: &[Vec<Piece>]) -> String {
+    let mut quoted = Vec::new();
+    for pieces in paragraphs {
+        let mut paragraph = String::new();
+        for piece in pieces {
+            match piece {
+                Piece::Text { text, link, .. } => {
+                    paragraph.push_str(text);
+                    let web = ["https:", "http:", "mailto:"];
+                    if let Some(link) = link.as_deref().filter(|link| web.iter().any(|scheme| link.starts_with(scheme))) {
+                        if link != text && link.strip_prefix("mailto:") != Some(text.as_str()) {
+                            paragraph.push_str(&format!(" <{link}>"));
+                        }
+                    }
+                }
+                Piece::PageLink { title, .. } => paragraph.push_str(title.as_deref().unwrap_or(NO_ACCESS)),
+                Piece::Mention { name, .. } => {
+                    if let Some(name) = name {
+                        paragraph.push('@');
+                        paragraph.push_str(name);
+                    }
+                }
+                Piece::Break => paragraph.push('\n'),
+            }
+        }
+        quoted.push(paragraph);
+    }
+    quoted.join("\n\n")
 }
 
 /// Who wrote a Comment, for a mail: an Agent says that it is one.
@@ -939,6 +971,38 @@ mod tests {
     }
 
     #[test]
+    fn a_mail_quotes_a_comment_as_plain_text() {
+        let text = |text: &str, link: Option<&str>| Piece::Text {
+            text: text.into(),
+            bold: true,
+            italic: false,
+            strike: false,
+            code: false,
+            link: link.map(Into::into),
+        };
+        let paragraphs = vec![
+            vec![
+                Piece::Mention { person_id: "member-ken".into(), name: Some("Ken".into()) },
+                text(", see ", None),
+                Piece::PageLink { page_id: "p1".into(), title: Some("Deploy".into()) },
+                text(" and ", None),
+                Piece::PageLink { page_id: "p2".into(), title: None },
+            ],
+            vec![
+                text("the docs", Some("https://example.org/docs")),
+                Piece::Break,
+                text("https://example.org", Some("https://example.org")),
+                text(" or ", None),
+                text("here", Some("/p/p1")),
+            ],
+        ];
+        assert_eq!(
+            plain_text(&paragraphs),
+            format!("@Ken, see Deploy and {NO_ACCESS}\n\nthe docs <https://example.org/docs>\nhttps://example.org or here")
+        );
+    }
+
+    #[test]
     fn a_comment_is_deleted_by_its_author_or_an_admin_and_replies_keep_their_place() {
         let Engineering { core, grace, area_id, page_id } = engineering();
         let (ken, ada) = (member(&core, "Ken", false), member(&core, "Ada", false));
@@ -1097,7 +1161,7 @@ mod tests {
         assert_eq!(
             mails[0].body,
             format!(
-                "Grace hat Deploy auf Turtle kommentiert:\n\n[@Ken](turtle:member/member-ken), [@Linus](turtle:member/member-linus) and [@Grace](turtle:member/member-grace): check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n",
+                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n",
                 started.comments[0].id
             )
         );
@@ -1109,7 +1173,7 @@ mod tests {
         let to: Vec<&str> = mails[1..].iter().map(|mail| mail.to.as_str()).collect();
         assert_eq!(to, ["member-grace@example.org", "member-ken@example.org", "member-grace@example.org"]);
         assert_eq!(mails[3].subject, "Ada commented on Deploy");
-        assert!(mails[3].body.contains("Thanks [@Ken](turtle:member/member-ken)."), "{}", mails[3].body);
+        assert!(mails[3].body.contains("\n\nThanks @Ken.\n\n"), "{}", mails[3].body);
 
         // An Agent says that it is one.
         let claude = through_token(&core, &ada, "Claude", false);
