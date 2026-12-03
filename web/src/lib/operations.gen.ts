@@ -322,6 +322,15 @@ address already belonged to a Guest. */
   link?: SingleUseLink | null
 }
 
+export type HandedOver = {
+  /** The Area it went to. */
+  area: Area
+  /** The new Folder at the top of that Area that holds it all. */
+  folder_id: string
+  /** The Folder's title: the Member's name. */
+  title: string
+}
+
 export type Imported = {
   /** The Pages and Folders created at the top of the import, with what is
 beneath them. */
@@ -451,6 +460,11 @@ export type MemberEntry = {
   guest: boolean
   id: string
   name: string
+  /** Whether they are deactivated and their Personal Area holds Pages or
+Folders, which `hand_over_personal_area` can move to another Area.
+What it holds is never shown. Always false for an active Member,
+whose Personal Area is theirs alone. */
+  personal_area_to_hand_over: boolean
   /** The address their Profile picture is shown from; absent without one. */
   picture?: string | null
   workspace_admin: boolean
@@ -1142,6 +1156,16 @@ export type Operations = {
       secret: string
     }
     output: Member
+  }
+  /** Moves everything in a deactivated Member's Personal Area, the Trash included, into a new Folder named after them at the top of an Area the caller chooses; access to it then follows that Area. It is all or nothing, and the content is not shown on the way. The Member's Personal Area is empty afterwards, also if they are reactivated. Refused for an active Member. Only for a Workspace Admin. */
+  hand_over_personal_area: {
+    input: {
+      /** The Area it goes to; not a Personal Area. */
+      area_id: string
+      /** The deactivated Member whose Personal Area is handed over. */
+      member_id: string
+    }
+    output: HandedOver
   }
   /** Returns the Profile of a Member or Guest by ID: name, email, whether they are a Guest or Workspace Admin, and whether they are deactivated. A Guest sees only the Profiles of people who can reach an Area or Subtree the Guest can reach; Agents have no Profile. */
   get_profile: {

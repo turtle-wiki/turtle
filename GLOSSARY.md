@@ -23,7 +23,7 @@ A top-level container in the Workspace that holds one tree of Pages and Folders 
 _Avoid_: Space, Bereich, project, wiki
 
 **Personal Area**:
-The Area that belongs to one Member alone: only that Member sees it, and nothing in it can be granted or shared; to share something, the Member moves it to another Area.
+The Area that belongs to one Member alone: only that Member sees it, and nothing in it can be granted or shared; to share something, the Member moves it to another Area. Once the Member is deactivated, a Workspace Admin can hand it over: everything in it, as a whole and unseen, moves into a new Folder named after the Member in an Area the Workspace Admin chooses, and the Personal Area is left empty.
 _Avoid_: Private space, inbox, drafts, home
 
 **Page**:

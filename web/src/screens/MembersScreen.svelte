@@ -1,8 +1,11 @@
 <script lang="ts">
   import ProfilePicture from '../components/ProfilePicture.svelte'
   import { ask } from '../lib/confirm.svelte'
+  import { handoverQuestion, handoverTargets } from '../lib/handover'
   import { call, OperationError } from '../lib/ops'
-  import type { MemberEntry, SingleUseLink } from '../lib/operations.gen'
+  import type { Area, HandedOver, MemberEntry, SingleUseLink } from '../lib/operations.gen'
+  import { areaAddress } from '../lib/routes'
+  import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
 
   let members = $state.raw<MemberEntry[] | null>(null)
@@ -13,6 +16,11 @@
   /** The last link created, with what it is for, to pass on. */
   let shown = $state.raw<{ purpose: string; link: SingleUseLink } | null>(null)
   let copied = $state(false)
+  /** The deactivated Member whose Personal Area is being handed over, with the Areas it can go to. */
+  let handingOver = $state.raw<{ member: MemberEntry; targets: Area[] } | null>(null)
+  let targetId = $state('')
+  /** Where the last Personal Area handed over went, with whose it was. */
+  let handedOver = $state.raw<{ name: string; to: HandedOver } | null>(null)
 
   call('list_members', {})
     .then(list => (members = list.members))
@@ -103,6 +111,28 @@
     return attempt(async () => show(`Password reset for ${member.name}`, await call('create_password_reset', { id: member.id })))
   }
 
+  function chooseTarget(member: MemberEntry) {
+    return attempt(async () => {
+      const targets = handoverTargets((await call('list_areas', {})).areas)
+      handingOver = { member, targets }
+      targetId = targets[0]?.id ?? ''
+    })
+  }
+
+  async function handOver(event: SubmitEvent) {
+    event.preventDefault()
+    const choice = handingOver
+    const area = choice?.targets.find(target => target.id === targetId)
+    if (!choice || !area) return
+    if (!(await ask(handoverQuestion(choice.member.name, area)))) return
+    return attempt(async () => {
+      const to = await call('hand_over_personal_area', { member_id: choice.member.id, area_id: area.id })
+      handedOver = { name: choice.member.name, to }
+      handingOver = null
+      await changed({ ...choice.member, personal_area_to_hand_over: false })
+    })
+  }
+
   const address = $derived(shown?.link.address ? location.origin + shown.link.address : '')
   const expires = $derived(shown ? new Date(shown.link.expires_at * 1000).toLocaleString() : '')
 
@@ -148,6 +178,17 @@
       </section>
     {/if}
 
+    {#if handedOver}
+      {@const area = handedOver.to.area}
+      <section class="section notice" aria-live="polite">
+        <strong>{handedOver.name}’s Personal Area was handed over</strong>
+        <p>
+          It is in the Folder “{handedOver.to.title}” at the top of
+          <a href={areaAddress(area.id, area.name)} onclick={event => router.follow(event, areaAddress(area.id, area.name))}>{area.name}</a>.
+        </p>
+      </section>
+    {/if}
+
     {#if error}
       <p class="error section" role="alert">{error}</p>
     {/if}
@@ -159,7 +200,7 @@
             <ProfilePicture name={member.name} picture={member.picture} />
             <div class="item">
               <span class="item-name">{member.name}</span>
-              <small class="hint">{[member.email, member.guest && 'Guest', member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated'].filter(Boolean).join(' · ')}</small>
+              <small class="hint">{[member.email, member.guest && 'Guest', member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated', member.personal_area_to_hand_over && 'Personal Area holds Pages'].filter(Boolean).join(' · ')}</small>
             </div>
           </div>
           {#if member.active}
@@ -178,6 +219,29 @@
               <button type="button" class="btn" disabled={busy} onclick={() => resetPassword(member)}>Password reset link</button>
               <button type="button" class="btn" disabled={busy} onclick={() => deactivate(member)}>Deactivate</button>
             </div>
+          {:else if member.personal_area_to_hand_over}
+            {#if handingOver?.member.id === member.id}
+              {#if handingOver.targets.length === 0}
+                <div class="controls">
+                  <span class="muted">Create an Area to hand it over to first.</span>
+                  <button type="button" class="btn" onclick={() => (handingOver = null)}>Cancel</button>
+                </div>
+              {:else}
+                <form class="controls" onsubmit={handOver}>
+                  <select class="input" aria-label="Area to hand it over to" bind:value={targetId}>
+                    {#each handingOver.targets as target (target.id)}
+                      <option value={target.id}>{target.name}</option>
+                    {/each}
+                  </select>
+                  <button type="submit" class="btn primary" disabled={busy}>Hand over</button>
+                  <button type="button" class="btn" onclick={() => (handingOver = null)}>Cancel</button>
+                </form>
+              {/if}
+            {:else}
+              <div class="controls">
+                <button type="button" class="btn" disabled={busy} onclick={() => chooseTarget(member)}>Hand over Personal Area…</button>
+              </div>
+            {/if}
           {/if}
         </li>
       {/each}
