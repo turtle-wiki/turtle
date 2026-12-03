@@ -585,6 +585,7 @@
     gap: var(--space-1);
     width: var(--width-text-style);
     height: var(--size-tool);
+    white-space: nowrap;
     padding: 0 var(--space-1) 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-s);
