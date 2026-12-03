@@ -131,6 +131,9 @@ impl Texts {
     }
 
     pub fn refusal(&self, language: InterfaceLanguage, english: &str) -> String {
+        if language == InterfaceLanguage::En {
+            return english.to_string();
+        }
         let Some((key, values)) = self.key_of(english) else {
             return english.to_string();
         };
@@ -155,12 +158,26 @@ impl Texts {
         if let Some(key) = self.fixed.get(english) {
             return Some((key.clone(), Vec::new()));
         }
+        let mut tries = MATCH_TRIES;
         self.templates.iter().find_map(|(key, parts)| {
+            if let Some(Part::Text(last)) = parts.last() {
+                if !english.ends_with(last.as_str()) {
+                    return None;
+                }
+            }
             let mut values = Vec::new();
-            fits(parts, english, &mut values).then(|| (key.clone(), values))
+            fits(parts, english, &mut values, &mut tries).then(|| {
+                let values = values.into_iter().map(|(name, value)| (name.to_string(), value.to_string())).collect();
+                (key.clone(), values)
+            })
         })
     }
 }
+
+/// How many places a refusal's values may be tried to end at before it is
+/// left as it is: a sentence Turtle made fits in a few, one made to be slow
+/// to match does not get more.
+const MATCH_TRIES: usize = 256;
 
 /// Reads one catalogue.
 fn catalogue(json: &str) -> Result<HashMap<String, Vec<Part>>, String> {
@@ -227,22 +244,40 @@ fn render(parts: &[Part], values: &[(&str, &str)]) -> String {
 }
 
 /// Whether `text` is `parts` with values filled in, collecting them. A
-/// value is never empty, and one named twice holds the same both times.
-fn fits(parts: &[Part], text: &str, values: &mut Vec<(String, String)>) -> bool {
+/// value named twice holds the same both times. A value ends only where the
+/// text after it occurs, and `tries` bounds how many ends are tried, so
+/// that a long sentence costs about as much as searching it a few times.
+fn fits<'p, 't>(parts: &'p [Part], text: &'t str, values: &mut Vec<(&'p str, &'t str)>, tries: &mut usize) -> bool {
     match parts.split_first() {
         None => text.is_empty(),
-        Some((Part::Text(fixed), rest)) => text.strip_prefix(fixed.as_str()).is_some_and(|text| fits(rest, text, values)),
+        Some((Part::Text(fixed), rest)) => {
+            text.strip_prefix(fixed.as_str()).is_some_and(|text| fits(rest, text, values, tries))
+        }
         Some((Part::Value(name), rest)) => {
-            let known = values.iter().find(|(known, _)| known == name).map(|(_, value)| value.clone());
-            if let Some(value) = known {
-                return text.strip_prefix(value.as_str()).is_some_and(|text| fits(rest, text, values));
+            if let Some(&(_, value)) = values.iter().find(|(known, _)| known == name) {
+                return text.strip_prefix(value).is_some_and(|text| fits(rest, text, values, tries));
             }
-            for (end, _) in text.char_indices().skip(1).chain([(text.len(), ' ')]) {
-                values.push((name.clone(), text[..end].to_string()));
-                if fits(rest, &text[end..], values) {
+            let next = match rest.first() {
+                Some(Part::Text(next)) => next.as_str(),
+                // A value is never followed by another one, so this is the last part.
+                _ => {
+                    values.push((name, text));
+                    return true;
+                }
+            };
+            let mut from = 0;
+            while let Some(at) = text[from..].find(next) {
+                if *tries == 0 {
+                    return false;
+                }
+                *tries -= 1;
+                let end = from + at;
+                values.push((name, &text[..end]));
+                if fits(rest, &text[end..], values, tries) {
                     return true;
                 }
                 values.pop();
+                from = end + next.chars().next().map_or(1, char::len_utf8);
             }
             false
         }
@@ -314,6 +349,26 @@ mod tests {
         );
         assert_eq!(texts.refusal(De, "There is no Page Setup."), "Es gibt keine Seite Setup.");
         assert_eq!(texts.refusal(De, "There is no Area."), "Es gibt kein Area.");
+    }
+
+    #[test]
+    fn a_long_refusal_is_matched_quickly() {
+        let heading = format!("{} Sections are headed \u{201c}", "a ".repeat(100_000));
+        let sentence = format!("No Section is headed \u{201c}{heading}\u{201d}. This Page has no headings.");
+        let started = std::time::Instant::now();
+        assert_eq!(refusal(En, &sentence), sentence);
+        let german = refusal(De, &sentence);
+        assert!(german != sentence && german.contains(&heading), "{german}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_value_may_be_empty() {
+        let texts = texts(
+            r#"{"error.none": "No Section is headed \u201c{heading}\u201d."}"#,
+            r#"{"error.none": "Kein Abschnitt heißt \u201e{heading}\u201c."}"#,
+        );
+        assert_eq!(texts.refusal(De, "No Section is headed \u{201c}\u{201d}."), "Kein Abschnitt heißt \u{201e}\u{201c}.");
     }
 
     #[test]
