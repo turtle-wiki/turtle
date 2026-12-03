@@ -82,6 +82,24 @@ export type CallingAgent = {
 
 export type Change = "same" | "added" | "removed"
 
+export type Comment = {
+  /** Who wrote it: a Member or Guest, an Agent acting for one, or a
+standalone Agent. None once it is deleted or its author was removed. */
+  author?: Author | null
+  /** Deleted while replies follow it: it has neither text nor author. */
+  deleted: boolean
+  id: string
+  /** The text as Markdown, each Page link with the title the caller may
+see and each Mention with the person's current name. */
+  markdown: string
+  /** Whether the caller may delete it. */
+  may_delete: boolean
+  /** The same text in paragraphs of pieces, for showing it. */
+  paragraphs: (Piece[])[]
+  /** Seconds since the Unix epoch. */
+  written_at: number
+}
+
 export type ComparedLine = {
   change: Change
   text: string
@@ -606,6 +624,13 @@ down. Those the caller cannot read are left out. */
   title: string
 }
 
+export type PageComments = {
+  /** How many resolved Threads were left out. */
+  resolved_left_out: number
+  /** The oldest first. */
+  threads: Thread[]
+}
+
 export type PageMarkdown = {
   id: string
   markdown: string
@@ -699,6 +724,27 @@ export type PdfStyleLogo = {
   file_name: string
   /** Where a Workspace Admin's browser shows it, as an image. */
   url: string
+}
+
+export type Piece = {
+  bold: boolean
+  code: boolean
+  italic: boolean
+  kind: "text"
+  /** The address it links to, if any. */
+  link?: string | null
+  strike: boolean
+  text: string
+} | {
+  kind: "page_link"
+  page_id: string
+  title?: string | null
+} | {
+  kind: "mention"
+  name?: string | null
+  person_id: string
+} | {
+  kind: "break"
 }
 
 export type Place = {
@@ -941,6 +987,16 @@ export type TagsInUse = {
   tags: string[]
 }
 
+export type Thread = {
+  /** The Comment that started it first, then the replies in the order they were written. */
+  comments: Comment[]
+  id: string
+  /** Whether the caller may resolve and reopen it. */
+  may_resolve: boolean
+  /** When it was resolved, in seconds since the Unix epoch; none while it is open. */
+  resolved_at?: number | null
+}
+
 export type TokenArea = {
   id: string
   name: string
@@ -1074,6 +1130,19 @@ export type VersionSummary = {
   recorded_at: number
   /** The number of the Version this one restored, if it was a restore. */
   restored_from?: number | null
+}
+
+export type WaitingThread = {
+  /** The newest Comment written after the caller's last, or mentioning them. */
+  comment: Comment
+  page_id: string
+  page_title: string
+  thread_id: string
+}
+
+export type WaitingThreads = {
+  /** The one most recently written in first. */
+  threads: WaitingThread[]
 }
 
 export type Written = {
@@ -1655,6 +1724,58 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
       tag: string
     }
     output: PageTags
+  }
+  /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
+  list_comments: {
+    input: {
+      /** Whether to list the resolved Threads too. False when left out. */
+      include_resolved?: boolean
+      page_id: string
+    }
+    output: PageComments
+  }
+  /** Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role. */
+  add_comment: {
+    input: {
+      page_id: string
+      /** Running text as Markdown, in paragraphs: bold, italic, code, links,
+Page links (`[title](turtle:<Page ID>)`) and Mentions
+(`[@Name](turtle:member/<ID>)`). No headings, lists, quotes, tables,
+code blocks, images or Attachments. At most 10000 characters. */
+      text: string
+      /** The Thread it replies to; it starts a Thread of its own when left out. */
+      thread_id?: string | null
+    }
+    output: Thread
+  }
+  /** Resolves a Thread of a Page once what it raised is settled; it stays, out of the way. Whoever started it can, and anyone with the Write Role on the Page. */
+  resolve_thread: {
+    input: {
+      page_id: string
+      thread_id: string
+    }
+    output: Thread
+  }
+  /** Reopens a resolved Thread of a Page. Whoever started it can, and anyone with the Write Role on the Page. */
+  reopen_thread: {
+    input: {
+      page_id: string
+      thread_id: string
+    }
+    output: Thread
+  }
+  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited. */
+  delete_comment: {
+    input: {
+      comment_id: string
+      page_id: string
+    }
+    output: null
+  }
+  /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
+  list_waiting_threads: {
+    input: Record<string, never>
+    output: WaitingThreads
   }
   /** Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members and Guests, Agents acting for a person, and standalone Agents, told apart. Needs the Read Role. */
   list_versions: {

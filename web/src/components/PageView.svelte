@@ -25,6 +25,7 @@
   import { authorName } from '../lib/versions'
   import Attachments from './Attachments.svelte'
   import ConnectionStatus from './ConnectionStatus.svelte'
+  import Comments from './Comments.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
   import MarkdownView from './MarkdownView.svelte'
@@ -63,6 +64,7 @@
   let tags = $state<string[]>(untrack(() => page.tags))
 
   let attachments = $state<Attachment[]>([])
+  let comments = $state<Comments>()
 
   function loadAttachments() {
     call('list_attachments', { id })
@@ -116,12 +118,15 @@
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${encodeURIComponent(id)}`,
     doc,
     next => {
+      // Comments changed while the connection was away were not heard of.
+      if (next === 'connected' && status === 'disconnected') void comments?.load()
       status = next
       if (next === 'disconnected') ondisconnect()
     },
     () => (loaded = true),
     agentChanged,
     changed => (tags = changed),
+    () => void comments?.load(),
   )
 
   /** As long as the mark holds and fades in the editor's styles. */
@@ -278,6 +283,11 @@
       <Attachments {attachments} writable={editable} onattach={files => files.forEach(file => void attachFile(file))}
         onremove={attachment => void removeAttachment(attachment)}
       />
+
+      <!-- Comments come last, and only to those signed in: they carry names. -->
+      {#if !session.reader}
+        <Comments bind:this={comments} pageId={id} />
+      {/if}
     </div>
 
     {#if markdownShown}

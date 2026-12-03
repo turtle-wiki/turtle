@@ -12,6 +12,7 @@ const FRAME_PRESENCE = 1
 const FRAME_PRESENCE_REQUEST = 2
 const FRAME_AGENT_UPDATE = 3
 const FRAME_TAGS = 4
+const FRAME_COMMENTS = 5
 
 export type Status = 'connecting' | 'connected' | 'disconnected'
 
@@ -43,6 +44,8 @@ export class Connection {
     private readonly onAgentChange: (agent: ChangingAgent, apply: () => void) => void = (_agent, apply) => apply(),
     /** Called with the Page's Tags whenever someone changes them. */
     private readonly onTags: (tags: string[]) => void = () => {},
+    /** Called whenever someone writes or deletes a Comment, or resolves or reopens a Thread. */
+    private readonly onComments: () => void = () => {},
   ) {
     this.awareness = new Awareness(doc)
 
@@ -101,6 +104,8 @@ export class Connection {
       } else if (data[0] === FRAME_TAGS) {
         const tags = readTags(payload)
         if (tags) this.onTags(tags)
+      } else if (data[0] === FRAME_COMMENTS) {
+        this.onComments()
       }
     }
     socket.onclose = () => {

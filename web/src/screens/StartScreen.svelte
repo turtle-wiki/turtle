@@ -8,6 +8,7 @@
   import QuickNotes from '../components/QuickNotes.svelte'
   import AreaMark from '../components/AreaMark.svelte'
   import RecentPages from '../components/RecentPages.svelte'
+  import WaitingThreads from '../components/WaitingThreads.svelte'
   import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { router } from '../lib/router.svelte'
@@ -57,6 +58,7 @@
     <p class="hint">{t('start_screen.open_hint', { shortcut: shortcut('Mod+K') })}</p>
   {/if}
   {#if !session.reader}
+    <WaitingThreads />
     <RecentPages bind:this={recent} />
   {/if}
 </main>
