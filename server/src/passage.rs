@@ -58,11 +58,6 @@ pub fn text(doc: &Doc, anchor: &Anchor) -> Option<String> {
     (!text.is_empty()).then_some(text)
 }
 
-/// Whether any of the passage's text is still in the Page.
-pub fn in_page(doc: &Doc, anchor: &Anchor) -> bool {
-    text(doc, anchor).is_some()
-}
-
 /// Where a Thread's passage is now.
 pub enum Placed {
     /// At its positions, which hold the text it quoted, or what is left of it
@@ -415,11 +410,11 @@ mod tests {
         crate::ydoc::write(&doc, &from_markdown("First.\n\nDeploy Monday.\n\nLast."));
         assert_eq!(text(&doc, &anchor).as_deref(), Some("Monday"));
         crate::ydoc::write(&doc, &from_markdown("First.\n\nDeploy.\n\nLast."));
-        assert!(!in_page(&doc, &anchor));
+        assert!(text(&doc, &anchor).is_none());
         // Also when its whole block goes.
         let block = only(&doc, "Deploy");
         crate::ydoc::write(&doc, &from_markdown("First.\n\nLast."));
-        assert!(!in_page(&doc, &block));
+        assert!(text(&doc, &block).is_none());
     }
 
     #[test]
@@ -481,7 +476,7 @@ mod tests {
         let doc = page("We deploy on Monday after the review.");
         let anchor = only(&doc, quote);
         split(&doc, 0, 13);
-        assert!(!in_page(&doc, &anchor), "the positions alone lost it");
+        assert!(text(&doc, &anchor).is_none(), "the positions alone lost it");
         assert_eq!(placed_text(&doc, &anchor, quote).as_deref(), Some("Monday after the review"));
 
         // Split through its middle.
