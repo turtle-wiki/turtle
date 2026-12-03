@@ -364,7 +364,7 @@ pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> O
             waiting.push(WaitingThread { page_id, page_title, thread_id, comment });
         }
     }
-    waiting.sort_by(|a, b| b.comment.written_at.cmp(&a.comment.written_at));
+    waiting.sort_by_key(|waiting| std::cmp::Reverse(waiting.comment.written_at));
     Ok(WaitingThreads { threads: waiting }.into())
 }
 
