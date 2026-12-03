@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { guestInvitedNotice, holderFromKey, holderKey, holderLabel, rolesFor, withoutGrant } from '../lib/grants'
+  import { groupMembersLine, guestInvitedNotice, holderFromKey, holderKey, holderLabel, rolesFor, withoutGrant } from '../lib/grants'
   import { call, OperationError } from '../lib/ops'
   import type { Grant, GrantHolder, GrantList, GuestInvitation, Role, RoleAfterwards, SingleUseLink } from '../lib/operations.gen'
   import { session } from '../lib/session.svelte'
@@ -135,7 +135,12 @@
     <ul class="list">
       {#each list.grants as grant (holderKey(grant.holder))}
         <li>
-          <span class="item-name">{holderLabel(grant.holder, grant.name, grant.guest)}</span>
+          <div class="item">
+            <span class="item-name">{holderLabel(grant.holder, grant.name, grant.guest)}</span>
+            {#if grant.group_members}
+              <small class="hint">{groupMembersLine(grant.group_members)}</small>
+            {/if}
+          </div>
           {#if grant.area_admin}
             <!-- An Admin of the Area is Admin everywhere in it, and is changed on the Area. -->
             <span class="muted">Admin of the Area</span>

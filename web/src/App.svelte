@@ -13,6 +13,7 @@
   import { session } from './lib/session.svelte'
   import { ui } from './lib/ui.svelte'
   import AgentsScreen from './screens/AgentsScreen.svelte'
+  import GroupsScreen from './screens/GroupsScreen.svelte'
   import AllConnectedAppsScreen from './screens/AllConnectedAppsScreen.svelte'
   import ConnectedAppsScreen from './screens/ConnectedAppsScreen.svelte'
   import AreaScreen from './screens/AreaScreen.svelte'
@@ -215,6 +216,8 @@
         <AllConnectedAppsScreen />
       {:else if route.screen === 'agents'}
         <AgentsScreen />
+      {:else if route.screen === 'groups'}
+        <GroupsScreen />
       {:else if route.screen === 'pdf-styles'}
         <PdfStylesScreen />
       {:else if route.screen === 'deleted-areas'}

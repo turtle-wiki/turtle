@@ -9,18 +9,22 @@ export function holderKey(holder: GrantHolder): string {
       return `member:${holder.member_id}`
     case 'agent':
       return `agent:${holder.agent_id}`
+    case 'group':
+      return `group:${holder.group_id}`
   }
 }
 
 export function holderFromKey(key: string): GrantHolder {
   if (key === 'all_members') return { kind: 'all_members' }
   if (key.startsWith('agent:')) return { kind: 'agent', agent_id: key.slice('agent:'.length) }
+  if (key.startsWith('group:')) return { kind: 'group', group_id: key.slice('group:'.length) }
   return { kind: 'member', member_id: key.slice('member:'.length) }
 }
 
-/** How a holder is named in the list, an Agent and a Guest always recognisable as such. */
+/** How a holder is named in the list, an Agent, a Group and a Guest always recognisable as such. */
 export function holderLabel(holder: GrantHolder, name: string, guest = false): string {
   if (holder.kind === 'agent') return `${name} (Agent)`
+  if (holder.kind === 'group') return `${name} (Group)`
   return guest ? `${name} (Guest)` : name
 }
 
@@ -42,10 +46,17 @@ export function withoutGrant(list: GrantList): { key: string; label: string; gue
   })
   const choices = [
     choice({ kind: 'all_members' }, 'All Members'),
+    ...list.groups.map(group => choice({ kind: 'group', group_id: group.id }, group.name)),
     ...list.members.map(member => choice({ kind: 'member', member_id: member.id }, member.name, member.guest)),
     ...list.agents.map(agent => choice({ kind: 'agent', agent_id: agent.id }, agent.name)),
   ]
   return choices.filter(choice => !granted.has(choice.key))
+}
+
+/** Who holds a Role through a Group's Grant, as said beneath it. */
+export function groupMembersLine(names: string[]): string {
+  if (names.length === 0) return 'No active Members in it'
+  return `${names.length} ${names.length === 1 ? 'Member' : 'Members'}: ${names.join(', ')}`
 }
 
 /** What inviting a Guest at this address did, said to the Admin who invited them. */

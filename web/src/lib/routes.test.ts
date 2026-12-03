@@ -115,6 +115,7 @@ test('the Tokens screen is gone, and its old address leads nowhere', () => {
 
 test('the Agents screen has its own address under settings', () => {
   expect(parseAddress('/settings/agents')).toEqual({ screen: 'agents' })
+  expect(parseAddress('/settings/groups')).toEqual({ screen: 'groups' })
 })
 
 test('the PDF Styles screen has its own address under settings', () => {

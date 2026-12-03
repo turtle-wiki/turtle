@@ -159,8 +159,12 @@ _Avoid_: API key, secret, access key
 ### Permissions
 
 **Grant**:
-The assignment of a Role on an Area or a Subtree to a Member, a Guest, an Agent, or all Members at once.
+The assignment of a Role on an Area or a Subtree to a Member, a Guest, an Agent, a Group, or all Members at once.
 _Avoid_: Permission entry, ACL entry, share
+
+**Group**:
+Members put together under a name that is unique in the Workspace, ignoring upper and lower case, so that a Grant can name them all and access follows teams; its Members hold the Role it is given for as long as they are in it. Only a Workspace Admin creates, renames and deletes one and sets who is in it, and every Member sees them all. Guests and standalone Agents are never in a Group, a Group holds no Group, and a Group does not count as the Admin an Area must keep.
+_Avoid_: User group, role group, security group
 
 **Inheritance**:
 The rule that a Page or Folder takes its Grants from what is above it; breaking it gives that Subtree its own Grants, which start as a copy and then change independently. Only Admins of the Area break or restore it, and restoring drops the Subtree's own Grants. Admins of the Area keep the Admin Role on every Subtree whatever its own Grants say. A Subtree moved to another Area drops its own Grants; one moved within its Area keeps them. Someone with access to only some Subtrees of an Area sees the Area by name with those Subtrees at the top of its tree, and nothing else of it, titles included.

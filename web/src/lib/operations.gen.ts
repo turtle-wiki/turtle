@@ -257,16 +257,27 @@ export type Grant = {
 Admin Role here whatever its own Grants say, and cannot be removed
 here. Always false on an Area. */
   area_admin: boolean
+  /** For a Group's Grant, the names of the active Members in it, who hold
+the Role through it; absent for any other Grant, and for a standalone
+Agent, who sees no Groups. */
+  group_members?: string[] | null
   /** The holder is a Guest. */
   guest: boolean
   holder: GrantHolder
-  /** The Member's or Agent's name, or "All Members". */
+  /** The Member's, Agent's or Group's name, or "All Members". */
   name: string
   role: Role
 }
 
 export type GrantableAgent = {
   id: string
+  name: string
+}
+
+export type GrantableGroup = {
+  id: string
+  /** How many active Members are in it. */
+  member_count: number
   name: string
 }
 
@@ -285,6 +296,9 @@ export type GrantHolder = {
   kind: "agent"
 } | {
   kind: "all_members"
+} | {
+  group_id: string
+  kind: "group"
 }
 
 export type GrantList = {
@@ -295,13 +309,39 @@ caller holds on the Page or Folder. */
   area: Area
   /** The Page or Folder whose own Grants these are; absent for the Area's. */
   entry_id?: string | null
-  /** All Members first, then each Member by name. */
+  /** All Members first, then each Member, Group or Agent by name. */
   grants: Grant[]
+  /** Every Group by name, likewise; none for a standalone Agent, who sees
+no Groups. */
+  groups: GrantableGroup[]
   /** The invitations of Guests here that have not been accepted yet and
 still work, by email address. */
   invitations: GuestInvitation[]
   /** Every active Member and Guest by name, to choose whom to give a Role. */
   members: GrantableMember[]
+}
+
+export type Group = {
+  /** On how many Areas and Subtrees the Group holds a Role. Only for a
+Workspace Admin; absent for anyone else. */
+  granted_on?: number | null
+  id: string
+  /** By name. */
+  members: GroupMember[]
+  name: string
+}
+
+export type GroupList = {
+  /** By name. */
+  groups: Group[]
+}
+
+export type GroupMember = {
+  /** False once the Member has been deactivated: they stay in the Group
+but have no access. */
+  active: boolean
+  id: string
+  name: string
 }
 
 export type GuestInvitation = {
@@ -1243,7 +1283,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
-  /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests and standalone Agents a Grant can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
+  /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests, Groups and standalone Agents a Grant can be given to. A Group's Grant names the active Members in it. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
       area_id: string
@@ -1252,7 +1292,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: GrantList
   }
-  /** Gives a Member, a Guest, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area. */
+  /** Gives a Member, a Guest, a standalone Agent, a Group, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. A Grant to a Group reaches the Members in it for as long as they are in it. Someone holding several Grants, by name, through Groups or as one of all Members, gets the highest Role. The last Admin of an Area who is a person keeps that Role, and a Group does not count as one, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area. */
   set_grant: {
     input: {
       area_id: string
@@ -1263,7 +1303,7 @@ included. Absent for content that is in no Page yet. */
     }
     output: RoleAfterwards
   }
-  /** Takes away the Grant of a Member, a standalone Agent, or all Members, on an Area, or with entry_id on a Page or Folder that has its own Grants. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. */
+  /** Takes away the Grant of a Member, a standalone Agent, a Group, or all Members, on an Area, or with entry_id on a Page or Folder that has its own Grants. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. */
   remove_grant: {
     input: {
       area_id: string
@@ -1286,6 +1326,56 @@ included. Absent for content that is in no Page yet. */
       entry_id: string
     }
     output: RoleAfterwards
+  }
+  /** Lists every Group by name with the Members in it, deactivated ones included and marked as such. Every Member sees the Groups; a Guest and a standalone Agent get none. A Workspace Admin is also told on how many Areas and Subtrees each Group holds a Role. */
+  list_groups: {
+    input: Record<string, never>
+    output: GroupList
+  }
+  /** Gets one Group with the Members in it, as list_groups does. A Guest and a standalone Agent find no Group. */
+  get_group: {
+    input: {
+      id: string
+    }
+    output: Group
+  }
+  /** Creates an empty Group, which a Grant can then name so the Members in it hold that Role. Its name is unique in the Workspace, ignoring upper and lower case. Only for a Workspace Admin. */
+  create_group: {
+    input: {
+      name: string
+    }
+    output: Group
+  }
+  /** Renames a Group; its Grants and Members stay. Only for a Workspace Admin. */
+  rename_group: {
+    input: {
+      id: string
+      name: string
+    }
+    output: Group
+  }
+  /** Deletes a Group and every Grant it holds: the Members in it lose at once what only the Group gave them. Only for a Workspace Admin. */
+  delete_group: {
+    input: {
+      id: string
+    }
+    output: null
+  }
+  /** Puts a Member in a Group: they hold every Role the Group holds, for as long as they are in it. Only Members can be in a Group, not Guests or standalone Agents. Adding someone already in it changes nothing. Only for a Workspace Admin. */
+  add_group_member: {
+    input: {
+      group_id: string
+      member_id: string
+    }
+    output: Group
+  }
+  /** Takes a Member out of a Group: what only the Group gave them is out of their reach at once, for their Tokens too. Only for a Workspace Admin. */
+  remove_group_member: {
+    input: {
+      group_id: string
+      member_id: string
+    }
+    output: Group
   }
   /** Invites an outside person by email address as a Guest with Read or Write on an Area, or with entry_id on a Page or Folder that has its own Grants; a Guest never holds Admin. A new address gets a single-use link that expires: Turtle mails it when it sends mail, and otherwise, or when that mail cannot be sent, returns it to pass on. An address that already belongs to a Guest gets the Grant at once. An address of a Member is refused: give them a Grant instead. Needs the Admin Role on the Area, or on the Page or Folder. */
   invite_guest: {

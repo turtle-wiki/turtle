@@ -18,18 +18,18 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_grants",
-            "Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests and standalone Agents a Grant can be given to. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants.",
+            "Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests, Groups and standalone Agents a Grant can be given to. A Group's Grant names the active Members in it. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants.",
             list_grants,
         )
         .changes = false;
     catalogue.add(
         "set_grant",
-        "Gives a Member, a Guest, a standalone Agent, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. Someone holding several Grants gets the highest Role. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area.",
+        "Gives a Member, a Guest, a standalone Agent, a Group, or all Members at once, a Role on an Area, or with entry_id on a Page or Folder that has its own Grants, replacing the Role they held there. A Grant to all Members does not include Guests or standalone Agents, and a Guest can hold Read or Write but never Admin. A Grant to a Group reaches the Members in it for as long as they are in it. Someone holding several Grants, by name, through Groups or as one of all Members, gets the highest Role. The last Admin of an Area who is a person keeps that Role, and a Group does not count as one, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder. Nobody can be given a Role on a Personal Area.",
         set_grant,
     );
     catalogue.add(
         "remove_grant",
-        "Takes away the Grant of a Member, a standalone Agent, or all Members, on an Area, or with entry_id on a Page or Folder that has its own Grants. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder.",
+        "Takes away the Grant of a Member, a standalone Agent, a Group, or all Members, on an Area, or with entry_id on a Page or Folder that has its own Grants. The last Admin of an Area who is a person keeps that Role, and an Admin of the Area keeps the Admin Role on every Page and Folder in it. Needs the Admin Role on the Area, or on the Page or Folder.",
         remove_grant,
     );
     catalogue.add(
@@ -54,13 +54,15 @@ pub enum GrantHolder {
     /// Every Member of the Workspace, including those who join later, but
     /// no standalone Agent.
     AllMembers,
+    /// Every Member in the Group, for as long as they are in it.
+    Group { group_id: String },
 }
 
 /// One Grant on an Area, or on a Page or Folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Grant {
     pub holder: GrantHolder,
-    /// The Member's or Agent's name, or "All Members".
+    /// The Member's, Agent's or Group's name, or "All Members".
     pub name: String,
     pub role: Role,
     /// On a Page or Folder: the holder is Admin of the Area, so holds the
@@ -69,6 +71,10 @@ pub struct Grant {
     pub area_admin: bool,
     /// The holder is a Guest.
     pub guest: bool,
+    /// For a Group's Grant, the names of the active Members in it, who hold
+    /// the Role through it; absent for any other Grant, and for a standalone
+    /// Agent, who sees no Groups.
+    pub group_members: Option<Vec<String>>,
 }
 
 /// A Member or Guest who can be given a Grant. Only the name: email
@@ -80,6 +86,15 @@ pub struct GrantableMember {
     pub name: String,
     /// A Guest, who can be given Read or Write but never Admin.
     pub guest: bool,
+}
+
+/// A Group that can be given a Grant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct GrantableGroup {
+    pub id: String,
+    pub name: String,
+    /// How many active Members are in it.
+    pub member_count: u32,
 }
 
 /// A standalone Agent that can be given a Grant.
@@ -96,10 +111,13 @@ pub struct GrantList {
     pub area: Area,
     /// The Page or Folder whose own Grants these are; absent for the Area's.
     pub entry_id: Option<String>,
-    /// All Members first, then each Member by name.
+    /// All Members first, then each Member, Group or Agent by name.
     pub grants: Vec<Grant>,
     /// Every active Member and Guest by name, to choose whom to give a Role.
     pub members: Vec<GrantableMember>,
+    /// Every Group by name, likewise; none for a standalone Agent, who sees
+    /// no Groups.
+    pub groups: Vec<GrantableGroup>,
     /// Every active standalone Agent by name, likewise.
     pub agents: Vec<GrantableAgent>,
     /// The invitations of Guests here that have not been accepted yet and
@@ -290,7 +308,8 @@ fn stays_admin_of_area(db: &Connection, node_id: &str, holder: &Holder) -> Resul
 /// Refuses a change that would leave an Area without an Admin who can act:
 /// all Members, or a Member who is not deactivated. Workspace Admins do not
 /// count, since they reach every Area without a Grant, and neither do
-/// standalone Agents: a person has to stay able to manage the Area. A
+/// standalone Agents: a person has to stay able to manage the Area. Nor do
+/// Groups, which can become empty at any time without a Grant changing. A
 /// Subtree needs no such rule, since the Admins of its Area are Admin there.
 fn keep_one_admin(db: &Connection, root_id: &str) -> Result<(), OpError> {
     let any_admin: bool = db.query_row(
@@ -358,14 +377,20 @@ impl From<&GrantHolder> for Holder {
             GrantHolder::AllMembers => Holder::AllMembers,
             GrantHolder::Member { member_id } => Holder::Member(member_id.clone()),
             GrantHolder::Agent { agent_id } => Holder::Agent(agent_id.clone()),
+            GrantHolder::Group { group_id } => Holder::Group(group_id.clone()),
         }
     }
 }
 
-/// The holder to store, once a Member or Agent given by ID is known to be active.
+/// The holder to store, once a Member or Agent given by ID is known to be
+/// active, or a Group to exist.
 fn holder_of(db: &Connection, holder: &GrantHolder) -> Result<Holder, OpError> {
     let (table, id, missing) = match holder {
         GrantHolder::AllMembers => return Ok(holder.into()),
+        GrantHolder::Group { group_id } => {
+            super::groups::existing(db, group_id)?;
+            return Ok(holder.into());
+        }
         GrantHolder::Member { member_id } => ("members", member_id, "There is no such Member."),
         GrantHolder::Agent { agent_id } => ("agents", agent_id, "There is no such Agent."),
     };
@@ -382,10 +407,18 @@ fn holder_of(db: &Connection, holder: &GrantHolder) -> Result<Holder, OpError> {
 
 /// The Grants on a node and whom they could go to. A standalone Agent is not
 /// offered Guests to pick, since it may not see who they are: it invites a
-/// Guest by email address instead.
+/// Guest by email address instead. Nor is it offered Groups or told who is
+/// in one, since it sees no Groups.
 fn grant_list(db: &Connection, principal: &Principal, target: Target, now: i64) -> Result<GrantList, OpError> {
     let Target { area, node_id, entry } = target;
-    let grants = grants_named(db, &node_id, entry)?;
+    let sees_groups = super::groups::sees_groups(db, principal)?;
+    let mut grants = grants_named(db, &node_id, entry)?;
+    if !sees_groups {
+        for grant in &mut grants {
+            grant.group_members = None;
+        }
+    }
+    let groups = if sees_groups { super::groups::grantable(db)? } else { Vec::new() };
     let offers_guests = !matches!(principal, Principal::Agent { .. });
     let mut statement = db.prepare(
         "SELECT id, name, guest FROM members WHERE deactivated_at IS NULL AND (NOT guest OR ?1)
@@ -401,7 +434,7 @@ fn grant_list(db: &Connection, principal: &Principal, target: Target, now: i64) 
         .query_map([], |row| Ok(GrantableAgent { id: row.get(0)?, name: row.get(1)? }))?
         .collect::<Result<_, _>>()?;
     let invitations = guests::pending(db, &node_id, now)?;
-    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, agents, invitations })
+    Ok(GrantList { area, entry_id: entry.then_some(node_id), grants, members, groups, agents, invitations })
 }
 
 /// The names of whoever holds a Grant that lets them read a Page or Folder:
@@ -431,8 +464,14 @@ fn grants_named(db: &Connection, node_id: &str, entry: bool) -> Result<Vec<Grant
     }
     let mut grants = Vec::new();
     for (holder, role, area_admin) in held {
+        let mut group_members = None;
         let (holder, name, guest) = match holder {
             Holder::AllMembers => (GrantHolder::AllMembers, "All Members".into(), false),
+            Holder::Group(group_id) => {
+                let (name, members) = super::groups::name_and_active_members(db, &group_id)?;
+                group_members = Some(members);
+                (GrantHolder::Group { group_id }, name, false)
+            }
             Holder::Member(member_id) => {
                 let (name, guest) = db.query_row("SELECT name, guest FROM members WHERE id = ?1", [&member_id], |row| {
                     Ok((row.get(0)?, row.get(1)?))
@@ -444,7 +483,7 @@ fn grants_named(db: &Connection, node_id: &str, entry: bool) -> Result<Vec<Grant
                 (GrantHolder::Agent { agent_id }, name, false)
             }
         };
-        grants.push(Grant { holder, name, role, area_admin, guest });
+        grants.push(Grant { holder, name, role, area_admin, guest, group_members });
     }
     grants.sort_by(|a, b| {
         let all_members_first = |grant: &Grant| grant.holder != GrantHolder::AllMembers;

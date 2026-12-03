@@ -437,6 +437,22 @@ const MIGRATIONS: &[&str] = &[
          expires_at INTEGER NOT NULL
      );
      CREATE INDEX guest_invitations_by_node ON guest_invitations (node_id);",
+    // Groups of Members that a Grant can name as `group:<id>`, so access
+    // follows teams. Only Members are in one; a Group holds no Group. A
+    // Group's Grants go with it, which `ops::groups` deletes itself, since
+    // `grants.holder` is text and has no foreign key.
+    "CREATE TABLE groups (
+         id TEXT PRIMARY KEY,
+         name TEXT NOT NULL,
+         created_at INTEGER NOT NULL
+     );
+     CREATE UNIQUE INDEX groups_by_name ON groups (name COLLATE NOCASE);
+     CREATE TABLE group_members (
+         group_id TEXT NOT NULL REFERENCES groups (id) ON DELETE CASCADE,
+         member_id TEXT NOT NULL REFERENCES members (id) ON DELETE CASCADE,
+         PRIMARY KEY (group_id, member_id)
+     );
+     CREATE INDEX group_members_by_member ON group_members (member_id);",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
