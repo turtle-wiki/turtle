@@ -86,10 +86,20 @@ pub fn place(doc: &Doc, anchor: &Anchor, quote: &str) -> Placed {
     }
     let (_, mut found) = find(doc, quote);
     match (found.len(), now) {
-        (1, _) => Placed::Moved(found.remove(0).anchor),
+        (1, None) => Placed::Moved(found.remove(0).anchor),
+        // Text left at its positions is the passage, edited inside, unless
+        // the quote stands again from where it starts, as after a split.
+        (1, Some(_)) if start(doc, &found[0].anchor) == start(doc, anchor) => Placed::Moved(found.remove(0).anchor),
         (_, Some(_)) => Placed::Kept,
         (_, None) => Placed::Gone,
     }
+}
+
+/// Where in the Page an anchor starts now.
+fn start(doc: &Doc, anchor: &Anchor) -> Option<usize> {
+    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let txn = doc.transact();
+    Flat::of(&txn, doc, &fragment).position(&txn, &anchor.start)
 }
 
 /// A block at the top of the Page: a heading with its level and content, or
@@ -499,6 +509,19 @@ mod tests {
     }
 
     #[test]
+    fn a_passage_edited_inside_stays_where_it_is_though_its_quote_stands_once_elsewhere() {
+        let doc = page("Run it now.\n\nLater, Run it again.");
+        let (_, found) = find(&doc, "Run it");
+        let anchor = found.into_iter().next().unwrap().anchor;
+        {
+            let text = text_of_block(&doc, 0);
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 4, "x");
+        }
+        assert_eq!(placed_text(&doc, &anchor, "Run it").as_deref(), Some("Run xit"));
+    }
+
+    #[test]
     fn a_lost_passage_whose_quote_stands_twice_or_not_at_all_is_no_longer_in_the_page() {
         let doc = page("We deploy on Monday.\n\nBackups run daily.");
         let anchor = only(&doc, "on Monday");
@@ -521,3 +544,4 @@ mod tests {
         assert_eq!(placed_text(&doc, &anchor, "on Monday").as_deref(), Some("on Mon"));
     }
 }
+

@@ -181,7 +181,9 @@ function place(state: EditorState, known: Known[]): Placed[] {
     if (kept && collapse(state.doc.textBetween(kept.from, kept.to, '\n', '')) === collapse(quote)) return [kept]
     flat ??= flatten(state.doc)
     const found = occurrences(flat, quote)
-    if (found.length === 1) return [{ threadId, ...found[0] }]
+    // Text left at its positions is the passage, edited inside, unless the
+    // quote stands again from where it starts, as after a split.
+    if (found.length === 1 && (!kept || found[0].from === kept.from)) return [{ threadId, ...found[0] }]
     return kept ? [kept] : []
   })
 }
