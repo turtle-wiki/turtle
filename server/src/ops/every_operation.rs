@@ -74,6 +74,12 @@ fn table() -> Vec<Row> {
             |f| json!({"id": f.ken_id, "workspace_admin": true}),
             [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
+        // Ken is active, so his Personal Area is not handed over.
+        (
+            "hand_over_personal_area",
+            |f| json!({"member_id": f.ken_id, "area_id": f.area_id}),
+            [REFUSED, REFUSED, REFUSED, HIDDEN, "conflict", REFUSED, REFUSED, REFUSED],
+        ),
         ("make_member", |f| json!({"id": f.gus_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("create_password_reset", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Turtle here sends no mail, so nobody can ask for a reset link.

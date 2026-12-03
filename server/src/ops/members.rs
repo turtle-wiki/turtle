@@ -137,6 +137,11 @@ pub struct MemberEntry {
     pub active: bool,
     /// The address their Profile picture is shown from; absent without one.
     pub picture: Option<String>,
+    /// Whether they are deactivated and their Personal Area holds Pages or
+    /// Folders, which `hand_over_personal_area` can move to another Area.
+    /// What it holds is never shown. Always false for an active Member,
+    /// whose Personal Area is theirs alone.
+    pub personal_area_to_hand_over: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -177,13 +182,12 @@ pub fn deactivate_member(core: &Core, principal: &Principal, input: MemberId) ->
         transaction.execute("DELETE FROM sessions WHERE member_id = ?1", [&target.id])?;
         transaction.execute("DELETE FROM single_use_links WHERE member_id = ?1", [&target.id])?;
     }
+    // Read again: being deactivated also tells whether their Personal Area
+    // holds anything to hand over.
+    let deactivated = member_entry(&transaction, &target.id)?;
     transaction.commit()?;
     core.access_changed();
-    Ok(MemberEntry {
-        active: false,
-        ..target
-    }
-    .into())
+    Ok(deactivated.into())
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -347,7 +351,11 @@ pub fn accept_invitation(core: &Core, _: &Principal, client: Client, input: Join
     })
 }
 
-const ENTRY_COLUMNS: &str = "id, name, email, workspace_admin, deactivated_at IS NULL, picture_hash, guest";
+const ENTRY_COLUMNS: &str = "id, name, email, workspace_admin, deactivated_at IS NULL, picture_hash, guest,
+     deactivated_at IS NOT NULL AND EXISTS (
+         SELECT 1 FROM areas JOIN nodes ON nodes.area_id = areas.id
+         WHERE areas.personal_member_id = members.id AND nodes.parent_id IS NOT NULL
+     )";
 
 fn read_entry(row: &rusqlite::Row) -> rusqlite::Result<MemberEntry> {
     let id: String = row.get(0)?;
@@ -360,6 +368,7 @@ fn read_entry(row: &rusqlite::Row) -> rusqlite::Result<MemberEntry> {
         workspace_admin: row.get(3)?,
         guest: row.get(6)?,
         active: row.get(4)?,
+        personal_area_to_hand_over: row.get(7)?,
     })
 }
 
@@ -615,7 +624,7 @@ fn unusable_link() -> OpError {
 }
 
 /// Only a Workspace Admin manages Members.
-fn require_workspace_admin(principal: &Principal) -> Result<(), OpError> {
+pub(super) fn require_workspace_admin(principal: &Principal) -> Result<(), OpError> {
     super::require_workspace_admin(principal, "Only a Workspace Admin can manage Members.")
 }
 
@@ -718,6 +727,7 @@ mod tests {
             guest: false,
             active,
             picture: None,
+            personal_area_to_hand_over: false,
         }
     }
 

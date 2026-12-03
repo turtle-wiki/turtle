@@ -85,6 +85,15 @@ SIGN_OFF_EXEMPT_AUTHOR="Bot <bot@example.com>" \
 
 rm -rf "$dir"
 repo
+commit --author "Bot <bot@example.com>" -m "Bot change"
+commit --author "Agent <agent@example.com>" -m "Agent change"
+SIGN_OFF_EXEMPT_AUTHOR=$'Bot <bot@example.com>\nAgent <agent@example.com>' \
+  expect "unsigned commits by several exempt authors pass" 0 "Every commit is signed off by its author."
+SIGN_OFF_EXEMPT_AUTHOR=$'Bot <bot@example.com>\nAgent' \
+  expect "an exempt author matches only as a whole" 1 "Agent change"
+
+rm -rf "$dir"
+repo
 commit -s -m "Signed change"
 base=no-such-branch
 expect "a base that does not exist fails" 2 "no-such-branch"

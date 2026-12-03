@@ -20,6 +20,7 @@ mod every_operation;
 mod subtree_access;
 pub mod grants;
 pub mod guests;
+pub mod handover;
 pub mod import;
 pub mod intranet;
 pub mod links;
@@ -694,6 +695,7 @@ pub fn catalogue() -> Catalogue {
     agents::register(&mut catalogue);
     attachments::register(&mut catalogue);
     members::register(&mut catalogue);
+    handover::register(&mut catalogue);
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
     grants::register(&mut catalogue);

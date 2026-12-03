@@ -2,6 +2,8 @@
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 
+In a cloud session GitHub's GraphQL API is refused, and with it `gh issue` and `gh pr`; use `gh api` with the REST API there: `gh api repos/turtle-wiki/turtle/issues/<number>` reads an issue, `…/issues/<number>/comments` its comments, and `gh api repos/turtle-wiki/turtle/pulls -f title=… -f head=<branch> -f base=main -f body=…` opens a pull request.
+
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
