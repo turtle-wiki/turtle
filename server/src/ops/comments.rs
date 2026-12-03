@@ -527,14 +527,15 @@ fn thread(
 
 /// The passage a Thread of a Page is about, as it is now.
 fn passage(core: &Core, db: &Connection, page_id: &str, thread_id: &str) -> Result<Option<Passage>, OpError> {
-    let stored: Option<(Option<String>, Option<Vec<u8>>, Option<Vec<u8>>)> = db
+    let stored: Option<(String, Vec<u8>, Vec<u8>)> = db
         .query_row(
-            "SELECT quote, passage_start, passage_end FROM comment_threads WHERE id = ?1",
+            "SELECT quote, passage_start, passage_end FROM comment_threads
+             WHERE id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
             [thread_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let Some((Some(quote), Some(start), Some(end))) = stored else { return Ok(None) };
+    let Some((quote, start, end)) = stored else { return Ok(None) };
     let in_page = match crate::passage::Anchor::decode(&start, &end) {
         Some(anchor) => crate::passage::in_page(&core.live().open(page_id)?.doc, &anchor),
         None => false,
