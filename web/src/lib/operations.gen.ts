@@ -1764,7 +1764,9 @@ Agents leave it out. */
       /** For a Comment that starts a Thread about a passage of the Page: the
 passage, exactly as it reads, without Markdown formatting, such as
 "rollback step" for `the **rollback** step`. Spaces and line breaks,
-also between paragraphs, may be any whitespace. It has to occur once
+also between paragraphs, may be any whitespace. A Mention, a Page link
+or a Status inside the passage is not part of it: quote the text
+before or after one. It has to occur once
 in the Page, or once in the Section given. */
       quote?: string | null
       /** The heading of the Section the quote is in, without the leading `#`s,

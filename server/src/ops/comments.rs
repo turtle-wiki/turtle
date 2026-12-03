@@ -180,7 +180,9 @@ pub struct NewComment {
     /// For a Comment that starts a Thread about a passage of the Page: the
     /// passage, exactly as it reads, without Markdown formatting, such as
     /// "rollback step" for `the **rollback** step`. Spaces and line breaks,
-    /// also between paragraphs, may be any whitespace. It has to occur once
+    /// also between paragraphs, may be any whitespace. A Mention, a Page link
+    /// or a Status inside the passage is not part of it: quote the text
+    /// before or after one. It has to occur once
     /// in the Page, or once in the Section given.
     #[serde(default)]
     pub quote: Option<String>,
@@ -680,10 +682,10 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
     match (found.len(), in_section) {
         (1, _) => Ok(found.into_iter().next().map(|found| (quote.to_string(), found.anchor))),
         (0, None) => Err(OpError::InvalidInput(format!(
-            "The Page does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting."
+            "The Page does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting. A Mention, a Page link or a Status inside a passage is not part of its quote: quote the text before or after it."
         ))),
         (0, Some(heading)) => Err(OpError::InvalidInput(format!(
-            "The Section \u{201c}{heading}\u{201d} does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in."
+            "The Section \u{201c}{heading}\u{201d} does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in. A Mention, a Page link or a Status inside a passage is not part of its quote: quote the text before or after it."
         ))),
         (count, None) => Err(OpError::InvalidInput(format!(
             "The Page says {quoted} {count} times. Give the Section it is in, or quote more of the text around it."
@@ -1586,11 +1588,11 @@ mod tests {
         );
         assert_eq!(
             refused("rollback **step**", None),
-            "The Page does not say \u{201c}rollback **step**\u{201d}. Quote the passage exactly as it reads, without Markdown formatting."
+            "The Page does not say \u{201c}rollback **step**\u{201d}. Quote the passage exactly as it reads, without Markdown formatting. A Mention, a Page link or a Status inside a passage is not part of its quote: quote the text before or after it."
         );
         assert_eq!(
             refused("first", Some("Notes")),
-            "The Section \u{201c}Notes\u{201d} does not say \u{201c}first\u{201d}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in."
+            "The Section \u{201c}Notes\u{201d} does not say \u{201c}first\u{201d}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in. A Mention, a Page link or a Status inside a passage is not part of its quote: quote the text before or after it."
         );
         // The Section Deploy holds its subsection Notes.
         assert_eq!(refused("Run", Some("Deploy")), "The Section \u{201c}Deploy\u{201d} says \u{201c}Run\u{201d} 2 times. Quote more of the text around it.");
@@ -1741,5 +1743,19 @@ mod tests {
         assert_eq!(BASE64.encode(stored()), thread.passage.as_ref().unwrap().anchor.start);
         let again = listed(&core, &grace, &page_id, false).threads.remove(0);
         assert_eq!(again.passage.unwrap().anchor.start, thread.passage.unwrap().anchor.start);
+    }
+
+    #[test]
+    fn a_quote_across_a_page_link_is_refused_saying_to_quote_around_it() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let setup = page(&core, &grace, &area_id, "Setup");
+        written(&core, &grace, &page_id, &format!("Read [Setup](turtle:{setup}) first, then deploy."));
+        let refused = on_passage(&core, &grace, &page_id, "Read Setup first", None).unwrap_err();
+        assert_eq!(
+            refused.message(),
+            "The Page does not say \u{201c}Read Setup first\u{201d}. Quote the passage exactly as it reads, without Markdown formatting. A Mention, a Page link or a Status inside a passage is not part of its quote: quote the text before or after it."
+        );
+        let after = on_passage(&core, &grace, &page_id, "first, then deploy", None).unwrap();
+        assert_eq!(passage_now(&core, &page_id, &after).as_deref(), Some("first, then deploy"));
     }
 }
