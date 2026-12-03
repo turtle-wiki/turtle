@@ -41,21 +41,107 @@ impl Anchor {
     }
 }
 
-/// The text the passage holds now, each block ending a line and each element
-/// in running text, such as a Mention, left out; none once none of its text
-/// is in the Page.
-pub fn text(doc: &Doc, anchor: &Anchor) -> Option<String> {
-    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
-    let txn = doc.transact();
-    let flat = Flat::of(&txn, doc, &fragment);
-    let start = flat.position(&txn, &anchor.start)?;
-    let end = flat.position(&txn, &anchor.end)?;
-    if start >= end {
-        return None;
+/// A Page's collaborative document read once, to place and find passages in.
+/// It holds a reading transaction: changes to the document wait until it is
+/// dropped.
+pub struct Reading<'d> {
+    txn: yrs::Transaction<'d>,
+    flat: Flat,
+}
+
+impl<'d> Reading<'d> {
+    pub fn of(doc: &'d Doc) -> Reading<'d> {
+        let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
+        let txn = doc.transact();
+        let flat = Flat::of(&txn, doc, &fragment);
+        Reading { txn, flat }
     }
-    let text: String = flat.chars[start..end].iter().filter(|&&c| c != ELEMENT).collect();
-    let text = text.trim().to_string();
-    (!text.is_empty()).then_some(text)
+
+    /// The text the passage holds now, each block ending a line and each
+    /// element in running text, such as a Mention, left out; none once none
+    /// of its text is in the Page.
+    pub fn text(&self, anchor: &Anchor) -> Option<String> {
+        let start = self.flat.position(&self.txn, &anchor.start)?;
+        let end = self.flat.position(&self.txn, &anchor.end)?;
+        if start >= end {
+            return None;
+        }
+        let text: String = self.flat.chars[start..end].iter().filter(|&&c| c != ELEMENT).collect();
+        let text = text.trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Whether the passage holds exactly the text it quoted, read as `find`
+    /// reads a quote.
+    pub fn says(&self, anchor: &Anchor, quote: &str) -> bool {
+        self.text(anchor).is_some_and(|text| same(&text, quote))
+    }
+
+    /// Where the passage that quoted `quote` is now: at its positions while
+    /// they hold the quoted text; else where the quote stands once in the
+    /// Page, read as `find` reads it, if its positions are lost or the quote
+    /// stands again from where it starts, as after a split; else at its
+    /// positions while any of its text is left.
+    pub fn place(&self, anchor: &Anchor, quote: &str) -> Placed {
+        let now = self.text(anchor);
+        if now.as_deref().is_some_and(|text| same(text, quote)) {
+            return Placed::Kept;
+        }
+        let mut found = self.find(quote);
+        match (found.len(), now) {
+            (1, None) => Placed::Moved(found.remove(0).anchor),
+            // Text left at its positions is the passage, edited inside, unless
+            // the quote stands again from where it starts, as after a split.
+            (1, Some(_)) if self.start(&found[0].anchor) == self.start(anchor) => Placed::Moved(found.remove(0).anchor),
+            (_, Some(_)) => Placed::Kept,
+            (_, None) => Placed::Gone,
+        }
+    }
+
+    /// Where in the Page an anchor starts now.
+    fn start(&self, anchor: &Anchor) -> Option<usize> {
+        self.flat.position(&self.txn, &anchor.start)
+    }
+
+    /// The Page's blocks at its top.
+    pub fn top_blocks(&self) -> &[TopBlock] {
+        &self.flat.top_blocks
+    }
+
+    /// Each place where `quote` occurs, read as the text says it: without
+    /// formatting and without elements in running text, such as a Mention,
+    /// each run of spaces and line breaks, also between blocks, as one space.
+    pub fn find(&self, quote: &str) -> Vec<Occurrence> {
+        let (wanted, _) = collapsed(&quote.chars().collect::<Vec<_>>());
+        let wanted: Vec<char> = trim(&wanted).to_vec();
+        let mut found = Vec::new();
+        if wanted.is_empty() {
+            return found;
+        }
+        let (text, at) = collapsed(&self.flat.chars);
+        let mut from = 0;
+        while from + wanted.len() <= text.len() {
+            if text[from..from + wanted.len()] == wanted[..] {
+                let (first, last) = (at[from], at[from + wanted.len() - 1]);
+                if let (Some(start), Some(end)) =
+                    (self.flat.sticky(&self.txn, first, Assoc::After), self.flat.sticky(&self.txn, last + 1, Assoc::Before))
+                {
+                    let top_block = self.flat.top_ranges.iter().position(|range| range.contains(&first)).unwrap_or(0);
+                    found.push(Occurrence { top_block, anchor: Anchor { start, end } });
+                }
+            }
+            // Occurrences may overlap, and each counts.
+            from += 1;
+        }
+        found
+    }
+}
+
+/// Whether a text says the quote, each read as `find` reads a quote.
+fn same(text: &str, quote: &str) -> bool {
+    let (text, _) = collapsed(&text.chars().collect::<Vec<_>>());
+    let (quote, _) = collapsed(&quote.chars().collect::<Vec<_>>());
+    trim(&text) == trim(&quote)
 }
 
 /// Where a Thread's passage is now.
@@ -71,39 +157,9 @@ pub enum Placed {
     Gone,
 }
 
-/// Where the passage that quoted `quote` is now: at its positions while they
-/// hold the quoted text; else where the quote stands once in the Page, read as
-/// `find` reads it; else at its positions while any of its text is left.
-pub fn place(doc: &Doc, anchor: &Anchor, quote: &str) -> Placed {
-    let now = text(doc, anchor);
-    let same = |text: &str| {
-        let (text, _) = collapsed(&text.chars().collect::<Vec<_>>());
-        let (quote, _) = collapsed(&quote.chars().collect::<Vec<_>>());
-        trim(&text) == trim(&quote)
-    };
-    if now.as_deref().is_some_and(same) {
-        return Placed::Kept;
-    }
-    let (_, mut found) = find(doc, quote);
-    match (found.len(), now) {
-        (1, None) => Placed::Moved(found.remove(0).anchor),
-        // Text left at its positions is the passage, edited inside, unless
-        // the quote stands again from where it starts, as after a split.
-        (1, Some(_)) if start(doc, &found[0].anchor) == start(doc, anchor) => Placed::Moved(found.remove(0).anchor),
-        (_, Some(_)) => Placed::Kept,
-        (_, None) => Placed::Gone,
-    }
-}
-
-/// Where in the Page an anchor starts now.
-fn start(doc: &Doc, anchor: &Anchor) -> Option<usize> {
-    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
-    let txn = doc.transact();
-    Flat::of(&txn, doc, &fragment).position(&txn, &anchor.start)
-}
-
 /// A block at the top of the Page: a heading with its level and content, or
 /// any other block.
+#[derive(Clone)]
 pub enum TopBlock {
     Heading { level: u8, content: Vec<Inline> },
     Other,
@@ -114,35 +170,6 @@ pub struct Occurrence {
     /// The block at the top of the Page it starts in, counting from 0.
     pub top_block: usize,
     pub anchor: Anchor,
-}
-
-/// The Page's blocks at its top, and each place where `quote` occurs, read as
-/// the text says it: without formatting, each run of spaces and line breaks,
-/// also between blocks, as one space.
-pub fn find(doc: &Doc, quote: &str) -> (Vec<TopBlock>, Vec<Occurrence>) {
-    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
-    let txn = doc.transact();
-    let flat = Flat::of(&txn, doc, &fragment);
-    let (wanted, _) = collapsed(&quote.chars().collect::<Vec<_>>());
-    let wanted: Vec<char> = trim(&wanted).to_vec();
-    let mut found = Vec::new();
-    if wanted.is_empty() {
-        return (flat.top_blocks, found);
-    }
-    let (text, at) = collapsed(&flat.chars);
-    let mut from = 0;
-    while from + wanted.len() <= text.len() {
-        if text[from..from + wanted.len()] == wanted[..] {
-            let (first, last) = (at[from], at[from + wanted.len() - 1]);
-            if let (Some(start), Some(end)) = (flat.sticky(&txn, first, Assoc::After), flat.sticky(&txn, last + 1, Assoc::Before)) {
-                let top_block = flat.top_ranges.iter().position(|range| range.contains(&first)).unwrap_or(0);
-                found.push(Occurrence { top_block, anchor: Anchor { start, end } });
-            }
-        }
-        // Occurrences may overlap, and each counts.
-        from += 1;
-    }
-    (flat.top_blocks, found)
 }
 
 /// The fragment the editor binds to.
@@ -317,6 +344,25 @@ fn heading_level<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> u8 {
         Some(Out::Any(Any::String(level))) => level.parse().unwrap_or(1),
         _ => 1,
     }
+}
+
+/// The text a passage holds now, as `Reading::text` gives it.
+#[cfg(test)]
+pub fn text(doc: &Doc, anchor: &Anchor) -> Option<String> {
+    Reading::of(doc).text(anchor)
+}
+
+/// The Page's blocks at its top and where a quote occurs, as `Reading::find` gives them.
+#[cfg(test)]
+pub fn find(doc: &Doc, quote: &str) -> (Vec<TopBlock>, Vec<Occurrence>) {
+    let reading = Reading::of(doc);
+    (reading.top_blocks().to_vec(), reading.find(quote))
+}
+
+/// Where a passage is now, as `Reading::place` gives it.
+#[cfg(test)]
+pub fn place(doc: &Doc, anchor: &Anchor, quote: &str) -> Placed {
+    Reading::of(doc).place(anchor, quote)
 }
 
 #[cfg(test)]

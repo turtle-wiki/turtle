@@ -25,7 +25,7 @@ use base64::Engine;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
@@ -230,6 +230,8 @@ pub struct WaitingThread {
 
 pub fn list_comments(core: &Core, principal: &Principal, input: CommentsOfPage) -> OpResult<PageComments> {
     areas::signed_in(principal)?;
+    readable_page(&core.db(), principal, &input.page_id)?;
+    let passages = passages_of(core, &input.page_id)?;
     let db = core.db();
     let role = readable_page(&db, principal, &input.page_id)?.role;
     let mut threads = Vec::new();
@@ -239,7 +241,7 @@ pub fn list_comments(core: &Core, principal: &Principal, input: CommentsOfPage) 
             resolved_left_out += 1;
             continue;
         }
-        threads.push(thread(core, &db, principal, role, &input.page_id, &thread_id, resolved_at)?);
+        threads.push(thread(&db, principal, role, &thread_id, resolved_at, &passages)?);
     }
     Ok(PageComments { threads, resolved_left_out }.into())
 }
@@ -297,8 +299,9 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
         )?;
     }
     transaction.commit()?;
-    let written = thread(core, &db, principal, role, &input.page_id, &thread_id, None)?;
     drop(db);
+    let passages = passages_of(core, &input.page_id)?;
+    let written = thread(&core.db(), principal, role, &thread_id, None, &passages)?;
     core.live().comments_changed(&input.page_id);
     tell_the_people_concerned(core, &input.page_id, &comment_id);
     Ok(written.into())
@@ -334,8 +337,9 @@ fn set_resolved(core: &Core, principal: &Principal, input: ThreadOfPage, resolve
     )?;
     let resolved_at: Option<i64> =
         db.query_row("SELECT resolved_at FROM comment_threads WHERE id = ?1", [&input.thread_id], |row| row.get(0))?;
-    let changed = thread(core, &db, principal, role, &input.page_id, &input.thread_id, resolved_at)?;
     drop(db);
+    let passages = passages_of(core, &input.page_id)?;
+    let changed = thread(&core.db(), principal, role, &input.thread_id, resolved_at, &passages)?;
     core.live().comments_changed(&input.page_id);
     Ok(changed.into())
 }
@@ -505,15 +509,15 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
     comments.collect()
 }
 
-/// A Thread of a Page as the principal, holding `role` on the Page, is shown it.
+/// A Thread as the principal, holding `role` on its Page, is shown it, with
+/// the passages of its Page's Threads as they are now.
 fn thread(
-    core: &Core,
     db: &Connection,
     principal: &Principal,
     role: Role,
-    page_id: &str,
     thread_id: &str,
     resolved_at: Option<i64>,
+    passages: &HashMap<String, Passage>,
 ) -> Result<Thread, OpError> {
     let comments = stored_comments(db, thread_id)?
         .iter()
@@ -523,40 +527,86 @@ fn thread(
         id: thread_id.to_string(),
         resolved_at,
         may_resolve: may_resolve(db, principal, role, thread_id)?,
-        passage: passage(core, db, page_id, thread_id)?,
+        passage: passages.get(thread_id).cloned(),
         comments,
     })
 }
 
-/// The passage a Thread of a Page is about, as it is now.
-fn passage(core: &Core, db: &Connection, page_id: &str, thread_id: &str) -> Result<Option<Passage>, OpError> {
-    let stored: Option<(String, Vec<u8>, Vec<u8>)> = db
-        .query_row(
-            "SELECT quote, passage_start, passage_end FROM comment_threads
-             WHERE id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
-            [thread_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )
-        .optional()?;
-    let Some((quote, start, end)) = stored else { return Ok(None) };
-    let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
-        Some(anchor) => match crate::passage::place(&core.live().open(page_id)?.doc, &anchor, &quote) {
-            crate::passage::Placed::Kept => (true, start, end),
-            crate::passage::Placed::Gone => (false, start, end),
-            // Kept where the quote stands now, so later edits move it from there.
-            crate::passage::Placed::Moved(moved) => {
-                let (start, end) = moved.encode();
-                db.execute(
-                    "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
-                    rusqlite::params![start, end, thread_id],
-                )?;
-                (true, start, end)
-            }
-        },
-        None => (false, start, end),
+/// The passage of each Thread of a Page about one, by Thread, as it is now.
+/// Only reads: positions found again are kept by `keep_passages`, as the
+/// Page is saved. The Page's document is read once, and not while the
+/// database is held, so neither waits for the other.
+fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, OpError> {
+    let stored = stored_passages(&core.db(), page_id)?;
+    if stored.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let open = core.live().open(page_id)?;
+    let reading = crate::passage::Reading::of(&open.doc);
+    let mut passages = HashMap::new();
+    for (thread_id, quote, start, end) in stored {
+        let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
+            Some(anchor) => match reading.place(&anchor, &quote) {
+                crate::passage::Placed::Kept => (true, start, end),
+                crate::passage::Placed::Gone => (false, start, end),
+                crate::passage::Placed::Moved(moved) => {
+                    let (start, end) = moved.encode();
+                    (true, start, end)
+                }
+            },
+            None => (false, start, end),
+        };
+        let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
+        passages.insert(thread_id, Passage { quote, in_page, anchor });
+    }
+    Ok(passages)
+}
+
+/// The passages of a Page's Threads as stored: the Thread, the quote and
+/// where it was.
+fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<(String, String, Vec<u8>, Vec<u8>)>> {
+    let mut statement = db.prepare(
+        "SELECT id, quote, passage_start, passage_end FROM comment_threads
+         WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
+    )?;
+    let rows = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
+    rows.collect()
+}
+
+/// Keeps the positions of the passages of a saved Page that were found
+/// again where their quote stands, as after a split, so later edits move
+/// them from there. Called as changed Pages are saved, never by an
+/// operation that only reads.
+pub(crate) fn keep_passages(core: &Core, page_id: &str) -> anyhow::Result<()> {
+    let stored = stored_passages(&core.db(), page_id)?;
+    if stored.is_empty() {
+        return Ok(());
+    }
+    let open = core.live().open(page_id)?;
+    let moved: Vec<(String, Vec<u8>, Vec<u8>)> = {
+        let reading = crate::passage::Reading::of(&open.doc);
+        stored
+            .into_iter()
+            .filter_map(|(thread_id, quote, start, end)| {
+                let anchor = crate::passage::Anchor::decode(&start, &end)?;
+                match reading.place(&anchor, &quote) {
+                    crate::passage::Placed::Moved(moved) => {
+                        let (start, end) = moved.encode();
+                        Some((thread_id, start, end))
+                    }
+                    crate::passage::Placed::Kept | crate::passage::Placed::Gone => None,
+                }
+            })
+            .collect()
     };
-    let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
-    Ok(Some(Passage { quote, in_page, anchor }))
+    let db = core.db();
+    for (thread_id, start, end) in moved {
+        db.execute(
+            "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
+            rusqlite::params![start, end, thread_id],
+        )?;
+    }
+    Ok(())
 }
 
 /// The passage a new Comment starts a Thread about, with the text it quotes:
@@ -599,7 +649,11 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
         return Err(OpError::InvalidInput(format!("Quote at most {MAX_QUOTE_LENGTH} characters of the passage.")));
     }
     let open = core.live().open(&input.page_id)?;
-    let (top_blocks, found) = crate::passage::find(&open.doc, quote);
+    // Read, and let go of, before anything else waits for the database.
+    let (top_blocks, found) = {
+        let reading = crate::passage::Reading::of(&open.doc);
+        (reading.top_blocks().to_vec(), reading.find(quote))
+    };
     let (found, in_section) = match &input.section {
         None => (found, None),
         Some(heading) => {
@@ -1591,7 +1645,8 @@ mod tests {
 
     #[test]
     fn the_editor_sends_where_the_passage_is_beside_its_quote() {
-        let Engineering { core, grace, page_id, .. } = engineering();
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let area_of = |_: &Core, _: &Principal, _: &str| area_id.clone();
         written(&core, &grace, &page_id, RUNBOOK);
         let (_, found) = crate::passage::find(&core.live().open(&page_id).unwrap().doc, "it twice");
         let (start, end) = found[0].anchor.encode();
@@ -1609,11 +1664,26 @@ mod tests {
         assert_eq!(refused.message(), "Select the passage again.");
         let without_quote = NewComment { quote: None, ..from_editor(BASE64.encode(&start), "") };
         assert_eq!(add_comment(&core, &grace, without_quote).unwrap_err().message(), "Give the quote of the passage the Comment is about.");
-        let long = format!("it twice{}", " and again".repeat(MAX_QUOTE_LENGTH / 10));
-        let kept = add_comment(&core, &grace, from_editor(BASE64.encode(&start), &long)).unwrap().output;
-        let kept = kept.passage.unwrap().quote;
+        // The positions have to hold the quoted text.
+        let elsewhere = add_comment(&core, &grace, from_editor(BASE64.encode(&start), "it thrice")).unwrap_err();
+        assert_eq!(elsewhere.message(), "Select the passage again.");
+
+        // A long selection is kept, with the start of its text.
+        let long_page = page(&core, &grace, &area_of(&core, &grace, &page_id), "Long");
+        let long = format!("Start{}", " and again".repeat(MAX_QUOTE_LENGTH / 10));
+        written(&core, &grace, &long_page, &long);
+        let (_, found) = crate::passage::find(&core.live().open(&long_page).unwrap().doc, &long);
+        let (long_start, long_end) = found[0].anchor.encode();
+        let selected = NewComment {
+            page_id: long_page.clone(),
+            text: "Long.".into(),
+            quote: Some(long.clone()),
+            anchor: Some(Anchor { start: BASE64.encode(&long_start), end: BASE64.encode(&long_end) }),
+            ..NewComment::default()
+        };
+        let kept = add_comment(&core, &grace, selected).unwrap().output.passage.unwrap().quote;
         assert_eq!(kept.chars().count(), MAX_QUOTE_LENGTH);
-        assert!(kept.starts_with("it twice and again") && kept.ends_with('\u{2026}'));
+        assert!(kept.starts_with("Start and again") && kept.ends_with('\u{2026}'));
         let with_section = NewComment { section: Some("Notes".into()), ..from_editor(BASE64.encode(&start), "it twice") };
         assert_eq!(add_comment(&core, &grace, with_section).unwrap_err().message(), "Give either the anchor of the passage or its Section, not both.");
         let occurrence_alone = NewComment { anchor: None, section_occurrence: Some(2), ..from_editor(BASE64.encode(&start), "Run") };
@@ -1654,7 +1724,15 @@ mod tests {
         let thread = listed(&core, &grace, &page_id, false).threads.remove(0);
         assert_eq!(thread.passage.as_ref().map(|passage| passage.in_page), Some(true));
         assert_eq!(passage_now(&core, &page_id, &thread).as_deref(), Some("Monday after the review"));
-        // Its positions were set anew, so they hold the text themselves now.
+        // Listing only reads: the positions found again are kept once the
+        // Page is saved, and then hold the text themselves.
+        let stored = || -> Vec<u8> {
+            core.db().query_row("SELECT passage_start FROM comment_threads", [], |row| row.get(0)).unwrap()
+        };
+        let lost = stored();
+        assert_eq!(BASE64.encode(&lost) == thread.passage.as_ref().unwrap().anchor.start, false);
+        core.save_changed_pages().unwrap();
+        assert_eq!(BASE64.encode(stored()), thread.passage.as_ref().unwrap().anchor.start);
         let again = listed(&core, &grace, &page_id, false).threads.remove(0);
         assert_eq!(again.passage.unwrap().anchor.start, thread.passage.unwrap().anchor.start);
     }
