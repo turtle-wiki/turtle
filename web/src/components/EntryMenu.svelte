@@ -9,7 +9,7 @@
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
-  import { canManageAccess, copyLink, entryMenuItems, type EntryMenuItem } from '../lib/entryMenu'
+  import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { exportToFile } from '../lib/exporting'
   import { t, type MessageKey } from '../lib/i18n.svelte'
@@ -21,6 +21,7 @@
   import { areaAddress, pageAddress } from '../lib/routes'
   import { reportFailure } from '../lib/toasts'
   import { createEntry, findEntry, renameEntry } from '../lib/tree'
+  import { setTemplate, templatesFor } from '../lib/templates'
   import { moveToTrash } from '../lib/trash'
   import { collapsed } from '../lib/ui.svelte'
   import AccessDialog from './AccessDialog.svelte'
@@ -35,6 +36,9 @@
     'new-folder': 'entry_menu.new_folder',
     rename: 'entry_menu.rename',
     move: 'entry_menu.move',
+    'make-template': 'templates.make',
+    'make-workspace-template': 'templates.make_workspace',
+    'stop-template': 'templates.stop',
     access: 'entry_menu.access',
     'import-markdown': 'entry_menu.import_markdown',
     'import-confluence': 'entry_menu.import_confluence',
@@ -56,7 +60,7 @@
   let target = $state.raw<{ entry: Entry; area: Area } | null>(null)
   let pdfDialog: PdfExportDialog
   let confluenceDialog: ConfluenceImportDialog
-  type DialogPurpose = Exclude<EntryMenuItem, 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
+  type DialogPurpose = Exclude<EntryMenuItem, 'make-template' | 'make-workspace-template' | 'stop-template' | 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
   /** What the dialog asks for (its value is the Entry's title), what its button says, and what it creates. */
   const DIALOGS: Record<DialogPurpose, { label: MessageKey; action: MessageKey; kind?: Kind }> = {
     'new-page': { label: 'entry_menu.new_page_label', action: 'entry_menu.create_page', kind: 'page' },
@@ -70,7 +74,17 @@
   const groupOf = (item: EntryMenuItem) =>
     item === 'trash' ? 2 : item === 'copy-link' || item === 'share' || item === 'export-pdf' || item === 'export-markdown' ? 1 : 0
 
-  const items = $derived(target ? entryMenuItems(target.entry.kind, target.entry.role, { signedIn: !session.reader, managesAccess: canManageAccess(target.entry, target.area), shares: mayShare(target.area, !!session.demo) }) : [])
+  const items = $derived(
+    target
+      ? entryMenuItems(target.entry.kind, target.entry.role, {
+          signedIn: !session.reader,
+          managesAccess: canManageAccess(target.entry, target.area),
+          shares: mayShare(target.area, !!session.demo),
+          template: target.entry.template ?? null,
+          workspaceTemplates: makesWorkspaceTemplates(session.member?.workspace_admin ?? false, target.area),
+        })
+      : [],
+  )
 
   /** Opens the menu of an Entry beside `trigger`, with its first item focused. */
   export async function open(entry: Entry, area: Area, trigger: HTMLElement) {
@@ -116,16 +130,41 @@
       void trash(target.entry, target.area)
       return
     }
-    dialogPurpose = item
-    dialog.open(item === 'rename' ? target.entry.title : '')
+    if (item === 'make-template' || item === 'make-workspace-template' || item === 'stop-template') {
+      void markTemplate(target.entry, target.area, item === 'make-template' ? 'area' : item === 'make-workspace-template' ? 'workspace' : null)
+      return
+    }
+    void askForTitle(item, target.area)
   }
 
-  async function submit(title: string) {
+  /** Opens the dialog for a title; a new Page may start from one of the Templates its Area offers. */
+  async function askForTitle(purpose: DialogPurpose, area: Area) {
+    dialogPurpose = purpose
+    const templates = purpose === 'new-page' ? await templatesFor(area.id) : []
+    dialog.open(purpose === 'rename' && target ? target.entry.title : '', templates)
+  }
+
+  /** Makes a Page a Template, or stops it being one, and shows the change in the tree. */
+  async function markTemplate(entry: Entry, area: Area, template: 'area' | 'workspace' | null) {
+    try {
+      await setTemplate(entry.id, template)
+    } catch (caught) {
+      reportFailure(caught, t('templates.not_changed', { title: entry.title }))
+      return
+    }
+    try {
+      await navigation.loadTree(area.id)
+    } catch (caught) {
+      reportFailure(caught, t('common.tree_not_reloaded'))
+    }
+  }
+
+  async function submit(title: string, templateId?: string) {
     if (!target) return
     const { entry, area } = target
     const { kind } = shownDialog
     let created: Entry | null = null
-    if (kind) created = await createEntry(kind, { area_id: area.id, parent_id: entry.id, title })
+    if (kind) created = await createEntry(kind, { area_id: area.id, parent_id: entry.id, title, template_id: templateId })
     else await renameEntry(entry, title)
     // The new Entry is shown where it went.
     if (created) collapsed.delete(entry.id)

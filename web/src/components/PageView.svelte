@@ -251,6 +251,9 @@
               {/if}
             </span>
           {/if}
+          {#if page.template}
+            <span class="role">{t(page.template === 'workspace' ? 'templates.mark_workspace' : 'templates.mark_area')}</span>
+          {/if}
           {#if session.reader}
             <span class="role">{t('page_view.sign_in_to_change')}</span>
           {:else if !editable}

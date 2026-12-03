@@ -14,6 +14,7 @@
   import ShareDialog from '../components/ShareDialog.svelte'
   import Icon from '../components/Icon.svelte'
   import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
+  import TemplateMark from '../components/TemplateMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
@@ -34,6 +35,7 @@
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { UNDO_DURATION } from '../lib/trash'
   import { createEntry } from '../lib/tree'
+  import { templatesFor } from '../lib/templates'
   import { collapsed, ui } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
@@ -158,9 +160,14 @@
     void picked()
   }
 
+  /** Asks for the title of a new Page, and for a Template to start from when the Area offers any. */
+  async function askForNewPage() {
+    newPageDialog?.open('', await templatesFor(id))
+  }
+
   /* A new Page lands at the top of the Area. */
-  async function createPage(title: string) {
-    const page = await createEntry('page', { area_id: id, title })
+  async function createPage(title: string, templateId?: string) {
+    const page = await createEntry('page', { area_id: id, title, template_id: templateId })
     await reload()
     if (navigation.tree(id)) navigation.loadTree(id).catch(() => {})
     router.navigate(pageAddress(page.id, page.title))
@@ -208,7 +215,7 @@
         </div>
         <div class="actions">
           {#if writable}
-            <button type="button" class="btn primary" onclick={() => newPageDialog?.open()}>
+            <button type="button" class="btn primary" onclick={askForNewPage}>
               <Icon name="plus" size={14} /> {t('area_screen.new_page')}
             </button>
           {/if}
@@ -266,7 +273,7 @@
               {#if entry.kind === 'page'}
                 {@const address = pageAddress(entry.id, entry.title)}
                 <a class="label" href={address} onclick={event => router.follow(event, address)}>
-                  <span class="glyph"></span><span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
+                  <span class="glyph"></span><span class="title">{entry.title}</span>{#if entry.template}<TemplateMark template={entry.template} />{/if}{#if entry.own_grants}<OwnGrantsMark />{/if}
                 </a>
               {:else}
                 <button type="button" class="label" onclick={() => openFolder(entry)}>
@@ -283,7 +290,7 @@
         <div class="empty">
           <p>{t('area_screen.empty')}</p>
           {#if writable}
-            <button type="button" class="btn primary" onclick={() => newPageDialog?.open()}>
+            <button type="button" class="btn primary" onclick={askForNewPage}>
               <Icon name="plus" size={14} /> {t('area_screen.create_first')}
             </button>
           {/if}

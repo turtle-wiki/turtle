@@ -22,6 +22,7 @@
   import EntryMenuButton, { openFromRow } from './EntryMenuButton.svelte'
   import Icon from './Icon.svelte'
   import OwnGrantsMark from './OwnGrantsMark.svelte'
+  import TemplateMark from './TemplateMark.svelte'
 
   const {
     area,
@@ -158,7 +159,7 @@
           onclick={event => router.follow(event, address)}
         >
           <span class="glyph"></span>
-          <span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
+          <span class="title">{entry.title}</span>{#if entry.template}<TemplateMark template={entry.template} />{/if}{#if entry.own_grants}<OwnGrantsMark />{/if}
         </a>
       {/if}
       {#if entryMenuItems(entry.kind, entry.role).length > 0}

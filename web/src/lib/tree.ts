@@ -1,9 +1,14 @@
 import { call } from './ops'
 import type { Entry, Kind } from './operations.gen'
 
-/** Creates a Page or Folder at the end of its parent: the top of the Area when no parent is given. */
-export function createEntry(kind: Kind, input: { area_id: string; parent_id?: string; title: string }): Promise<Entry> {
-  return kind === 'folder' ? call('create_folder', input) : call('create_page', input)
+/**
+ * Creates a Page or Folder at the end of its parent: the top of the Area when
+ * no parent is given. A Page starts from the Template `template_id` when one
+ * is given.
+ */
+export function createEntry(kind: Kind, input: { area_id: string; parent_id?: string; title: string; template_id?: string }): Promise<Entry> {
+  const { template_id, ...entry } = input
+  return kind === 'folder' ? call('create_folder', entry) : call('create_page', template_id ? input : entry)
 }
 
 /** Renames a Page or Folder. */
