@@ -563,7 +563,7 @@ fn passage(core: &Core, db: &Connection, page_id: &str, thread_id: &str) -> Resu
 /// where the editor says it is, or where the quote occurs in the Page.
 fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<Option<(String, crate::passage::Anchor)>, OpError> {
     let Some(quote) = &input.quote else {
-        if input.anchor.is_some() || input.section.is_some() {
+        if input.anchor.is_some() || input.section.is_some() || input.section_occurrence.is_some() {
             return Err(OpError::InvalidInput("Give the quote of the passage the Comment is about.".into()));
         }
         return Ok(None);
@@ -579,6 +579,12 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
     }
     if quote.chars().count() > MAX_QUOTE_LENGTH {
         return Err(OpError::InvalidInput(format!("Quote at most {MAX_QUOTE_LENGTH} characters of the passage.")));
+    }
+    if input.section_occurrence.is_some() && input.section.is_none() {
+        return Err(OpError::InvalidInput("Give the Section whose occurrence section_occurrence counts, or leave it out.".into()));
+    }
+    if input.anchor.is_some() && input.section.is_some() {
+        return Err(OpError::InvalidInput("Give either the anchor of the passage or its Section, not both.".into()));
     }
     if let Some(anchor) = &input.anchor {
         let decoded = BASE64
@@ -1602,6 +1608,13 @@ mod tests {
         assert_eq!(refused.message(), "Select the passage again.");
         let without_quote = NewComment { quote: None, ..from_editor(BASE64.encode(&start), "") };
         assert_eq!(add_comment(&core, &grace, without_quote).unwrap_err().message(), "Give the quote of the passage the Comment is about.");
+        let with_section = NewComment { section: Some("Notes".into()), ..from_editor(BASE64.encode(&start), "it twice") };
+        assert_eq!(add_comment(&core, &grace, with_section).unwrap_err().message(), "Give either the anchor of the passage or its Section, not both.");
+        let occurrence_alone = NewComment { anchor: None, section_occurrence: Some(2), ..from_editor(BASE64.encode(&start), "Run") };
+        assert_eq!(
+            add_comment(&core, &grace, occurrence_alone).unwrap_err().message(),
+            "Give the Section whose occurrence section_occurrence counts, or leave it out."
+        );
     }
 
     #[test]
