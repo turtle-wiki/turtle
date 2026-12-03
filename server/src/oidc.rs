@@ -217,7 +217,8 @@ fn check_issuer(issuer: &str) -> anyhow::Result<()> {
 /// Whether an endpoint the discovery document names may be used: https, or
 /// http on a loopback address when the issuer is one too.
 fn usable_endpoint(issuer: &str, endpoint: &str) -> bool {
-    if endpoint.contains('#') || endpoint.chars().any(char::is_whitespace) {
+    // An address that is not ASCII cannot be sent as a redirect's Location.
+    if !endpoint.is_ascii() || endpoint.contains('#') || endpoint.chars().any(char::is_whitespace) {
         return false;
     }
     if let Some(rest) = endpoint.strip_prefix("https://") {
@@ -711,6 +712,8 @@ pub fn return_path(asked: Option<&str>) -> String {
             && !path.starts_with("//")
             && !path.starts_with("/\\")
             && path.len() <= 2048
+            // Only ASCII can go into a redirect's Location; a browser's own paths are percent-encoded.
+            && path.is_ascii()
             && !path.chars().any(|c| c.is_control() || c == '\\')
     });
     inside.unwrap_or("/").to_string()

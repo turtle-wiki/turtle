@@ -305,6 +305,8 @@ fn only_a_path_inside_this_turtle_is_returned_to() {
         (Some("/\\evil.example.org"), "/"),
         (Some("/ok\r\nSet-Cookie: x=1"), "/"),
         (Some("relative"), "/"),
+        (Some("/p/b\u{fc}cher"), "/"),
+        (Some("/p/b%C3%BCcher"), "/p/b%C3%BCcher"),
     ] {
         assert_eq!(return_path(asked), landing, "{asked:?}");
     }
