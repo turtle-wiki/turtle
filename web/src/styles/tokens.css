@@ -12,7 +12,8 @@
  * The palette is monochrome with one accent, a sage green. Colour appears
  * only where it means something: where you are and what has the focus
  * (--color-accent, --color-focus), the people editing a Page
- * (--color-person-*), an Agent's change (--color-agent), which Area
+ * (--color-person-*), an Agent's change (--color-agent), a passage
+ * someone commented on (--color-comment), which Area
  * something is in (--color-area-*), and the kind of a callout
  * (--color-callout-*).
  */
@@ -46,6 +47,10 @@
   --color-focus-soft: light-dark(rgb(79 115 86 / 0.16), rgb(156 196 162 / 0.22));
   --color-agent: light-dark(#0f7b6c, #3fbfa8);
   --color-agent-soft: light-dark(rgb(15 123 108 / 0.1), rgb(63 191 168 / 0.14));
+  /* A passage an open Thread is about: underlined and tinted, stronger while it is the one chosen. */
+  --color-comment: light-dark(#a86b0c, #e0b04f);
+  --color-comment-soft: light-dark(rgb(232 170 50 / 0.2), rgb(224 176 79 / 0.16));
+  --color-comment-chosen: light-dark(rgb(232 170 50 / 0.42), rgb(224 176 79 / 0.36));
   /* How strongly another person's selection is tinted in their colour. */
   --mix-selection: 18%;
   /* A bar that stays at the top while the Page scrolls beneath it. */

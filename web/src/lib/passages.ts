@@ -13,7 +13,7 @@ import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { relativePositionToAbsolutePosition, ySyncPluginKey } from '@tiptap/y-tiptap'
+import { relativePositionToAbsolutePosition, ySyncPluginKey, type ProsemirrorMapping } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import type { Anchor } from './operations.gen'
 
@@ -126,14 +126,12 @@ function textBetween(doc: Node, from: number, to: number) {
   return { start, end }
 }
 
-type Mapping = Map<Y.AbstractType<unknown>, Node | Node[]>
-
 /**
  * A relative position at a place in running text: sticking to the character
  * after it (`assoc` 0), as a passage's start does, or to the one before it
  * (`assoc` -1), as its end does.
  */
-function relativeAt(doc: Node, mapping: Mapping, position: number, assoc: 0 | -1): Y.RelativePosition | null {
+function relativeAt(doc: Node, mapping: ProsemirrorMapping, position: number, assoc: 0 | -1): Y.RelativePosition | null {
   const $position = doc.resolve(position)
   const block = $position.parent
   let element: Y.XmlElement | null = null

@@ -11,11 +11,12 @@
   import * as Y from 'yjs'
   import { attach } from '../lib/attachments'
   import { beginAgentChange, endAgentChange, unmarkAgentChange } from '../lib/agent-changes'
+  import { choosePassage, placedPassages, showPassages } from '../lib/passages'
   import { ask } from '../lib/confirm.svelte'
   import { t, locale } from '../lib/i18n.svelte'
   import { Connection, type ChangingAgent, type Status } from '../lib/connection'
   import { call } from '../lib/ops'
-  import type { Attachment, Page } from '../lib/operations.gen'
+  import type { Anchor, Attachment, Page, Thread } from '../lib/operations.gen'
   import { currentPerson, type Present } from '../lib/person'
   import { router } from '../lib/router.svelte'
   import { areaAddress, pageAddress } from '../lib/routes'
@@ -29,6 +30,7 @@
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
   import MarkdownView from './MarkdownView.svelte'
+  import PassageComment from './PassageComment.svelte'
   import People from './People.svelte'
   import Tags from './Tags.svelte'
   import Toolbar from './Toolbar.svelte'
@@ -65,6 +67,74 @@
 
   let attachments = $state<Attachment[]>([])
   let comments = $state<Comments>()
+  /** The Threads as last loaded, for the passages of the open ones to be highlighted. */
+  let threads = $state.raw<Thread[]>([])
+  /** The Threads whose passage the editor finds in the Page now. */
+  let placed = $state.raw<ReadonlySet<string> | null>(null)
+
+  $effect(() => {
+    const running = editor
+    if (!running || running.isDestroyed) return
+    const passages = threads.flatMap(thread =>
+      thread.passage && thread.resolved_at == null ? [{ threadId: thread.id, anchor: thread.passage.anchor }] : [],
+    )
+    running.view.dispatch(showPassages(running.state, passages))
+  })
+
+  // Whether a passage is still in the Page changes as anyone edits it.
+  $effect(() => {
+    const running = editor
+    if (!running) return
+    const update = () => {
+      const now = placedPassages(running.state).map(passage => passage.threadId)
+      if (!placed || now.length !== placed.size || now.some(threadId => !placed?.has(threadId))) placed = new Set(now)
+    }
+    update()
+    running.on('transaction', update)
+    return () => void running.off('transaction', update)
+  })
+
+  /** How long a chosen passage stays brought out. */
+  const PASSAGE_CHOSEN_MS = 2_400
+  let unchoosing: ReturnType<typeof setTimeout> | undefined
+
+  /** Brings out a Thread's passage in the Page and scrolls to it. */
+  function showPassage(threadId: string) {
+    const running = editor
+    const passage = running && placedPassages(running.state).find(placedPassage => placedPassage.threadId === threadId)
+    if (!running || !passage) return
+    running.view.dispatch(choosePassage(running.state, threadId))
+    const { node } = running.view.domAtPos(passage.from)
+    ;(node instanceof Element ? node : node.parentElement)?.scrollIntoView({ block: 'center' })
+    clearTimeout(unchoosing)
+    unchoosing = setTimeout(() => {
+      if (!running.isDestroyed) running.view.dispatch(choosePassage(running.state, null))
+    }, PASSAGE_CHOSEN_MS)
+  }
+
+  /** A highlighted passage was chosen: its Thread shows, and the passage stays brought out a moment. */
+  function passageChosen(threadId: string) {
+    comments?.show(threadId)
+    const running = editor
+    if (!running) return
+    running.view.dispatch(choosePassage(running.state, threadId))
+    clearTimeout(unchoosing)
+    unchoosing = setTimeout(() => {
+      if (!running.isDestroyed) running.view.dispatch(choosePassage(running.state, null))
+    }, PASSAGE_CHOSEN_MS)
+  }
+
+  /** Starts a Thread about a passage. */
+  async function commentOnPassage(text: string, passage: { anchor: Anchor; quote: string }) {
+    try {
+      await call('add_comment', { page_id: id, text, thread_id: null, quote: passage.quote, anchor: passage.anchor })
+      await comments?.load()
+      return true
+    } catch (caught) {
+      reportFailure(caught, t('comments.not_written'))
+      return false
+    }
+  }
 
   function loadAttachments() {
     call('list_attachments', { id })
@@ -177,6 +247,7 @@
   })
 
   onDestroy(() => {
+    clearTimeout(unchoosing)
     timers.forEach(clearTimeout)
     connection.close()
     doc.destroy()
@@ -277,7 +348,22 @@
       <!-- The editor starts only once the stored content is here, so it never
            writes into an empty Page that is about to be filled. -->
       {#if loaded}
-        <Editor {doc} {connection} {person} {editable} pageId={id} attach={attachFile} onready={started => (editor = started)} />
+        <div class="content">
+          <Editor
+            {doc}
+            {connection}
+            {person}
+            {editable}
+            pageId={id}
+            attach={attachFile}
+            onpassage={passageChosen}
+            onready={started => (editor = started)}
+          />
+          <!-- Anyone signed in who reads the Page can comment on a passage of it. -->
+          {#if editor && !session.reader}
+            <PassageComment {editor} onsend={commentOnPassage} />
+          {/if}
+        </div>
       {/if}
 
       <Attachments {attachments} writable={editable} onattach={files => files.forEach(file => void attachFile(file))}
@@ -286,7 +372,7 @@
 
       <!-- Comments come last, and only to those signed in: they carry names. -->
       {#if !session.reader}
-        <Comments bind:this={comments} pageId={id} />
+        <Comments bind:this={comments} pageId={id} {placed} onthreads={loaded => (threads = loaded)} onpassage={showPassage} />
       {/if}
     </div>
 
@@ -385,6 +471,11 @@
 
   .head {
     margin-bottom: var(--space-8);
+  }
+
+  /* What is offered on a selected passage lies over the content. */
+  .content {
+    position: relative;
   }
 
   .title {

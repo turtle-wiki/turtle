@@ -173,8 +173,8 @@ impl Flat {
                     .collect::<String>()
                     .chars()
                     .collect();
-                let branch = BranchPtr::from(AsRef::<yrs::branch::Branch>::as_ref(&text));
-                self.texts.insert(branch, (self.chars.len(), text, chars.clone()));
+                let key = BranchPtr::from(AsRef::<yrs::branch::Branch>::as_ref(&text));
+                self.texts.insert(key, (self.chars.len(), text, chars.clone()));
                 self.chars.extend(chars);
             }
             XmlOut::Element(element) if INLINE_ELEMENTS.contains(&element.tag().as_ref()) => {
