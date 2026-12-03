@@ -16,9 +16,19 @@
 
   $effect(() => {
     const [id, area] = [pageId, areaId]
+    // An answer for a Page or Area already left behind is ignored, so the
+    // one asked for last is the one shown, whichever arrives last.
+    let current = true
     call('list_backlinks', { page_id: id })
-      .then(found => (backlinks = listed(found.pages, area)))
-      .catch(caught => reportFailure(caught, t('backlinks.not_loaded')))
+      .then(found => {
+        if (current) backlinks = listed(found.pages, area)
+      })
+      .catch(caught => {
+        if (current) reportFailure(caught, t('backlinks.not_loaded'))
+      })
+    return () => {
+      current = false
+    }
   })
 </script>
 
