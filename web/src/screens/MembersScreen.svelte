@@ -200,7 +200,7 @@
             <ProfilePicture name={member.name} picture={member.picture} />
             <div class="item">
               <span class="item-name">{member.name}</span>
-              <small class="hint">{[member.email, member.guest && 'Guest', member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated', member.personal_area_to_hand_over && 'Personal Area holds Pages'].filter(Boolean).join(' · ')}</small>
+              <small class="hint">{[member.email, member.guest && 'Guest', member.workspace_admin && 'Workspace Admin', !member.active && 'Deactivated', member.personal_area_to_hand_over && 'Personal Area holds Pages or Folders'].filter(Boolean).join(' · ')}</small>
             </div>
           </div>
           {#if member.active}
