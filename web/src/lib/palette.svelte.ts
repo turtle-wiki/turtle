@@ -69,6 +69,9 @@ function storeRecent(recent: CommandId[]) {
   }
 }
 
+/** The commands run last, shared by every palette: the sidebar's and the search screen's are on the screen at once. */
+let recent = $state.raw<CommandId[]>(storedRecent())
+
 /** The open Page as its Area's tree has it, with the Role held on it, or the Area on the screen. */
 function context(): Context {
   const route = router.route
@@ -265,7 +268,6 @@ export function commandPalette(field: { readonly value: string; set(value: strin
   let error = $state<string | null>(null)
   let busy = $state(false)
   let marked = $state(0)
-  let recent = $state.raw<CommandId[]>(storedRecent())
 
   const filter = $derived(commandFilter(field.value))
   const active = $derived(step !== null || filter !== null)
