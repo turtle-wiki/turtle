@@ -6,7 +6,15 @@ import type { Piece, Profile } from './operations.gen'
  * `javascript:` address, is shown as plain text.
  */
 export function followable(address: string): string | null {
-  if (address.startsWith('/') && !address.startsWith('//')) return address
+  // A browser reads `//host` and `/\host` as another site; the address must stay on this one.
+  if (address.startsWith('/')) {
+    const here = 'https://turtle.invalid'
+    try {
+      return new URL(address, here).origin === here ? address : null
+    } catch {
+      return null
+    }
+  }
   try {
     const { protocol } = new URL(address)
     return protocol === 'https:' || protocol === 'http:' || protocol === 'mailto:' ? address : null
