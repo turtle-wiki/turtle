@@ -114,12 +114,18 @@
   // Someone reading a Public Turtle without an account has no name; Turtle passes on no presence of theirs.
   const person = currentPerson(session.member?.name ?? t('page_view.unknown_person'), session.member?.id)
   const doc = new Y.Doc()
+  let missedComments = false
   const connection = new Connection(
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${encodeURIComponent(id)}`,
     doc,
     next => {
-      // Comments changed while the connection was away were not heard of.
-      if (next === 'connected' && status === 'disconnected') void comments?.load()
+      // Comments changed while the connection was away were not heard of. It
+      // reconnects through 'connecting', so the drop is remembered until then.
+      if (next === 'disconnected') missedComments = true
+      if (next === 'connected' && missedComments) {
+        missedComments = false
+        void comments?.load()
+      }
       status = next
       if (next === 'disconnected') ondisconnect()
     },
