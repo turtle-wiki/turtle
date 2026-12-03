@@ -493,6 +493,10 @@ impl Provider {
         let mut response =
             sent.map_err(|error| Failure::new(Problem::Unreachable, format!("calling the token endpoint failed: {error}")))?;
         let status = response.status();
+        if status.is_server_error() {
+            // A provider that is down often answers with a page, not JSON.
+            return Err(Failure::new(Problem::Unreachable, format!("the token endpoint answered {status}")));
+        }
         let answer: serde_json::Value = response.body_mut().with_config().limit(LARGEST_ANSWER).read_json().map_err(|error| {
             Failure::new(Problem::Failed, format!("the token endpoint answered {status} with something other than JSON: {error}"))
         })?;

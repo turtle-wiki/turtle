@@ -327,3 +327,13 @@ async fn starting_endless_sign_ins_keeps_nobody_else_from_signing_in() {
 
     assert_eq!(identity.subject, "subject-ada");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_endpoint_that_is_down_is_said_to_be_unreachable() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_for(&fake);
+
+    let refused = sign_in(&provider, &fake, ada(), Flaw::TokenEndpointDown).await.unwrap_err();
+
+    assert_eq!(refused.problem, Problem::Unreachable);
+}

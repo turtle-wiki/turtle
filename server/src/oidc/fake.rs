@@ -71,6 +71,9 @@ pub enum Flaw {
     Es256,
     /// Without a key ID.
     NoKeyId,
+    /// The token endpoint answers 503 with a page, as a proxy in front of a
+    /// provider that is down does.
+    TokenEndpointDown,
 }
 
 #[derive(Debug)]
@@ -239,6 +242,9 @@ async fn token(State(inner): State<Arc<Mutex<Inner>>>, headers: HeaderMap, Form(
         return refuse("invalid_grant");
     };
     inner.used_codes.insert(code);
+    if issued.flaw == Flaw::TokenEndpointDown {
+        return (StatusCode::SERVICE_UNAVAILABLE, "<html>Service Unavailable</html>").into_response();
+    }
     let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(get("code_verifier").as_bytes()));
     if challenge != issued.challenge || get("redirect_uri") != issued.redirect_uri {
         return refuse("invalid_grant");
