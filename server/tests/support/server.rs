@@ -433,12 +433,14 @@ async fn launch(
     (process, addr)
 }
 
-const OIDC_SETTINGS: [&str; 5] = [
+const OIDC_SETTINGS: [&str; 7] = [
     "TURTLE_OIDC_ISSUER",
     "TURTLE_OIDC_CLIENT_ID",
     "TURTLE_OIDC_CLIENT_SECRET",
     "TURTLE_OIDC_NAME",
     "TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED",
+    "TURTLE_OIDC_GROUPS_CLAIM",
+    "TURTLE_OIDC_EXTRA_SCOPES",
 ];
 
 fn owned(env: &[(&str, &str)]) -> Vec<(String, String)> {

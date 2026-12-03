@@ -329,11 +329,20 @@ Workspace Admin; absent for anyone else. */
   /** By name. */
   members: GroupMember[]
   name: string
+  /** The provider's name or ID for the group at the Identity Provider
+this Group is tied to, if it is. Its Members then come from the
+provider each time someone signs in through it, and are not changed
+by hand. */
+  provider_group?: string | null
 }
 
 export type GroupList = {
   /** By name. */
   groups: Group[]
+  /** The name of the Identity Provider a Group can be tied to, when it
+sends people's groups. Only for a Workspace Admin; absent for anyone
+else, and when no Group can be tied. */
+  identity_provider?: string | null
 }
 
 export type GroupMember = {
@@ -1425,6 +1434,17 @@ included. Absent for content that is in no Page yet. */
     input: {
       group_id: string
       member_id: string
+    }
+    output: Group
+  }
+  /** Ties a Group to a group at the Identity Provider, by the provider's name or ID for it: from then on its Members come from the provider, each time someone signs in through it, and are not changed by hand. The Members it has stay until each next signs in. Two Groups cannot be tied to the same group. With provider_group null the Group is untied again: its Members stay and are changed by hand from then on. A Group can be tied only when the provider sends people's groups. Only for a Workspace Admin. */
+  tie_group: {
+    input: {
+      id: string
+      /** The provider's name or ID for the group, exactly as its ID tokens
+list it, such as `staff` or an Entra ID object ID. Null unties the
+Group. */
+      provider_group?: string | null
     }
     output: Group
   }

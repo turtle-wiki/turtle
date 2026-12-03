@@ -44,6 +44,10 @@ pub struct ProviderSettings {
     /// trusted, for a provider that never sends it but controls every
     /// address itself, such as a single-tenant Microsoft Entra ID.
     pub trust_email_without_verified: bool,
+    /// The ID token claim that lists the groups someone is in at the
+    /// provider, such as `groups`. Without it, no Group can be tied to the
+    /// provider and signing in changes no Group.
+    pub groups_claim: Option<String>,
 }
 
 /// What the sign-in screen is told about the Identity Provider.
@@ -226,6 +230,11 @@ pub struct ProviderIdentity {
     /// What the provider says about the address: `None` when it says nothing.
     pub email_verified: Option<bool>,
     pub name: Option<String>,
+    /// What the groups claim lists: `None` when the settings name no such
+    /// claim or the token does not hold it, which is not the same as an
+    /// empty list. Entra ID leaves the claim out for someone in very many
+    /// groups, and taking that for "in no group" would take access away.
+    pub groups: Option<Vec<String>>,
 }
 
 /// Why someone the provider vouched for does not get in. Each says what to
@@ -267,6 +276,9 @@ pub struct Admitted {
 ///
 /// Steps 2 to 4 trust the address only when the provider vouches for it,
 /// so nobody takes over an account by claiming its address at the provider.
+///
+/// When the settings name a groups claim, the Groups tied to the provider
+/// are then brought in line with it, in the same transaction.
 pub fn admit(core: &Core, identity: ProviderIdentity) -> Result<Admitted, Refusal> {
     let trusted = trusted_email(core, &identity);
     let now = core.now();
@@ -309,9 +321,26 @@ pub fn admit(core: &Core, identity: ProviderIdentity) -> Result<Admitted, Refusa
             id
         }
     };
+    let groups_changed = follow_provider_groups(core, &transaction, &member_id, identity.groups.as_deref())?;
     let session_secret = start_provider_session(core, &transaction, &member_id)?;
     transaction.commit()?;
+    if groups_changed {
+        core.access_changed();
+    }
     Ok(Admitted { session_secret })
+}
+
+/// Puts someone who signed in through the provider into the Groups tied to
+/// what its groups claim lists and takes them out of the other tied ones.
+/// A token without the claim changes nothing. Returns whether anything
+/// changed.
+fn follow_provider_groups(core: &Core, db: &Connection, member_id: &str, groups: Option<&[String]>) -> Result<bool, OpError> {
+    let Some(claim) = core.identity_provider().and_then(|provider| provider.groups_claim.as_deref()) else { return Ok(false) };
+    let Some(groups) = groups else {
+        eprintln!("the ID token of account {member_id} holds no {claim} claim, so the Groups they are in stay as they were");
+        return Ok(false);
+    };
+    Ok(super::groups::follow_provider(db, member_id, groups)?)
 }
 
 /// The address in the ID token, if the provider vouches for it: it says
@@ -409,7 +438,7 @@ mod tests {
     const ISSUER: &str = "https://id.example.org";
 
     fn provider(trust_email_without_verified: bool) -> ProviderSettings {
-        ProviderSettings { name: "Example ID".into(), issuer: ISSUER.into(), trust_email_without_verified }
+        ProviderSettings { name: "Example ID".into(), issuer: ISSUER.into(), trust_email_without_verified, groups_claim: None }
     }
 
     fn with_provider() -> TestCore {
@@ -425,6 +454,7 @@ mod tests {
             email: Some(email.into()),
             email_verified: Some(true),
             name: Some("Grace Hopper".into()),
+            groups: None,
         }
     }
 
@@ -785,6 +815,229 @@ mod tests {
         let joining = crate::ops::members::Joining { secret, name: "New".into(), password: "correct horse battery".into() };
         let refused = crate::ops::members::accept_invitation(&core, &Principal::Anonymous, None, joining).unwrap_err();
         assert_eq!(refused.message(), "Members sign in with Example ID here, not with a password.");
+    }
+
+    mod groups_from_the_provider {
+        use super::*;
+        use crate::ops::grants::{set_grant, GrantHolder, SetGrant};
+        use crate::ops::groups::{
+            add_group_member, create_group, get_group, list_groups, remove_group_member, tie_group, Group, GroupId, GroupMembership,
+            NewGroup, TieGroup,
+        };
+
+        /// Whether `who` sees the Area.
+        fn reaches(core: &Core, who: &Principal, area_id: &str) -> bool {
+            crate::ops::areas::list_areas(core, who, Nothing {}).unwrap().output.areas.iter().any(|area| area.id == area_id)
+        }
+
+        /// A Workspace whose provider lists people's groups in `groups`,
+        /// with Ada, its Workspace Admin, and Grace, a Member.
+        fn workspace() -> (TestCore, Principal) {
+            let mut core = fresh();
+            core.core.set_identity_provider(Some(ProviderSettings { groups_claim: Some("groups".into()), ..provider(false) }));
+            let admin = ada(&core);
+            member(&core, "Grace", false);
+            (core, admin)
+        }
+
+        fn in_groups(subject: &str, email: &str, groups: Option<&[&str]>) -> ProviderIdentity {
+            ProviderIdentity { groups: groups.map(|groups| groups.iter().map(|group| group.to_string()).collect()), ..person(subject, email) }
+        }
+
+        fn grace_in(groups: Option<&[&str]>) -> ProviderIdentity {
+            in_groups("subject-grace", "member-grace@example.org", groups)
+        }
+
+        fn group_called(core: &Core, admin: &Principal, name: &str, tied_to: Option<&str>) -> Group {
+            let group = create_group(core, admin, NewGroup { name: name.into() }).unwrap().output;
+            match tied_to {
+                Some(value) => tie(core, admin, &group, Some(value)).unwrap(),
+                None => group,
+            }
+        }
+
+        fn tie(core: &Core, admin: &Principal, group: &Group, value: Option<&str>) -> Result<Group, OpError> {
+            tie_group(core, admin, TieGroup { id: group.id.clone(), provider_group: value.map(String::from) }).map(|reply| reply.output)
+        }
+
+        /// The names of the Members in a Group.
+        fn members(core: &Core, admin: &Principal, group: &Group) -> Vec<String> {
+            let group = get_group(core, admin, GroupId { id: group.id.clone() }).unwrap().output;
+            group.members.into_iter().map(|member| member.name).collect()
+        }
+
+        fn membership(group: &Group, member_id: &str) -> GroupMembership {
+            GroupMembership { group_id: group.id.clone(), member_id: member_id.into() }
+        }
+
+        #[test]
+        fn signing_in_puts_a_member_into_the_tied_groups_the_claim_lists_and_takes_them_out_of_the_others_with_their_access() {
+            let (core, admin) = workspace();
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+            let design = group_called(&core, &admin, "Design", Some("design-team"));
+            let area = create_area(&core, &admin, NewArea { name: "Engineering".into() }).unwrap().output.id;
+            let grant = SetGrant { area_id: area.clone(), entry_id: None, holder: GrantHolder::Group { group_id: platform.id.clone() }, role: Role::Write };
+            set_grant(&core, &admin, grant).unwrap();
+            let mut watching = core.watch_access();
+
+            let grace = admitted(&core, grace_in(Some(&["platform-team", "unknown-team"])));
+
+            assert_eq!(members(&core, &admin, &platform), ["Grace"]);
+            assert!(members(&core, &admin, &design).is_empty());
+            assert!(reaches(&core, &grace, &area));
+            assert!(watching.has_changed().unwrap(), "open editors check their access again");
+            watching.mark_unchanged();
+
+            admitted(&core, grace_in(Some(&["design-team"])));
+
+            assert!(members(&core, &admin, &platform).is_empty());
+            assert_eq!(members(&core, &admin, &design), ["Grace"]);
+            assert!(!reaches(&core, &grace, &area));
+            assert!(watching.has_changed().unwrap());
+        }
+
+        #[test]
+        fn a_token_without_the_claim_changes_nothing_and_an_empty_claim_takes_a_member_out_of_every_tied_group() {
+            let (core, admin) = workspace();
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+            admitted(&core, grace_in(Some(&["platform-team"])));
+
+            admitted(&core, grace_in(None));
+            assert_eq!(members(&core, &admin, &platform), ["Grace"]);
+
+            admitted(&core, grace_in(Some(&[])));
+            assert!(members(&core, &admin, &platform).is_empty());
+        }
+
+        #[test]
+        fn groups_that_are_not_tied_are_never_changed_by_signing_in() {
+            let (core, admin) = workspace();
+            let by_hand = group_called(&core, &admin, "Reviewers", None);
+            let other = group_called(&core, &admin, "Writers", None);
+            add_group_member(&core, &admin, membership(&by_hand, "member-grace")).unwrap();
+
+            admitted(&core, grace_in(Some(&["Writers", "Reviewers"])));
+            admitted(&core, grace_in(Some(&[])));
+
+            assert_eq!(members(&core, &admin, &by_hand), ["Grace"]);
+            assert!(members(&core, &admin, &other).is_empty());
+        }
+
+        #[test]
+        fn values_are_compared_exactly() {
+            let (core, admin) = workspace();
+            let platform = group_called(&core, &admin, "Platform", Some("Platform-Team"));
+
+            admitted(&core, grace_in(Some(&["platform-team", "Platform-Team "])));
+
+            assert!(members(&core, &admin, &platform).is_empty());
+        }
+
+        #[test]
+        fn a_guest_who_signs_in_with_a_matching_claim_is_in_no_group() {
+            let (core, admin) = workspace();
+            guest(&core, "Gus");
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+
+            admitted(&core, in_groups("subject-gus", "guest-gus@example.org", Some(&["platform-team"])));
+
+            assert!(members(&core, &admin, &platform).is_empty());
+        }
+
+        #[test]
+        fn someone_new_from_an_allowed_domain_is_put_into_their_groups_at_once() {
+            let (core, admin) = workspace();
+            allow(&core, &admin, &["example.org"]);
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+
+            admitted(&core, in_groups("subject-lin", "lin@example.org", Some(&["platform-team"])));
+
+            assert_eq!(members(&core, &admin, &platform), ["Grace Hopper"]);
+        }
+
+        #[test]
+        fn without_the_groups_claim_setting_no_group_can_be_tied_and_signing_in_changes_no_group() {
+            let core = with_provider();
+            let admin = ada(&core);
+            member(&core, "Grace", false);
+            let platform = group_called(&core, &admin, "Platform", None);
+            add_group_member(&core, &admin, membership(&platform, "member-grace")).unwrap();
+
+            let refused = tie(&core, &admin, &platform, Some("platform-team")).unwrap_err();
+            assert_eq!(refused.kind(), "conflict");
+            assert_eq!(list_groups(&core, &admin, Nothing {}).unwrap().output.identity_provider, None, "no screen offers tying");
+
+            admitted(&core, grace_in(Some(&[])));
+            assert_eq!(members(&core, &admin, &platform), ["Grace"]);
+        }
+
+        #[test]
+        fn the_members_of_a_tied_group_are_not_changed_by_hand_until_it_is_untied_and_they_stay() {
+            let (core, admin) = workspace();
+            member(&core, "Ken", false);
+            let platform = group_called(&core, &admin, "Platform", None);
+            add_group_member(&core, &admin, membership(&platform, "member-ken")).unwrap();
+            let tied = tie(&core, &admin, &platform, Some("platform-team")).unwrap();
+            assert_eq!(tied.provider_group.as_deref(), Some("platform-team"));
+            assert_eq!(tied.members.len(), 1, "who was in it stays until they next sign in");
+
+            for refused in [
+                add_group_member(&core, &admin, membership(&platform, "member-grace")).unwrap_err(),
+                remove_group_member(&core, &admin, membership(&platform, "member-ken")).unwrap_err(),
+            ] {
+                assert_eq!(refused.kind(), "conflict");
+                assert_eq!(
+                    refused.message(),
+                    "The Members of Platform come from the Identity Provider each time someone signs in through it. Untie the Group to change them by hand."
+                );
+            }
+            admitted(&core, grace_in(Some(&["platform-team"])));
+
+            let untied = tie(&core, &admin, &platform, None).unwrap();
+            assert_eq!(untied.provider_group, None);
+            assert_eq!(members(&core, &admin, &platform), ["Grace", "Ken"]);
+            remove_group_member(&core, &admin, membership(&platform, "member-ken")).unwrap();
+            admitted(&core, grace_in(Some(&[])));
+            assert_eq!(members(&core, &admin, &platform), ["Grace"], "an untied Group no longer follows the provider");
+        }
+
+        #[test]
+        fn a_second_group_cannot_be_tied_to_a_value_already_used() {
+            let (core, admin) = workspace();
+            group_called(&core, &admin, "Platform", Some("platform-team"));
+            let design = group_called(&core, &admin, "Design", None);
+
+            let refused = tie(&core, &admin, &design, Some(" platform-team ")).unwrap_err();
+            assert_eq!(
+                (refused.kind(), refused.message()),
+                ("conflict", "Platform is already tied to platform-team. A group at the Identity Provider fills one Group only.")
+            );
+            // Another case is another value.
+            assert_eq!(tie(&core, &admin, &design, Some("Platform-Team")).unwrap().provider_group.as_deref(), Some("Platform-Team"));
+            assert_eq!(tie(&core, &admin, &design, Some("  ")).unwrap_err().kind(), "invalid_input");
+        }
+
+        #[test]
+        fn only_a_workspace_admin_ties_a_group_and_only_they_are_told_it_can_be() {
+            let (core, admin) = workspace();
+            let platform = group_called(&core, &admin, "Platform", None);
+            let ken = member(&core, "Ken", false);
+
+            assert_eq!(tie(&core, &ken, &platform, Some("platform-team")).unwrap_err().kind(), "not_permitted");
+            assert_eq!(tie(&core, &ken, &platform, None).unwrap_err().kind(), "not_permitted");
+            assert_eq!(list_groups(&core, &admin, Nothing {}).unwrap().output.identity_provider.as_deref(), Some("Example ID"));
+            assert_eq!(list_groups(&core, &ken, Nothing {}).unwrap().output.identity_provider, None);
+        }
+
+        #[test]
+        fn a_tied_group_can_be_untied_after_the_groups_claim_setting_is_gone() {
+            let (mut core, admin) = workspace();
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+            core.core.set_identity_provider(Some(provider(false)));
+
+            assert_eq!(tie(&core, &admin, &platform, None).unwrap().provider_group, None);
+            add_group_member(&core, &admin, membership(&platform, "member-grace")).unwrap();
+        }
     }
 
     #[test]

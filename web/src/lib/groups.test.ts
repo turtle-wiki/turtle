@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addableMembers, deleteGroupMessage, memberCount, withGroup } from './groups'
+import { addableMembers, deleteGroupMessage, filledByHand, memberCount, tieGroupMessage, withGroup } from './groups'
 import type { Group, MemberEntry } from './operations.gen'
 
 const platform: Group = {
@@ -40,5 +40,21 @@ describe('whom a Group can take in', () => {
   it('is every active Member not in it yet, never a Guest', () => {
     const members = [person('ken'), person('lin'), person('gus', { guest: true }), person('old', { active: false })]
     expect(addableMembers(platform, members).map(member => member.id)).toEqual(['lin'])
+  })
+})
+
+describe('tying a Group to the Identity Provider', () => {
+  it('says that the Members in it stay until each next signs in', () => {
+    const decides = 'From then on Acme ID decides who is in it, each time someone signs in with it, and nobody changes its Members by hand.'
+    expect(tieGroupMessage(platform, 'Acme ID')).toBe(`The Member in it now stays until each next signs in with Acme ID. ${decides}`)
+    const two = { ...platform, members: [...platform.members, { id: 'lin', name: 'Lin', active: true }] }
+    expect(tieGroupMessage(two, 'Acme ID')).toBe(`The 2 Members in it now stay until each next signs in with Acme ID. ${decides}`)
+    expect(tieGroupMessage({ ...platform, members: [] }, 'Acme ID')).toBe(decides)
+  })
+
+  it('leaves its Members to the provider', () => {
+    expect(filledByHand(platform)).toBe(true)
+    expect(filledByHand({ ...platform, provider_group: null })).toBe(true)
+    expect(filledByHand({ ...platform, provider_group: 'platform-team' })).toBe(false)
   })
 })

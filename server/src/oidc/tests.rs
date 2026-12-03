@@ -1,5 +1,6 @@
 use super::fake::{decode, FakeProvider, Flaw, Person, CLIENT_ID, CLIENT_SECRET};
 use super::*;
+use serde_json::{json, Value};
 
 const PUBLIC_URL: &str = "https://turtle.example.org";
 
@@ -10,6 +11,8 @@ fn env_for(issuer: &str) -> OidcEnv {
         client_secret: Some(CLIENT_SECRET.into()),
         name: Some("Example ID".into()),
         trust_email_without_verified: None,
+        groups_claim: None,
+        extra_scopes: None,
     }
 }
 
@@ -18,8 +21,17 @@ fn public_url() -> PublicUrl {
 }
 
 fn provider_for(fake: &FakeProvider) -> Arc<Provider> {
-    let settings = from_settings(&env_for(&fake.issuer), Some(&public_url())).unwrap().expect("a provider is set up");
+    provider_with(&env_for(&fake.issuer))
+}
+
+fn provider_with(env: &OidcEnv) -> Arc<Provider> {
+    let settings = from_settings(env, Some(&public_url())).unwrap().expect("a provider is set up");
     Arc::new(Provider::new(settings, &public_url()))
+}
+
+/// A provider whose ID tokens list people's groups in `groups`.
+fn provider_with_groups(fake: &FakeProvider) -> Arc<Provider> {
+    provider_with(&OidcEnv { groups_claim: Some("groups".into()), ..env_for(&fake.issuer) })
 }
 
 fn ada() -> Person {
@@ -59,6 +71,7 @@ async fn someone_the_provider_signs_in_is_named_with_their_claims_and_where_they
             email: Some("ada@example.org".into()),
             email_verified: Some(true),
             name: Some("Ada Lovelace".into()),
+            groups: None,
         }
     );
     assert_eq!(return_to, "/p/roadmap");
@@ -338,4 +351,76 @@ async fn a_token_endpoint_that_is_down_is_said_to_be_unreachable() {
     let refused = sign_in(&provider, &fake, ada(), Flaw::TokenEndpointDown).await.unwrap_err();
 
     assert_eq!(refused.problem, Problem::Unreachable);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_groups_claim_is_read_as_a_list_or_as_a_single_string() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_with_groups(&fake);
+    let cases = [
+        (json!(["staff", "platform-team"]), vec!["staff", "platform-team"]),
+        (json!("staff"), vec!["staff"]),
+        (json!([]), vec![]),
+        // Anything but a string in the list is skipped.
+        (json!(["staff", 7, null]), vec!["staff"]),
+    ];
+    for (claim, expected) in cases {
+        let person = ada().with_claim("groups", claim.clone());
+        let (identity, _) = sign_in(&provider, &fake, person, Flaw::None).await.unwrap();
+        let expected: Vec<String> = expected.into_iter().map(String::from).collect();
+        assert_eq!(identity.groups, Some(expected), "{claim}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_without_the_groups_claim_lists_no_groups_rather_than_an_empty_list() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_with_groups(&fake);
+    for person in [ada(), ada().with_claim("groups", Value::Null), ada().with_claim("groups", json!({ "src1": "endpoint" }))] {
+        let (identity, _) = sign_in(&provider, &fake, person, Flaw::None).await.unwrap();
+        assert_eq!(identity.groups, None);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_groups_claim_setting_no_groups_are_read() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_for(&fake);
+    let (identity, _) = sign_in(&provider, &fake, ada().with_claim("groups", json!(["staff"])), Flaw::None).await.unwrap();
+    assert_eq!(identity.groups, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn extra_scopes_are_asked_for_besides_openid_email_and_profile() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_with(&OidcEnv { extra_scopes: Some(" groups  email offline_access ".into()), ..env_for(&fake.issuer) });
+    let begun = provider.clone();
+    let (_, address) = tokio::task::spawn_blocking(move || begun.begin("/")).await.unwrap().unwrap();
+    assert_eq!(parameter(&address, "scope").as_deref(), Some("openid email profile groups offline_access"));
+}
+
+#[test]
+fn the_groups_claim_and_extra_scopes_must_be_well_formed_and_need_a_provider() {
+    let env = |groups_claim: Option<&str>, extra_scopes: Option<&str>| OidcEnv {
+        groups_claim: groups_claim.map(String::from),
+        extra_scopes: extra_scopes.map(String::from),
+        ..env_for("https://id.example.org")
+    };
+    let settings = from_settings(&env(Some(" groups "), Some("groups")), Some(&public_url())).unwrap().unwrap();
+    assert_eq!((settings.groups_claim.as_deref(), settings.extra_scopes.as_slice()), (Some("groups"), &["groups".to_string()][..]));
+    assert_eq!(settings.for_ops().groups_claim.as_deref(), Some("groups"));
+    let unset = from_settings(&env(Some("  "), None), Some(&public_url())).unwrap().unwrap();
+    assert_eq!(unset.groups_claim, None);
+
+    for (claim, scopes) in [(Some("my groups"), None), (Some("email"), None), (None, Some("groups \"all\""))] {
+        let refused = from_settings(&env(claim, scopes), Some(&public_url())).unwrap_err().to_string();
+        assert!(refused.contains("TURTLE_OIDC_GROUPS_CLAIM") || refused.contains("TURTLE_OIDC_EXTRA_SCOPES"), "{refused}");
+    }
+    for alone in [
+        OidcEnv { groups_claim: Some("groups".into()), ..OidcEnv::default() },
+        OidcEnv { extra_scopes: Some("groups".into()), ..OidcEnv::default() },
+    ] {
+        let refused = from_settings(&alone, Some(&public_url())).unwrap_err().to_string();
+        assert!(refused.contains("need TURTLE_OIDC_ISSUER"), "{refused}");
+    }
 }

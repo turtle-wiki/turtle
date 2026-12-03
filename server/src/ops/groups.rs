@@ -1,6 +1,8 @@
 //! Groups: Members put together so that a Grant can name them all, and
 //! access follows teams instead of being given person by person. Workspace
-//! Admins manage them by hand; every Member sees them.
+//! Admins manage them by hand, or tie one to a group at the Identity
+//! Provider, which then fills it each time someone signs in through it;
+//! every Member sees them.
 //!
 //! Who is in a Group is read each time access is decided
 //! (`permissions::holders_of`), so nothing about it is cached anywhere.
@@ -53,6 +55,11 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Takes a Member out of a Group: what only the Group gave them is out of their reach at once, for their Tokens too. Only for a Workspace Admin.",
         remove_group_member,
     );
+    catalogue.add(
+        "tie_group",
+        "Ties a Group to a group at the Identity Provider, by the provider's name or ID for it: from then on its Members come from the provider, each time someone signs in through it, and are not changed by hand. The Members it has stay until each next signs in. Two Groups cannot be tied to the same group. With provider_group null the Group is untied again: its Members stay and are changed by hand from then on. A Group can be tied only when the provider sends people's groups. Only for a Workspace Admin.",
+        tie_group,
+    );
 }
 
 /// A Group with the Members in it.
@@ -65,6 +72,11 @@ pub struct Group {
     /// On how many Areas and Subtrees the Group holds a Role. Only for a
     /// Workspace Admin; absent for anyone else.
     pub granted_on: Option<u32>,
+    /// The provider's name or ID for the group at the Identity Provider
+    /// this Group is tied to, if it is. Its Members then come from the
+    /// provider each time someone signs in through it, and are not changed
+    /// by hand.
+    pub provider_group: Option<String>,
 }
 
 /// A Member in a Group.
@@ -81,6 +93,10 @@ pub struct GroupMember {
 pub struct GroupList {
     /// By name.
     pub groups: Vec<Group>,
+    /// The name of the Identity Provider a Group can be tied to, when it
+    /// sends people's groups. Only for a Workspace Admin; absent for anyone
+    /// else, and when no Group can be tied.
+    pub identity_provider: Option<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -99,6 +115,16 @@ pub struct RenameGroup {
     pub name: String,
 }
 
+/// A Group and the group at the Identity Provider to tie it to.
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TieGroup {
+    pub id: String,
+    /// The provider's name or ID for the group, exactly as its ID tokens
+    /// list it, such as `staff` or an Entra ID object ID. Null unties the
+    /// Group.
+    pub provider_group: Option<String>,
+}
+
 /// A Member and a Group to put them in or take them out of.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct GroupMembership {
@@ -109,16 +135,20 @@ pub struct GroupMembership {
 /// Long enough for any sensible name, short enough to fit a list.
 const MAX_NAME_LENGTH: usize = 200;
 
+/// Longer than any group name or ID a provider sends.
+const MAX_PROVIDER_GROUP_LENGTH: usize = 500;
+
 pub fn list_groups(core: &Core, principal: &Principal, _: Nothing) -> OpResult<GroupList> {
     areas::signed_in(principal)?;
     let db = core.db();
     if !sees_groups(&db, principal)? {
-        return Ok(GroupList { groups: Vec::new() }.into());
+        return Ok(GroupList { groups: Vec::new(), identity_provider: None }.into());
     }
     let mut statement = db.prepare("SELECT id FROM groups ORDER BY name COLLATE NOCASE, id")?;
     let ids = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
     let groups = ids.iter().map(|id| group(&db, principal, id)).collect::<Result<_, _>>()?;
-    Ok(GroupList { groups }.into())
+    let identity_provider = tying_offered_by(core).filter(|_| principal.acts_as_workspace_admin()).map(String::from);
+    Ok(GroupList { groups, identity_provider }.into())
 }
 
 pub fn get_group(core: &Core, principal: &Principal, input: GroupId) -> OpResult<Group> {
@@ -178,6 +208,7 @@ pub fn add_group_member(core: &Core, principal: &Principal, input: GroupMembersh
     let mut db = core.db();
     let transaction = db.transaction()?;
     existing(&transaction, &input.group_id)?;
+    filled_by_hand(&transaction, &input.group_id)?;
     let member: Option<(bool, bool)> = transaction
         .query_row(
             "SELECT guest, deactivated_at IS NULL FROM members WHERE id = ?1",
@@ -225,6 +256,7 @@ pub fn remove_group_member(core: &Core, principal: &Principal, input: GroupMembe
     let mut db = core.db();
     let transaction = db.transaction()?;
     existing(&transaction, &input.group_id)?;
+    filled_by_hand(&transaction, &input.group_id)?;
     let removed = transaction.execute(
         "DELETE FROM group_members WHERE group_id = ?1 AND member_id = ?2",
         [&input.group_id, &input.member_id],
@@ -237,6 +269,97 @@ pub fn remove_group_member(core: &Core, principal: &Principal, input: GroupMembe
     // Open editors of whoever left check their access again.
     core.access_changed();
     Ok(changed.into())
+}
+
+pub fn tie_group(core: &Core, principal: &Principal, input: TieGroup) -> OpResult<Group> {
+    require_workspace_admin(principal)?;
+    let mut db = core.db();
+    let transaction = db.transaction()?;
+    existing(&transaction, &input.id)?;
+    let provider_group = match &input.provider_group {
+        // Untying works without the provider too, so a Group tied before
+        // its settings went can be filled by hand again.
+        None => None,
+        Some(written) => {
+            if tying_offered_by(core).is_none() {
+                return Err(OpError::Conflict(
+                    "A Group can be tied only once the Identity Provider sends people's groups, which whoever runs Turtle sets up.".into(),
+                ));
+            }
+            let value = valid_provider_group(written)?;
+            let taken: Option<String> = transaction
+                .query_row(
+                    "SELECT name FROM groups WHERE provider_group = ?1 AND id <> ?2",
+                    [&value, &input.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(other) = taken {
+                return Err(OpError::Conflict(format!(
+                    "{other} is already tied to {value}. A group at the Identity Provider fills one Group only."
+                )));
+            }
+            Some(value)
+        }
+    };
+    transaction.execute("UPDATE groups SET provider_group = ?1 WHERE id = ?2", rusqlite::params![provider_group, input.id])?;
+    let tied = group(&transaction, principal, &input.id)?;
+    transaction.commit()?;
+    Ok(tied.into())
+}
+
+/// Brings someone who signed in through the Identity Provider in line with
+/// what it says they are in: into every tied Group whose value `listed`
+/// holds, compared exactly, and out of every other tied Group. Groups that
+/// are not tied stay as they are, and a Guest is put in none. Returns
+/// whether anything changed.
+pub(super) fn follow_provider(db: &Connection, member_id: &str, listed: &[String]) -> rusqlite::Result<bool> {
+    let guest = permissions::is_guest_account(db, member_id)?;
+    let mut statement = db.prepare("SELECT id, provider_group FROM groups WHERE provider_group IS NOT NULL")?;
+    let tied = statement
+        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut changed = 0;
+    for (group_id, value) in tied {
+        changed += if !guest && listed.contains(&value) {
+            db.execute("INSERT OR IGNORE INTO group_members (group_id, member_id) VALUES (?1, ?2)", [&group_id, member_id])?
+        } else {
+            db.execute("DELETE FROM group_members WHERE group_id = ?1 AND member_id = ?2", [&group_id, member_id])?
+        };
+    }
+    Ok(changed > 0)
+}
+
+/// The name of the Identity Provider, when it sends people's groups, so
+/// that a Group can be tied to one of them.
+fn tying_offered_by(core: &Core) -> Option<&str> {
+    core.identity_provider().filter(|provider| provider.groups_claim.is_some()).map(|provider| provider.name.as_str())
+}
+
+/// Refuses to change the Members of a Group tied to the Identity Provider
+/// by hand, so there is one answer to why someone is in it.
+fn filled_by_hand(db: &Connection, id: &str) -> Result<(), OpError> {
+    let (name, tied): (String, bool) =
+        db.query_row("SELECT name, provider_group IS NOT NULL FROM groups WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    if tied {
+        return Err(OpError::Conflict(format!(
+            "The Members of {name} come from the Identity Provider each time someone signs in through it. Untie the Group to change them by hand."
+        )));
+    }
+    Ok(())
+}
+
+fn valid_provider_group(written: &str) -> Result<String, OpError> {
+    let value = written.trim();
+    if value.is_empty() {
+        return Err(OpError::InvalidInput("Enter the Identity Provider's name or ID for the group.".into()));
+    }
+    if value.chars().count() > MAX_PROVIDER_GROUP_LENGTH {
+        return Err(OpError::InvalidInput(format!(
+            "Enter the provider's name or ID for the group, which has at most {MAX_PROVIDER_GROUP_LENGTH} characters."
+        )));
+    }
+    Ok(value.to_string())
 }
 
 /// Whether the principal sees Groups: a Member, through whatever session or
@@ -277,7 +400,8 @@ pub(super) fn name_and_active_members(db: &Connection, id: &str) -> rusqlite::Re
 }
 
 fn group(db: &Connection, principal: &Principal, id: &str) -> rusqlite::Result<Group> {
-    let name = db.query_row("SELECT name FROM groups WHERE id = ?1", [id], |row| row.get(0))?;
+    let (name, provider_group) =
+        db.query_row("SELECT name, provider_group FROM groups WHERE id = ?1", [id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     let granted_on = if principal.acts_as_workspace_admin() {
         let count = db.query_row(
             "SELECT COUNT(*) FROM grants WHERE holder = ?1",
@@ -288,7 +412,7 @@ fn group(db: &Connection, principal: &Principal, id: &str) -> rusqlite::Result<G
     } else {
         None
     };
-    Ok(Group { id: id.to_string(), name, members: members_of(db, id)?, granted_on })
+    Ok(Group { id: id.to_string(), name, members: members_of(db, id)?, granted_on, provider_group })
 }
 
 fn members_of(db: &Connection, id: &str) -> rusqlite::Result<Vec<GroupMember>> {

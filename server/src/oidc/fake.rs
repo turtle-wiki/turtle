@@ -37,6 +37,8 @@ pub struct Person {
     /// `email_verified` as the token carries it; absent when `None`.
     pub email_verified: Option<Value>,
     pub name: Option<String>,
+    /// Further claims its ID token carries, such as `groups`.
+    pub claims: Vec<(String, Value)>,
 }
 
 impl Person {
@@ -47,7 +49,14 @@ impl Person {
             email: Some(email.into()),
             email_verified: Some(Value::Bool(true)),
             name: Some(name.into()),
+            claims: Vec::new(),
         }
+    }
+
+    /// The same person, whose ID token also carries this claim.
+    pub fn with_claim(mut self, name: &str, value: Value) -> Person {
+        self.claims.push((name.into(), value));
+        self
     }
 }
 
@@ -273,6 +282,9 @@ fn id_token(inner: &Inner, issued: &Issued) -> String {
     }
     if let Some(name) = &issued.person.name {
         object.insert("name".into(), json!(name));
+    }
+    for (name, value) in &issued.person.claims {
+        object.insert(name.clone(), value.clone());
     }
     let base64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     match flaw {

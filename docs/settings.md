@@ -26,6 +26,8 @@ Turtle is configured with environment variables:
 | `TURTLE_OIDC_CLIENT_SECRET` | unset | The client secret Turtle has at the Identity Provider. Turtle shows it nowhere and never logs it. |
 | `TURTLE_OIDC_NAME` | `single sign-on` | What the button on the sign-in screen says after "Sign in with", such as `Microsoft` or `Acme ID`. |
 | `TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED` | `false` | `true` trusts the email address in an ID token that does not say whether it is verified, as Microsoft Entra ID's do not. Turtle finds accounts, invitations and allowed email domains by that address, so set it only when the organisation itself controls every address the provider hands out, such as a single-tenant Entra application. An address the provider calls unverified is never trusted. |
+| `TURTLE_OIDC_GROUPS_CLAIM` | unset | The ID token claim that lists the groups someone is in at the Identity Provider, commonly `groups`. When set, a Workspace Admin can tie a Group to one of those groups, and Turtle puts people into tied Groups and takes them out each time they sign in through the provider. Unset, no Group can be tied. [Groups from the Identity Provider](oidc.md#groups-from-the-identity-provider) explains it, with its limits. |
+| `TURTLE_OIDC_EXTRA_SCOPES` | unset | Scopes to ask the Identity Provider for besides `openid email profile`, separated by spaces, such as `groups` for a provider that sends the groups claim only for it. |
 | `TURTLE_LOG_SAVES` | unset | When set, Turtle prints a line for each save of changed Pages and how long it took, to see whether saving keeps up. |
 
 For example:

@@ -91,6 +91,10 @@ pub struct OidcSettings {
     client_secret: String,
     pub name: String,
     pub trust_email_without_verified: bool,
+    /// The ID token claim listing someone's groups at the provider.
+    pub groups_claim: Option<String>,
+    /// Scopes asked for besides `openid email profile`, such as `groups`.
+    pub extra_scopes: Vec<String>,
 }
 
 /// Leaves the client secret out, so it cannot reach a log by accident.
@@ -102,6 +106,8 @@ impl fmt::Debug for OidcSettings {
             .field("client_id", &self.client_id)
             .field("name", &self.name)
             .field("trust_email_without_verified", &self.trust_email_without_verified)
+            .field("groups_claim", &self.groups_claim)
+            .field("extra_scopes", &self.extra_scopes)
             .finish_non_exhaustive()
     }
 }
@@ -113,9 +119,21 @@ impl OidcSettings {
             name: self.name.clone(),
             issuer: self.issuer.clone(),
             trust_email_without_verified: self.trust_email_without_verified,
+            groups_claim: self.groups_claim.clone(),
         }
     }
+
+    /// The scopes asked for: always `openid email profile`, then the extra
+    /// ones.
+    fn scope(&self) -> String {
+        let mut scopes = BASE_SCOPES.to_vec();
+        scopes.extend(self.extra_scopes.iter().map(String::as_str).filter(|scope| !BASE_SCOPES.contains(scope)));
+        scopes.join(" ")
+    }
 }
+
+/// The scopes Turtle always asks for.
+const BASE_SCOPES: [&str; 3] = ["openid", "email", "profile"];
 
 /// The values of the `TURTLE_OIDC_*` settings, as written.
 #[derive(Debug, Default, Clone)]
@@ -125,6 +143,8 @@ pub struct OidcEnv {
     pub client_secret: Option<String>,
     pub name: Option<String>,
     pub trust_email_without_verified: Option<String>,
+    pub groups_claim: Option<String>,
+    pub extra_scopes: Option<String>,
 }
 
 impl OidcEnv {
@@ -136,6 +156,8 @@ impl OidcEnv {
             client_secret: read("TURTLE_OIDC_CLIENT_SECRET"),
             name: read("TURTLE_OIDC_NAME"),
             trust_email_without_verified: read("TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED"),
+            groups_claim: read("TURTLE_OIDC_GROUPS_CLAIM"),
+            extra_scopes: read("TURTLE_OIDC_EXTRA_SCOPES"),
         }
     }
 }
@@ -152,12 +174,13 @@ pub fn from_settings(env: &OidcEnv, public_url: Option<&PublicUrl>) -> anyhow::R
     let set = |value: &Option<String>| value.as_deref().map(str::trim).filter(|value| !value.is_empty()).map(String::from);
     let (issuer, client_id, client_secret) = (set(&env.issuer), set(&env.client_id), set(&env.client_secret));
     let (name, trust) = (set(&env.name), set(&env.trust_email_without_verified));
+    let (groups_claim, extra_scopes) = (set(&env.groups_claim), set(&env.extra_scopes));
     let (issuer, client_id, client_secret) = match (issuer, client_id, client_secret) {
         (Some(issuer), Some(client_id), Some(client_secret)) => (issuer, client_id, client_secret),
         (None, None, None) => {
-            if name.is_some() || trust.is_some() {
+            if name.is_some() || trust.is_some() || groups_claim.is_some() || extra_scopes.is_some() {
                 anyhow::bail!(
-                    "TURTLE_OIDC_NAME and TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED need TURTLE_OIDC_ISSUER, TURTLE_OIDC_CLIENT_ID and TURTLE_OIDC_CLIENT_SECRET"
+                    "TURTLE_OIDC_NAME, TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED, TURTLE_OIDC_GROUPS_CLAIM and TURTLE_OIDC_EXTRA_SCOPES need TURTLE_OIDC_ISSUER, TURTLE_OIDC_CLIENT_ID and TURTLE_OIDC_CLIENT_SECRET"
                 );
             }
             return Ok(None);
@@ -185,12 +208,27 @@ pub fn from_settings(env: &OidcEnv, public_url: Option<&PublicUrl>) -> anyhow::R
         Some("true") => true,
         Some(other) => anyhow::bail!("TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED must be true or false, not {other:?}"),
     };
+    if let Some(claim) = &groups_claim {
+        if claim.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            anyhow::bail!("TURTLE_OIDC_GROUPS_CLAIM must be the name of one claim, such as groups, not {claim:?}");
+        }
+        if CLAIMS_READ_OTHERWISE.contains(&claim.as_str()) {
+            anyhow::bail!("TURTLE_OIDC_GROUPS_CLAIM must name the claim that lists groups, such as groups, not {claim:?}");
+        }
+    }
+    let extra_scopes: Vec<String> = extra_scopes.as_deref().unwrap_or_default().split_whitespace().map(String::from).collect();
+    // RFC 6749, 3.3: a scope is printable ASCII without `"` or `\`.
+    if let Some(bad) = extra_scopes.iter().find(|scope| !scope.chars().all(|c| c.is_ascii_graphic() && c != '"' && c != '\\')) {
+        anyhow::bail!("TURTLE_OIDC_EXTRA_SCOPES must be scopes separated by spaces, such as groups, and {bad:?} is not one");
+    }
     Ok(Some(OidcSettings {
         issuer,
         client_id,
         client_secret,
         name: name.unwrap_or_else(|| DEFAULT_NAME.into()),
         trust_email_without_verified,
+        groups_claim,
+        extra_scopes,
     }))
 }
 
@@ -372,7 +410,7 @@ impl Provider {
                 ("response_type", "code"),
                 ("client_id", &self.settings.client_id),
                 ("redirect_uri", &self.redirect_uri),
-                ("scope", "openid email profile"),
+                ("scope", &self.settings.scope()),
                 ("state", &state),
                 ("nonce", &nonce),
                 ("code_challenge", &challenge),
@@ -555,10 +593,12 @@ impl Provider {
         if claims.sub.is_empty() {
             return Err(refused("its subject is empty".into()));
         }
+        let groups = self.settings.groups_claim.as_deref().and_then(|claim| claims.groups(claim));
         Ok(ProviderIdentity {
             issuer: self.settings.issuer.clone(),
             email_verified: claims.email_verified(),
             name: claims.name(),
+            groups,
             subject: claims.sub,
             email: claims.email,
         })
@@ -608,6 +648,24 @@ fn matching_key<'a>(keys: &'a [Jwk], kid: Option<&str>, alg: Algorithm) -> Optio
     }
 }
 
+/// The claims Turtle reads for something else than groups.
+const CLAIMS_READ_OTHERWISE: [&str; 14] = [
+    "iss",
+    "sub",
+    "aud",
+    "exp",
+    "iat",
+    "nbf",
+    "azp",
+    "nonce",
+    "email",
+    "email_verified",
+    "name",
+    "given_name",
+    "family_name",
+    "preferred_username",
+];
+
 /// The claims of an ID token Turtle reads.
 #[derive(Debug, Deserialize)]
 struct Claims {
@@ -631,6 +689,9 @@ struct Claims {
     family_name: Option<String>,
     #[serde(default)]
     preferred_username: Option<String>,
+    /// Every other claim, among them the one listing groups.
+    #[serde(flatten)]
+    other: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Claims {
@@ -640,6 +701,20 @@ impl Claims {
             serde_json::Value::String(verified) => Some(verified == "true"),
             // Anything else vouches for nothing.
             _ => Some(false),
+        }
+    }
+
+    /// What the groups claim lists: a list of strings, or a single string.
+    /// A claim that is missing, `null` or of another kind lists nothing,
+    /// which leaves someone's Groups as they are; strings in a list are
+    /// kept and anything else in it is skipped.
+    fn groups(&self, claim: &str) -> Option<Vec<String>> {
+        match self.other.get(claim)? {
+            serde_json::Value::String(group) => Some(vec![group.clone()]),
+            serde_json::Value::Array(groups) => {
+                Some(groups.iter().filter_map(|group| group.as_str()).map(String::from).collect())
+            }
+            _ => None,
         }
     }
 

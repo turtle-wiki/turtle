@@ -115,6 +115,12 @@ fn table() -> Vec<Row> {
             |f| json!({"group_id": f.group_id, "member_id": f.ken_id}),
             [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
+        // No Identity Provider sends groups here, so a Group cannot be tied; ops::identity_provider tests tying.
+        (
+            "tie_group",
+            |f| json!({"id": f.group_id, "provider_group": "platform-team"}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, "conflict", REFUSED, REFUSED, REFUSED],
+        ),
         ("create_agent", |_| json!({"name": "Reviewer"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("list_agents", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("rename_agent", |f| json!({"id": f.agent_id, "name": "Proofreader"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),

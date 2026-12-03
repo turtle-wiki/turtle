@@ -167,7 +167,7 @@ The assignment of a Role on an Area or a Subtree to a Member, a Guest, an Agent,
 _Avoid_: Permission entry, ACL entry, share
 
 **Group**:
-Members put together under a name that is unique in the Workspace, ignoring upper and lower case, so that a Grant can name them all and access follows teams; its Members hold the Role it is given for as long as they are in it. Only a Workspace Admin creates, renames and deletes one and sets who is in it, and every Member sees them all. Guests and standalone Agents are never in a Group, a Group holds no Group, and a Group does not count as the Admin an Area must keep.
+Members put together under a name that is unique in the Workspace, ignoring upper and lower case, so that a Grant can name them all and access follows teams; its Members hold the Role it is given for as long as they are in it. Only a Workspace Admin creates, renames and deletes one and sets who is in it, and every Member sees them all. A Workspace Admin can instead tie a Group to a group at the Identity Provider: who is in it then comes from the provider each time someone signs in through it, and nobody changes it by hand until it is untied. Guests and standalone Agents are never in a Group, a Group holds no Group, and a Group does not count as the Admin an Area must keep.
 _Avoid_: User group, role group, security group
 
 **Inheritance**:
