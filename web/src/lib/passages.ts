@@ -54,10 +54,20 @@ export function commentPassagesPlugin(onchoose: (threadId: string) => void = () 
     },
     props: {
       decorations: state => decorations(state),
+      // Where the Page can be edited, a click puts the cursor in the passage
+      // as in any other text; the way to its Thread is `passageAt` and Alt+Enter.
       handleClick(view, position) {
-        const passage = placedPassages(view.state).find(passage => passage.from <= position && position <= passage.to)
+        if (view.editable) return false
+        const passage = passageAt(view.state, position)
         if (passage) onchoose(passage.threadId)
         return false
+      },
+      handleKeyDown(view, event) {
+        if (!event.altKey || event.key !== 'Enter' || !view.state.selection.empty) return false
+        const passage = passageAt(view.state, view.state.selection.from)
+        if (!passage) return false
+        onchoose(passage.threadId)
+        return true
       },
     },
   })
@@ -85,6 +95,11 @@ export function showPassages(state: EditorState, passages: ThreadPassage[]): Tra
 /** Brings out the passage of this Thread, or none. */
 export function choosePassage(state: EditorState, threadId: string | null): Transaction {
   return state.tr.setMeta(key, { chosen: threadId } satisfies Meta).setMeta('addToHistory', false)
+}
+
+/** The passage in the Page at a position, from just before its first character to just after its last. */
+export function passageAt(state: EditorState, position: number): Placed | undefined {
+  return placedPassages(state).find(passage => passage.from <= position && position <= passage.to)
 }
 
 /** The passages that are in the Page now, and where. */

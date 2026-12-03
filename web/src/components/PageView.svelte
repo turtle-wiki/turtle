@@ -369,7 +369,7 @@
           />
           <!-- Anyone signed in who reads the Page can comment on a passage of it. -->
           {#if editor && !session.reader}
-            <PassageComment {editor} onsend={commentOnPassage} />
+            <PassageComment {editor} onsend={commentOnPassage} onchoose={passageChosen} />
           {/if}
         </div>
       {/if}

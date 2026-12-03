@@ -3,20 +3,27 @@
    * Commenting on a passage: when someone selects text in the Page, a button
    * offers to comment on it, and a field to write the Comment opens under
    * the passage. Only reading the Page is needed: nothing is written into it.
+   *
+   * Where the Page can be edited, a click in a passage only puts the cursor
+   * there; while the cursor is in one, a button under it leads to its Thread,
+   * as Alt+Enter does.
    */
   import type { Editor } from '@tiptap/core'
   import { t } from '../lib/i18n.svelte'
   import type { Anchor } from '../lib/operations.gen'
-  import { passageBetween } from '../lib/passages'
+  import { passageAt, passageBetween } from '../lib/passages'
   import CommentField from './CommentField.svelte'
 
   const {
     editor,
     onsend,
+    onchoose,
   }: {
     editor: Editor
     /** Writes the Comment on the passage; resolves true once it is written. */
     onsend: (text: string, passage: { anchor: Anchor; quote: string }) => Promise<boolean>
+    /** Shows the Thread of a passage. */
+    onchoose: (threadId: string) => void
   } = $props()
 
   let layer = $state<HTMLDivElement>()
@@ -49,6 +56,29 @@
       offered = null
     }
   }
+
+  /** The passage the cursor is in, where the Page can be edited, and where under it the way to its Thread goes. */
+  let atCursor = $state<{ threadId: string; top: number; left: number } | null>(null)
+
+  function cursorMoved() {
+    if (!layer || editor.isDestroyed || !editor.isEditable || !editor.state.selection.empty) {
+      atCursor = null
+      return
+    }
+    const passage = passageAt(editor.state, editor.state.selection.from)
+    if (!passage) {
+      atCursor = null
+      return
+    }
+    const box = editor.view.coordsAtPos(passage.from)
+    const here = layer.getBoundingClientRect()
+    atCursor = { threadId: passage.threadId, top: box.bottom - here.top, left: box.left - here.left }
+  }
+
+  $effect(() => {
+    editor.on('transaction', cursorMoved)
+    return () => void editor.off('transaction', cursorMoved)
+  })
 
   $effect(() => {
     document.addEventListener('selectionchange', selectionChanged)
@@ -89,6 +119,18 @@
         oncancel={() => (writing = null)}
       />
     </div>
+  {:else if atCursor && !offered}
+    <button
+      type="button"
+      class="btn offer"
+      style="top: {atCursor.top}px; left: max(0px, {atCursor.left}px)"
+      aria-keyshortcuts="Alt+Enter"
+      title={t('comments.show_thread_hint')}
+      onmousedown={event => event.preventDefault()}
+      onclick={() => atCursor && onchoose(atCursor.threadId)}
+    >
+      {t('comments.show_thread')}
+    </button>
   {:else if offered}
     <!-- Pressing it must not take the selection away before it is read. -->
     <button

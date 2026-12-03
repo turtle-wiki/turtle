@@ -1,5 +1,5 @@
 import { getSchema } from '@tiptap/core'
-import { EditorState, Plugin } from '@tiptap/pm/state'
+import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test } from 'vitest'
@@ -101,11 +101,22 @@ test('choosing a highlighted passage names its Thread', () => {
   const chosen: string[] = []
   const state = editorOf(shared(paragraph(text('Deploy on Monday.'))), threadId => chosen.push(threadId))
   const shown = state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 11, 17)! }]))
-  const click = commentPassagesPlugin(threadId => chosen.push(threadId)).props.handleClick!
-  // Through the plugin's own handler, as a click on the editor's view reaches it.
-  click.call(undefined as never, { state: shown } as never, 13, new Event('click') as never)
-  click.call(undefined as never, { state: shown } as never, 3, new Event('click') as never)
+  const plugin = commentPassagesPlugin(threadId => chosen.push(threadId))
+  const click = plugin.props.handleClick!
+  // Through the plugin's own handler, as a click on the editor's view reaches it: in a Page that can only be read.
+  click.call(undefined as never, { state: shown, editable: false } as never, 13, new Event('click') as never)
+  click.call(undefined as never, { state: shown, editable: false } as never, 3, new Event('click') as never)
   expect(chosen).toEqual(['t1'])
+  // Where it can be edited, a click only puts the cursor there; Alt+Enter with the cursor in the passage goes to its Thread.
+  click.call(undefined as never, { state: shown, editable: true } as never, 13, new Event('click') as never)
+  expect(chosen).toEqual(['t1'])
+  const press = plugin.props.handleKeyDown!
+  const at = (position: number) => shown.apply(shown.tr.setSelection(TextSelection.create(shown.doc, position)))
+  const altEnter = { key: 'Enter', altKey: true } as KeyboardEvent
+  expect(press.call(undefined as never, { state: at(13), editable: true } as never, altEnter)).toBe(true)
+  expect(press.call(undefined as never, { state: at(3), editable: true } as never, altEnter)).toBe(false)
+  expect(press.call(undefined as never, { state: at(13), editable: true } as never, { key: 'Enter' } as KeyboardEvent)).toBe(false)
+  expect(chosen).toEqual(['t1', 't1'])
 })
 
 test('a position is encoded as the server stores it', () => {

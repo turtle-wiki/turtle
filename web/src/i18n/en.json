@@ -140,6 +140,8 @@
   "comments.resolved": "Resolved",
   "comments.show_passage": "Show in the Page",
   "comments.show_resolved": "{count, plural, one {Show # resolved Thread} other {Show # resolved Threads}}",
+  "comments.show_thread": "Show its Thread",
+  "comments.show_thread_hint": "Alt+Enter shows the Thread of the passage the cursor is in.",
   "comments.thread_label": "Thread started by {author}",
   "comments.writing_hint": "Ctrl+Enter or ⌘+Enter sends it.",
   "common.cancel": "Cancel",

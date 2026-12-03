@@ -140,6 +140,8 @@
   "comments.resolved": "Abgeschlossen",
   "comments.show_passage": "In der Seite zeigen",
   "comments.show_resolved": "{count, plural, one {# abgeschlossene Unterhaltung anzeigen} other {# abgeschlossene Unterhaltungen anzeigen}}",
+  "comments.show_thread": "Unterhaltung zeigen",
+  "comments.show_thread_hint": "Alt+Eingabe zeigt die Unterhaltung der Stelle, in der der Cursor steht.",
   "comments.thread_label": "Unterhaltung von {author}",
   "comments.writing_hint": "Strg+Eingabe oder ⌘+Eingabe sendet ihn.",
   "common.cancel": "Abbrechen",
