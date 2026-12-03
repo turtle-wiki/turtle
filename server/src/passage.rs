@@ -128,10 +128,9 @@ pub fn find(doc: &Doc, quote: &str) -> (Vec<TopBlock>, Vec<Occurrence>) {
                 let top_block = flat.top_ranges.iter().position(|range| range.contains(&first)).unwrap_or(0);
                 found.push(Occurrence { top_block, anchor: Anchor { start, end } });
             }
-            from += wanted.len();
-        } else {
-            from += 1;
         }
+        // Occurrences may overlap, and each counts.
+        from += 1;
     }
     (flat.top_blocks, found)
 }
@@ -371,6 +370,12 @@ mod tests {
         assert_eq!(found.iter().map(|o| o.top_block).collect::<Vec<_>>(), [1, 3]);
         assert!(matches!(&blocks[2], TopBlock::Heading { level: 1, content } if content == &[Inline::Text { text: "Use".into(), marks: Default::default() }]));
         assert!(matches!(blocks[1], TopBlock::Other));
+    }
+
+    #[test]
+    fn occurrences_that_overlap_are_each_found() {
+        let doc = page("na na na");
+        assert_eq!(find(&doc, "na na").1.len(), 2);
     }
 
     #[test]
