@@ -306,7 +306,8 @@ pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) 
     if first == input.comment_id && replies_follow {
         // The replies keep their place under a line saying it was deleted.
         transaction.execute(
-            "UPDATE comments SET markdown = '', deleted_at = ?1 WHERE id = ?2",
+            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', deleted_at = ?1
+             WHERE id = ?2",
             rusqlite::params![core.now(), input.comment_id],
         )?;
         transaction.execute("DELETE FROM comment_mentions WHERE comment_id = ?1", [&input.comment_id])?;
@@ -953,6 +954,15 @@ mod tests {
         assert_eq!(texts(&core, &grace, &page_id), [["(deleted)", "Yes.", "Thanks."]]);
         let placeholder = &listed(&core, &grace, &page_id, false).threads[0].comments[0];
         assert_eq!((placeholder.author.is_none(), placeholder.markdown.as_str(), placeholder.may_delete), (true, "", false));
+        // Its author is gone with the text: Ken no longer started the Thread.
+        assert!(!listed(&core, &ken, &page_id, false).threads[0].may_resolve);
+        let kept: (Option<String>, Option<String>, String) = core
+            .db()
+            .query_row("SELECT member_id, agent_id, agent FROM comments WHERE id = ?1", [&ids[0]], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(kept, (None, None, String::new()));
 
         delete_comment(&core, &grace, deleting(&page_id, &ids[2])).unwrap();
         assert_eq!(texts(&core, &grace, &page_id), [["(deleted)", "Yes."]]);
