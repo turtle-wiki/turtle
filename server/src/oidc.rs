@@ -47,7 +47,9 @@ const PENDING_COOKIE: &str = "turtle_oidc";
 const PENDING_LIFETIME: Duration = Duration::from_secs(10 * 60);
 
 /// How many sign-ins may be under way at once, so that starting endless
-/// ones cannot fill Turtle's memory.
+/// ones cannot fill Turtle's memory. Past it the oldest is dropped rather
+/// than a new one refused, so that whoever starts endless sign-ins cannot
+/// keep everyone else from signing in.
 const MOST_PENDING: usize = 10_000;
 
 /// How long a request to the provider may take.
@@ -379,7 +381,10 @@ impl Provider {
         let mut pending = self.pending.lock().unwrap();
         pending.retain(|_, sign_in| sign_in.started.elapsed() < PENDING_LIFETIME);
         if pending.len() >= MOST_PENDING {
-            return Err(Failure::new(Problem::Unreachable, "too many sign-ins are under way at once"));
+            let oldest = pending.iter().min_by_key(|(_, sign_in)| sign_in.started).map(|(key, _)| key.clone());
+            if let Some(oldest) = oldest {
+                pending.remove(&oldest);
+            }
         }
         let started = Instant::now();
         pending.insert(digest(&secret), Pending { state, nonce, code_verifier, return_to: return_to.into(), started });

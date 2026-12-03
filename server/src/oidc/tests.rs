@@ -309,3 +309,21 @@ fn only_a_path_inside_this_turtle_is_returned_to() {
         assert_eq!(return_path(asked), landing, "{asked:?}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn starting_endless_sign_ins_keeps_nobody_else_from_signing_in() {
+    let fake = FakeProvider::start().await;
+    let provider = provider_for(&fake);
+    let flooding = provider.clone();
+    tokio::task::spawn_blocking(move || {
+        for _ in 0..MOST_PENDING {
+            flooding.begin("/").unwrap();
+        }
+    })
+    .await
+    .unwrap();
+
+    let (identity, _) = sign_in(&provider, &fake, ada(), Flaw::None).await.unwrap();
+
+    assert_eq!(identity.subject, "subject-ada");
+}
