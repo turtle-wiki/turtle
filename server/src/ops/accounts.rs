@@ -95,7 +95,7 @@ pub struct Session {
 }
 
 /// A language the web app can be shown in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum InterfaceLanguage {
     /// English, the language the web app is written in.
@@ -105,14 +105,14 @@ pub enum InterfaceLanguage {
 }
 
 impl InterfaceLanguage {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             InterfaceLanguage::En => "en",
             InterfaceLanguage::De => "de",
         }
     }
 
-    fn from_code(code: &str) -> Option<InterfaceLanguage> {
+    pub(crate) fn from_code(code: &str) -> Option<InterfaceLanguage> {
         match code {
             "en" => Some(InterfaceLanguage::En),
             "de" => Some(InterfaceLanguage::De),
@@ -219,7 +219,8 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
     .into())
 }
 
-fn chosen_language(db: &Connection, member_id: &str) -> rusqlite::Result<Option<InterfaceLanguage>> {
+/// The language a Member or Guest chose; None when they follow their browser.
+pub(crate) fn chosen_language(db: &Connection, member_id: &str) -> rusqlite::Result<Option<InterfaceLanguage>> {
     let code: Option<String> = db.query_row("SELECT language FROM members WHERE id = ?1", [member_id], |row| row.get(0))?;
     Ok(code.as_deref().and_then(InterfaceLanguage::from_code))
 }

@@ -79,17 +79,17 @@ pub fn too_large_to_send(core: &Core) -> OpError {
     if core.import_limit() <= SENT_LIMIT {
         return too_large(core);
     }
+    let size = super::attachments::size_in_words(SENT_LIMIT);
     OpError::InvalidInput(format!(
-        "This ZIP is larger than {}, the most that can be sent in base64 with the operation. Upload it first, as the body of POST /api/uploads, and give the import the upload_id from the answer in place of content.",
-        super::attachments::size_in_words(SENT_LIMIT)
+        "This ZIP is larger than {size}, the most that can be sent in base64 with the operation. Upload it first, as the body of POST /api/uploads, and give the import the upload_id from the answer in place of content."
     ))
 }
 
 /// Why a ZIP larger than the import limit is refused.
 pub fn too_large(core: &Core) -> OpError {
+    let size = super::attachments::size_in_words(core.import_limit());
     OpError::InvalidInput(format!(
-        "This ZIP is larger than {}, the most this Turtle imports at once. Import it in parts, or ask whoever runs Turtle to raise the limit with TURTLE_MAX_IMPORT_MB.",
-        super::attachments::size_in_words(core.import_limit())
+        "This ZIP is larger than {size}, the most this Turtle imports at once. Import it in parts, or ask whoever runs Turtle to raise the limit with TURTLE_MAX_IMPORT_MB."
     ))
 }
 

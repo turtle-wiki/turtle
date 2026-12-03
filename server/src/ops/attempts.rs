@@ -165,6 +165,9 @@ fn begin_counting(core: &Core, counted: Vec<Counted>) -> Result<Attempt<'_>, OpE
 
 fn too_many(seconds: i64) -> OpError {
     let minutes = (seconds + 59) / 60;
-    let unit = if minutes == 1 { "minute" } else { "minutes" };
-    OpError::NotPermitted(format!("Too many attempts failed. Try again in {minutes} {unit}."))
+    OpError::NotPermitted(if minutes == 1 {
+        "Too many attempts failed. Try again in 1 minute.".to_string()
+    } else {
+        format!("Too many attempts failed. Try again in {minutes} minutes.")
+    })
 }

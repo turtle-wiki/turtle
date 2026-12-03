@@ -150,10 +150,8 @@ pub fn upload_font(core: &Core, principal: &Principal, input: NewFont) -> OpResu
         if !held {
             attachments::remove_stored_file(core.fonts_dir(), &content_hash);
         }
-        return Err(OpError::Conflict(format!(
-            "{} {} is uploaded already. Delete it first to replace it.",
-            font.family, font.style.style
-        )));
+        let (family, style) = (&font.family, &font.style.style);
+        return Err(OpError::Conflict(format!("{family} {style} is uploaded already. Delete it first to replace it.")));
     }
     // Deleting a font may have taken the file away meanwhile. That holds the
     // database while it removes, so stored again here, under the same lock,
@@ -192,7 +190,8 @@ pub fn delete_font(core: &Core, principal: &Principal, input: FontId) -> OpResul
             let message = if others.is_empty() {
                 format!("The PDF Style {last} uses {family}. Choose another font for it first.")
             } else {
-                format!("The PDF Styles {} and {last} use {family}. Choose other fonts for them first.", others.join(", "))
+                let others = others.join(", ");
+                format!("The PDF Styles {others} and {last} use {family}. Choose other fonts for them first.")
             };
             return Err(OpError::Conflict(message));
         }

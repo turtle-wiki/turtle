@@ -261,10 +261,8 @@ pub fn set_pdf_style_logo(core: &Core, principal: &Principal, input: NewPdfStyle
     let file_name = valid_name(&input.file_name)?;
     let content = decode_content(&input.content)?;
     if content.len() > MAX_LOGO_SIZE {
-        return Err(OpError::InvalidInput(format!(
-            "This file is larger than {}, the most a logo may be. Choose a smaller file.",
-            size_in_words(MAX_LOGO_SIZE as u64)
-        )));
+        let size = size_in_words(MAX_LOGO_SIZE as u64);
+        return Err(OpError::InvalidInput(format!("This file is larger than {size}, the most a logo may be. Choose a smaller file.")));
     }
     let format = crate::pdf::logo_format(&content)
         .ok_or_else(|| OpError::InvalidInput("Choose a PNG, JPEG or SVG image as the logo.".into()))?;
@@ -416,12 +414,12 @@ fn valid(db: &Connection, values: PdfStyleValues, id: Option<&str>) -> Result<Pd
     if taken {
         return invalid(format!("There is already a PDF Style called {name}. Choose another name."));
     }
-    let text_color = valid_color("text", &values.text_color)?;
-    let heading_color = valid_color("heading", &values.heading_color)?;
-    let accent_color = valid_color("accent", &values.accent_color)?;
-    let body_font = valid_font_family(db, "body", &values.body_font)?;
-    let heading_font = valid_font_family(db, "heading", &values.heading_font)?;
-    let code_font = valid_font_family(db, "code", &values.code_font)?;
+    let text_color = valid_color(&values.text_color, "Enter the text colour as #rrggbb, such as #23252b.")?;
+    let heading_color = valid_color(&values.heading_color, "Enter the heading colour as #rrggbb, such as #23252b.")?;
+    let accent_color = valid_color(&values.accent_color, "Enter the accent colour as #rrggbb, such as #23252b.")?;
+    let body_font = valid_font_family(db, FontFor::Body, &values.body_font)?;
+    let heading_font = valid_font_family(db, FontFor::Headings, &values.heading_font)?;
+    let code_font = valid_font_family(db, FontFor::Code, &values.code_font)?;
     if !(8.0..=14.0).contains(&values.body_size) {
         return invalid("Choose a body text size from 8 to 14 pt.".into());
     }
@@ -458,13 +456,13 @@ fn valid(db: &Connection, values: PdfStyleValues, id: Option<&str>) -> Result<Pd
 const MAX_NAME_LENGTH: usize = 200;
 const MAX_FOOTER_LENGTH: usize = 200;
 
-/// A colour as `#rrggbb` in small letters; `what` names the field.
-fn valid_color(what: &str, color: &str) -> Result<String, OpError> {
+/// A colour as `#rrggbb` in small letters; `refusal` names the field.
+fn valid_color(color: &str, refusal: &str) -> Result<String, OpError> {
     let color = color.trim();
     let hex = color.strip_prefix('#').filter(|hex| hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()));
     match hex {
         Some(_) => Ok(color.to_ascii_lowercase()),
-        None => Err(OpError::InvalidInput(format!("Enter the {what} colour as #rrggbb, such as #23252b."))),
+        None => Err(OpError::InvalidInput(refusal.into())),
     }
 }
 
@@ -476,19 +474,28 @@ pub(super) fn font_families(db: &Connection) -> Result<Vec<String>, OpError> {
     Ok(families)
 }
 
-/// A font family a PDF Style may use, as `font_families` names it; `what`
-/// names the field.
-pub(super) fn valid_font_family(db: &Connection, what: &str, family: &str) -> Result<String, OpError> {
+/// The fields of a PDF Style that name a font.
+#[derive(Clone, Copy)]
+enum FontFor {
+    Body,
+    Headings,
+    Code,
+}
+
+/// A font family a PDF Style may use, as `font_families` names it.
+fn valid_font_family(db: &Connection, field: FontFor, family: &str) -> Result<String, OpError> {
     let families = font_families(db)?;
     if let Some(known) = families.iter().find(|known| known.as_str() == family.trim()) {
         return Ok(known.clone());
     }
-    let listed = match families.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, others)) => format!("{} or {last}", others.join(", ")),
-        None => String::new(),
-    };
-    Err(OpError::InvalidInput(format!("Choose a {what} font Turtle has: {listed}.")))
+    let (last, others) = families.split_last().expect("Turtle has fonts of its own");
+    let others = others.join(", ");
+    // A whole sentence for each field, so each can be translated as one.
+    Err(OpError::InvalidInput(match field {
+        FontFor::Body => format!("Choose a body font Turtle has: {others} or {last}."),
+        FontFor::Headings => format!("Choose a heading font Turtle has: {others} or {last}."),
+        FontFor::Code => format!("Choose a code font Turtle has: {others} or {last}."),
+    }))
 }
 
 /// Only a Workspace Admin manages PDF Styles.

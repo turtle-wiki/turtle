@@ -187,9 +187,9 @@ pub fn set_member_password_sign_in(core: &Core, principal: &Principal, input: Pa
         // Signing in through the provider shows that it works, so nobody is
         // locked out by a provider that was set up wrong.
         if !signed_in_through_provider(&db, principal)? {
+            let provider = &provider.name;
             return Err(OpError::NotPermitted(format!(
-                "Sign in with {} first, to show that it works. Then turn off password sign-in for Members.",
-                provider.name
+                "Sign in with {provider} first, to show that it works. Then turn off password sign-in for Members."
             )));
         }
     }
@@ -208,14 +208,13 @@ fn valid_domain(written: &str) -> Result<String, OpError> {
                 // Providers send addresses in ASCII, internationalised domains as xn--.
                 && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         });
+    // Quoted as Rust writes a string, so what cannot be seen shows.
+    let written = format!("{:?}", written.trim());
     if !domain.is_ascii() {
-        return Err(OpError::InvalidInput(format!(
-            "Enter {:?} in the form that begins with xn--, as providers send it.",
-            written.trim()
-        )));
+        return Err(OpError::InvalidInput(format!("Enter {written} in the form that begins with xn--, as providers send it.")));
     }
     if !well_formed {
-        return Err(OpError::InvalidInput(format!("Enter email domains such as example.org, not {:?}.", written.trim())));
+        return Err(OpError::InvalidInput(format!("Enter email domains such as example.org, not {written}.")));
     }
     Ok(domain)
 }

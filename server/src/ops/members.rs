@@ -4,10 +4,11 @@
 
 use super::accounts::{
     check_password, digest, hash_password, random_hex, read_member, start_session, valid_email, valid_name,
-    Member, Nothing,
+    InterfaceLanguage, Member, Nothing,
 };
 use super::permissions::Holder;
 use super::{attempts, profiles, Catalogue, Client, Core, OpError, OpResult, Principal, Reply, SessionChange};
+use crate::i18n;
 use crate::mail::Mail;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -273,25 +274,29 @@ pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpRes
         }
         None => {}
     }
+    // Someone without an account yet gets the language of whoever invites
+    // them, read before the invitation is stored so that a failed read
+    // stores nothing.
+    let language = super::accounts::chosen_language(&db, inviter)?.unwrap_or(InterfaceLanguage::En);
     let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
     let inviter: String = db.query_row("SELECT name FROM members WHERE id = ?1", [inviter], |row| row.get(0))?;
     // A Member invitation cannot be accepted with a password while password
     // sign-in for Members is off, so the mail does not ask for one.
-    let how = match core.identity_provider() {
-        Some(provider) if !super::identity_provider::member_password_sign_in(core, &db)? => {
-            format!("Sign in with {} here", provider.name)
-        }
-        _ => "Choose your name and password here".to_string(),
+    let provider = match core.identity_provider() {
+        Some(provider) if !super::identity_provider::member_password_sign_in(core, &db)? => Some(provider.name.clone()),
+        _ => None,
     };
     drop(db);
-    let mail = |link: &str| Mail {
-        to: email.clone(),
-        subject: format!("{inviter} invites you to Turtle"),
-        body: format!(
-            "{inviter} invites you to join their Workspace on Turtle.\n\n\
-             {how}:\n{link}\n\n\
-             The link works once, within seven days.\n"
-        ),
+    let mail = |link: &str| {
+        let body = match &provider {
+            Some(provider) => i18n::text(
+                language,
+                "mail.invitation.body_provider",
+                &[("inviter", &inviter), ("provider", provider), ("link", link)],
+            ),
+            None => i18n::text(language, "mail.invitation.body", &[("inviter", &inviter), ("link", link)]),
+        };
+        Mail { to: email.clone(), subject: i18n::text(language, "mail.invitation.subject", &[("inviter", &inviter)]), body }
     };
     Ok(deliver(core, issued, mail)?.into())
 }
@@ -424,8 +429,9 @@ pub fn create_password_reset(core: &Core, principal: &Principal, input: MemberId
         return Err(members_use_the_provider(core));
     }
     let issued = issue_link(core, &db, LinkFor::PasswordReset(&target.id))?;
+    let language = super::accounts::chosen_language(&db, &target.id)?.unwrap_or(InterfaceLanguage::En);
     drop(db);
-    Ok(deliver(core, issued, |link| reset_mail(&target.email, link))?.into())
+    Ok(deliver(core, issued, |link| reset_mail(&target.email, language, link))?.into())
 }
 
 pub fn request_password_reset(core: &Core, _: &Principal, input: ResetRequest) -> OpResult<()> {
@@ -452,9 +458,15 @@ pub fn request_password_reset(core: &Core, _: &Principal, input: ResetRequest) -
                            WHERE kind = 'password_reset' AND member_id = members.id AND created_at > ?5)",
         rusqlite::params![digest(&secret), email, now, now + PASSWORD_RESET_LIFETIME, now - RESET_REQUEST_INTERVAL, members_may],
     )?;
+    // Read for every address alike, so the time it takes tells nothing either.
+    let language: Option<String> = db
+        .query_row("SELECT language FROM members WHERE email = ?1", [&email], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let language = language.as_deref().and_then(InterfaceLanguage::from_code).unwrap_or(InterfaceLanguage::En);
     drop(db);
     let link = full_address(core, &format!("/{RESET_PATH}/{secret}"))?;
-    let mail = (stored == 1).then(|| reset_mail(&email, &link));
+    let mail = (stored == 1).then(|| reset_mail(&email, language, &link));
     let db = core.shared_db();
     let id = digest(&secret);
     std::thread::spawn(move || {
@@ -470,17 +482,12 @@ pub fn request_password_reset(core: &Core, _: &Principal, input: ResetRequest) -
     Ok(().into())
 }
 
-/// The mail that brings a Member a password reset link.
-fn reset_mail(to: &str, link: &str) -> Mail {
+/// The mail that brings a Member a password reset link, in their language.
+fn reset_mail(to: &str, language: InterfaceLanguage, link: &str) -> Mail {
     Mail {
         to: to.to_string(),
-        subject: "Set a new password for Turtle".into(),
-        body: format!(
-            "A new password was requested for your account on Turtle.\n\n\
-             Choose it here:\n{link}\n\n\
-             The link works once, within 24 hours. If you did not ask for it, \
-             ignore this mail: your password stays as it is.\n"
-        ),
+        subject: i18n::text(language, "mail.password_reset.subject", &[]),
+        body: i18n::text(language, "mail.password_reset.body", &[("link", link)]),
     }
 }
 
@@ -1142,6 +1149,56 @@ mod tests {
 
         let done = reset_password(&core, &Principal::Anonymous, None, new_password(&reset)).unwrap();
         assert_eq!(done.output.id, "member-ken");
+    }
+
+    fn speaks(core: &Core, principal: &Principal, language: InterfaceLanguage) {
+        let choice = crate::ops::accounts::LanguageChoice { language: Some(language) };
+        crate::ops::accounts::set_language(core, principal, choice).unwrap();
+    }
+
+    #[test]
+    fn an_invitation_is_in_the_language_of_the_member_who_sends_it() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let ada = member(&core, "Ada", true);
+        speaks(&core, &ada, InterfaceLanguage::De);
+
+        invite_member(&core, &ada, Invite { email: "grace@example.org".into() }).unwrap();
+
+        let sent = mailer.sent();
+        assert_eq!(sent[0].subject, "Ada lädt Sie zu Turtle ein");
+        let link = link_in(&sent[0]);
+        assert_eq!(
+            sent[0].body,
+            format!(
+                "Ada lädt Sie ein, dem Workspace auf Turtle beizutreten.\n\n\
+                 Hier Ihren Namen und Ihr Passwort wählen:\nhttps://turtle.example.org{}\n\n\
+                 Der Link funktioniert einmal, innerhalb von sieben Tagen.\n",
+                link.address.unwrap()
+            )
+        );
+    }
+
+    #[test]
+    fn a_password_reset_is_in_the_language_of_the_member_it_is_for() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let ada = member(&core, "Ada", true);
+        speaks(&core, &ada, InterfaceLanguage::De);
+        let ken = member(&core, "Ken", false);
+        speaks(&core, &ken, InterfaceLanguage::En);
+        let lin = member(&core, "Lin", false);
+        speaks(&core, &lin, InterfaceLanguage::De);
+        member(&core, "Mo", false);
+
+        create_password_reset(&core, &ada, MemberId { id: "member-ken".into() }).unwrap();
+        create_password_reset(&core, &ada, MemberId { id: "member-mo".into() }).unwrap();
+        asks_for_reset(&core, "member-lin@example.org").unwrap();
+
+        let sent = mailer.wait_for(3);
+        let subject_to = |to: &str| sent.iter().find(|mail| mail.to == to).unwrap().subject.clone();
+        assert_eq!(subject_to("member-ken@example.org"), "Set a new password for Turtle");
+        // Someone who follows their browser is written to in English.
+        assert_eq!(subject_to("member-mo@example.org"), "Set a new password for Turtle");
+        assert_eq!(subject_to("member-lin@example.org"), "Neues Passwort für Turtle festlegen");
     }
 
     fn asks_for_reset(core: &Core, email: &str) -> Result<Reply<()>, OpError> {

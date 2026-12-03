@@ -4,6 +4,8 @@
 //! and taking a ZIP that is uploaded ahead of the import reading it
 //! (ADR-0014).
 
+use crate::i18n;
+use crate::ops::accounts::InterfaceLanguage;
 use crate::ops::{self, Catalogue, Core, OpError, Principal, SessionChange};
 use axum::extract::rejection::StringRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
@@ -116,6 +118,8 @@ async fn call_import(
 /// request, written to a file as it arrives and never held whole. Answers
 /// with the `upload_id` to give the import in place of `content`.
 async fn upload(State(api): State<Arc<Api>>, headers: HeaderMap, body: axum::body::Body) -> Response {
+    let language = refusal_language(&api.core, None, &headers);
+    let error_response = |error| error_response_in(error, language);
     // Only a ZIP, or bytes of no stated kind. A form on another site can
     // send neither, which keeps other sites from uploading with someone's
     // cookie.
@@ -128,13 +132,20 @@ async fn upload(State(api): State<Arc<Api>>, headers: HeaderMap, body: axum::bod
     // Who is uploading is found out before any of the ZIP is taken.
     let core = api.core.clone();
     let begun = tokio::task::spawn_blocking(move || {
-        let principal = principal(&core, &headers)?;
-        ops::import::receive_upload(&core, &principal, announced).map_err(Refusal::Op)
+        let principal = principal(&core, &headers);
+        let language = refusal_language(&core, principal.as_ref().ok(), &headers);
+        let begun = principal.and_then(|principal| ops::import::receive_upload(&core, &principal, announced).map_err(Refusal::Op));
+        (begun, language)
     })
     .await;
+    let (begun, language) = match begun {
+        Ok((begun, language)) => (Ok(begun), language),
+        Err(error) => (Err(error), language),
+    };
+    let error_response = |error| error_response_in(error, language);
     let mut receiving = match begun {
         Ok(Ok(receiving)) => receiving,
-        Ok(Err(refused)) => return refused.into_response(),
+        Ok(Err(refused)) => return refused.into_response_in(language),
         Err(error) => return error_response(OpError::Internal(error.into())),
     };
     let mut pieces = body.into_data_stream();
@@ -171,6 +182,9 @@ async fn call_operation(
     headers: HeaderMap,
     body: Result<String, StringRejection>,
 ) -> Response {
+    // Until it is known who calls, refusals follow what the request says.
+    let language = refusal_language(&api.core, None, &headers);
+    let error_response = |error| error_response_in(error, language);
     let body = match body {
         Ok(body) => body,
         Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
@@ -211,12 +225,18 @@ async fn call_operation(
     // Operations hash passwords and wait for the database, so they run off
     // the async workers.
     let outcome = tokio::task::spawn_blocking(move || {
-        let principal = principal(&api.core, &headers)?;
-        api.catalogue
-            .call_from(&api.core, &principal, client, &operation, input)
-            .map_err(Refusal::Op)
+        let principal = principal(&api.core, &headers);
+        let language = refusal_language(&api.core, principal.as_ref().ok(), &headers);
+        let outcome = principal.and_then(|principal| {
+            api.catalogue.call_from(&api.core, &principal, client, &operation, input).map_err(Refusal::Op)
+        });
+        (outcome, language)
     })
     .await;
+    let (outcome, language) = match outcome {
+        Ok((outcome, language)) => (Ok(outcome), language),
+        Err(error) => (Err(error), language),
+    };
 
     match outcome {
         Ok(Ok(reply)) => {
@@ -231,9 +251,27 @@ async fn call_operation(
             }
             response
         }
-        Ok(Err(refused)) => refused.into_response(),
-        Err(error) => error_response(OpError::Internal(error.into())),
+        Ok(Err(refused)) => refused.into_response_in(language),
+        Err(error) => error_response_in(OpError::Internal(error.into()), language),
     }
+}
+
+/// The language a refusal is told in. A Token gets English: Agents and
+/// developers read what it receives, and scripts compare it. Someone else
+/// gets the language they chose on their account, else the one their
+/// browser asks for, which the web app sets to the language it shows.
+pub(crate) fn refusal_language(core: &Core, principal: Option<&Principal>, headers: &HeaderMap) -> InterfaceLanguage {
+    if bearer_token(headers).is_some() || principal.is_some_and(|principal| principal.token().is_some()) {
+        return InterfaceLanguage::En;
+    }
+    if let Some(Principal::Member { id, .. }) = principal {
+        match ops::accounts::chosen_language(&core.db(), id) {
+            Ok(Some(chosen)) => return chosen,
+            Ok(None) => {}
+            Err(error) => eprintln!("reading a Member's language failed: {error:#}"),
+        }
+    }
+    i18n::from_accept_language(headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()))
 }
 
 /// The client's address as the reverse proxy passed it on in `header`: the
@@ -258,11 +296,17 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn into_response(self) -> Response {
+        self.into_response_in(InterfaceLanguage::En)
+    }
+
+    /// The response, its refusal told in `language`. A Token is always
+    /// refused in English.
+    pub fn into_response_in(self, language: InterfaceLanguage) -> Response {
         match self {
             Refusal::InvalidToken => unauthorized(
                 "This Token is not valid: it is unknown, has expired or was revoked. Create a new one in Turtle.",
             ),
-            Refusal::Op(error) => error_response(error),
+            Refusal::Op(error) => error_response_in(error, language),
         }
     }
 }
@@ -331,6 +375,12 @@ pub(crate) fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
 }
 
 pub fn error_response(error: OpError) -> Response {
+    error_response_in(error, InterfaceLanguage::En)
+}
+
+/// The response to a refusal, its sentence told in `language`; its kind
+/// stays as it is.
+pub fn error_response_in(error: OpError, language: InterfaceLanguage) -> Response {
     let status = match &error {
         OpError::NotFound(_) => StatusCode::NOT_FOUND,
         OpError::NotPermitted(_) => StatusCode::FORBIDDEN,
@@ -341,6 +391,6 @@ pub fn error_response(error: OpError) -> Response {
             StatusCode::INTERNAL_SERVER_ERROR
         }
     };
-    let body = json!({ "error": { "kind": error.kind(), "message": error.message() } });
+    let body = json!({ "error": { "kind": error.kind(), "message": i18n::refusal(language, error.message()) } });
     (status, Json(body)).into_response()
 }

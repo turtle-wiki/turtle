@@ -10,7 +10,9 @@ use super::accounts::{digest, random_hex, valid_email};
 use super::grants::{self, Grant, GrantHolder, Target};
 use super::members::{self, IssuedLink, SingleUseLink, INVITATION_LIFETIME};
 use super::permissions::{self, Holder, Role};
+use super::accounts::InterfaceLanguage;
 use super::{Catalogue, Core, OpError, OpResult, Principal};
+use crate::i18n;
 use crate::mail::Mail;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -82,9 +84,18 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
     let place = place_of(&transaction, &target)?;
     let existing = transaction
         .query_row(
-            "SELECT id, name, guest, deactivated_at IS NULL FROM members WHERE email = ?1",
+            "SELECT id, name, guest, deactivated_at IS NULL, language FROM members WHERE email = ?1",
             [&email],
-            |row| Ok(Account { id: row.get(0)?, name: row.get(1)?, guest: row.get(2)?, active: row.get(3)? }),
+            |row| {
+                let language: Option<String> = row.get(4)?;
+                Ok(Account {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    guest: row.get(2)?,
+                    active: row.get(3)?,
+                    language: language.as_deref().and_then(InterfaceLanguage::from_code).unwrap_or(InterfaceLanguage::En),
+                })
+            },
         )
         .optional()?;
     match existing {
@@ -94,12 +105,12 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
         Some(Account { active: false, .. }) => Err(OpError::Conflict(
             "Whoever this email address belongs to was deactivated, so they cannot be given a Role. Ask a Workspace Admin.".into(),
         )),
-        Some(Account { id: member_id, name, .. }) => {
+        Some(Account { id: member_id, name, language, .. }) => {
             permissions::grant(&transaction, &target.node_id, &Holder::Member(member_id.clone()), input.role)?;
             transaction.commit()?;
             drop(db);
             core.access_changed();
-            tell_guest(core, &email, &inviter, &place, input.role);
+            tell_guest(core, &email, language, &inviter, &place, input.role);
             let grant = Grant {
                 holder: GrantHolder::Member { member_id },
                 name,
@@ -133,18 +144,21 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
                     expires_at
                 ],
             )?;
+            // Someone without an account yet gets the language of whoever
+            // invites them, read before the invitation is stored so that a
+            // failed read stores nothing.
+            let language = language_of(&transaction, principal)?;
             transaction.commit()?;
             drop(db);
             let issued = IssuedLink { address: format!("/join/{secret}"), id: digest(&secret), expires_at };
-            let link = members::deliver(core, issued, |link| Mail {
-                to: email.clone(),
-                subject: format!("{inviter} invites you to {place} on Turtle"),
-                body: format!(
-                    "{inviter} invites you to {place} on Turtle, as a Guest who can {}.\n\n\
-                     Choose your name and password here:\n{link}\n\n\
-                     The link works once, within seven days.\n",
-                    can(input.role)
-                ),
+            let link = members::deliver(core, issued, |link| {
+                let (place, can) = (in_words(language, &place), can(language, input.role));
+                let values = [("inviter", inviter.as_str()), ("place", place.as_str()), ("can", can.as_str()), ("link", link)];
+                Mail {
+                    to: email.clone(),
+                    subject: i18n::text(language, "mail.guest_invitation.subject", &values),
+                    body: i18n::text(language, "mail.guest_invitation.body", &values),
+                }
             })?;
             Ok(GuestInvited { link: Some(link), grant: None }.into())
         }
@@ -157,6 +171,8 @@ struct Account {
     name: String,
     guest: bool,
     active: bool,
+    /// The language their mail is written in.
+    language: InterfaceLanguage,
 }
 
 pub fn withdraw_guest_invitation(core: &Core, principal: &Principal, input: WithdrawInvitation) -> OpResult<()> {
@@ -296,11 +312,21 @@ fn stored_role(stored: &str) -> Result<Role, OpError> {
 }
 
 /// What a Role lets a Guest do, for the mail they get.
-fn can(role: Role) -> &'static str {
+fn can(language: InterfaceLanguage, role: Role) -> String {
     match role {
-        Role::Read => "read",
-        Role::Write | Role::Admin => "read and write",
+        Role::Read => i18n::text(language, "mail.can.read", &[]),
+        Role::Write | Role::Admin => i18n::text(language, "mail.can.write", &[]),
     }
+}
+
+/// The language a Member chose, for the mail they make Turtle send to
+/// someone without an account; English for an Agent, and for a Member who
+/// follows their browser.
+fn language_of(db: &Connection, principal: &Principal) -> Result<InterfaceLanguage, OpError> {
+    Ok(match principal {
+        Principal::Member { id, .. } => super::accounts::chosen_language(db, id)?.unwrap_or(InterfaceLanguage::En),
+        _ => InterfaceLanguage::En,
+    })
 }
 
 /// The name of whoever invites, as their mail says it.
@@ -313,18 +339,32 @@ fn name_of(db: &Connection, principal: &Principal) -> Result<String, OpError> {
     Ok(db.query_row(&format!("SELECT name FROM {table} WHERE id = ?1"), [id], |row| row.get(0))?)
 }
 
-/// The Area, or the Page or Folder in its Area, as a mail names it.
-fn place_of(db: &Connection, target: &Target) -> Result<String, OpError> {
-    if !target.entry {
-        return Ok(format!("the Area {}", target.area.name));
+/// Where a Guest is invited or given a Role: an Area, or a Page or Folder in it.
+struct Place {
+    area: String,
+    /// The title of the Page or Folder; None for the Area itself.
+    title: Option<String>,
+}
+
+fn place_of(db: &Connection, target: &Target) -> Result<Place, OpError> {
+    let title = match target.entry {
+        true => Some(db.query_row("SELECT title FROM nodes WHERE id = ?1", [&target.node_id], |row| row.get(0))?),
+        false => None,
+    };
+    Ok(Place { area: target.area.name.clone(), title })
+}
+
+/// The place as a mail names it.
+fn in_words(language: InterfaceLanguage, place: &Place) -> String {
+    match &place.title {
+        None => i18n::text(language, "mail.place.area", &[("area", &place.area)]),
+        Some(title) => i18n::text(language, "mail.place.entry", &[("title", title), ("area", &place.area)]),
     }
-    let title: String = db.query_row("SELECT title FROM nodes WHERE id = ?1", [&target.node_id], |row| row.get(0))?;
-    Ok(format!("{title} in the Area {}", target.area.name))
 }
 
 /// Mails a Guest who already has an account that they were given a Role,
 /// when Turtle sends mail. The Grant holds whether the mail goes out or not.
-fn tell_guest(core: &Core, email: &str, inviter: &str, place: &str, role: Role) {
+fn tell_guest(core: &Core, email: &str, language: InterfaceLanguage, inviter: &str, place: &Place, role: Role) {
     let Some(mailer) = core.mailer() else { return };
     let sign_in = match members::full_address(core, "/") {
         Ok(address) => address,
@@ -333,10 +373,12 @@ fn tell_guest(core: &Core, email: &str, inviter: &str, place: &str, role: Role) 
             return;
         }
     };
+    let (place, can) = (in_words(language, place), can(language, role));
+    let values = [("inviter", inviter), ("place", place.as_str()), ("can", can.as_str()), ("sign_in", sign_in.as_str())];
     let mail = Mail {
         to: email.to_string(),
-        subject: format!("{inviter} gave you access to {place} on Turtle"),
-        body: format!("{inviter} gave you access to {place} on Turtle, where you can now {}.\n\nSign in here:\n{sign_in}\n", can(role)),
+        subject: i18n::text(language, "mail.guest_grant.subject", &values),
+        body: i18n::text(language, "mail.guest_grant.body", &values),
     };
     if let Err(error) = mailer.send(&mail) {
         eprintln!("telling a Guest about a new Grant failed: {error:#}");
@@ -494,6 +536,42 @@ mod tests {
         let ada = member(&core, "Ada", true);
         let accounts = list_members(&core, &ada, Nothing {}).unwrap().output.members;
         assert_eq!(accounts.iter().filter(|entry| entry.email == "gus@example.org").count(), 1);
+    }
+
+    #[test]
+    fn a_new_guest_is_invited_in_the_inviter_s_language_and_a_guest_is_told_of_a_grant_in_their_own() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let grace = member(&core, "Grace", false);
+        let german = crate::ops::accounts::LanguageChoice { language: Some(InterfaceLanguage::De) };
+        crate::ops::accounts::set_language(&core, &grace, german).unwrap();
+        let engineering = area(&core, &grace, "Engineering");
+        let sales = area(&core, &grace, "Sales");
+        let support = area(&core, &grace, "Support");
+
+        invite_guest(&core, &grace, invite(&engineering, "gus@example.org", Role::Write)).unwrap();
+        let mailed = mailer.sent().pop().unwrap();
+        assert_eq!(mailed.subject, "Grace lädt Sie auf Turtle ein: Bereich Engineering");
+        assert!(
+            mailed.body.starts_with("Grace lädt Sie als Gast auf Turtle ein, wo Sie lesen und schreiben können: Bereich Engineering.\n"),
+            "{}",
+            mailed.body
+        );
+        let secret = mailed.body.split_whitespace().find(|word| word.contains("/join/")).unwrap().rsplit('/').next().unwrap().to_string();
+        let gus = signed_in(&core, &accept(&core, &secret).unwrap());
+
+        // Gus follows the browser, so is written to in English, whoever gives the Grant.
+        invite_guest(&core, &grace, invite(&sales, "gus@example.org", Role::Read)).unwrap();
+        let told = mailer.sent().pop().unwrap();
+        assert_eq!(told.subject, "Grace gave you access to the Area Sales on Turtle");
+        assert_eq!(
+            told.body,
+            "Grace gave you access to the Area Sales on Turtle, where you can now read.\n\nSign in here:\nhttps://turtle.example.org/\n"
+        );
+
+        let german = crate::ops::accounts::LanguageChoice { language: Some(InterfaceLanguage::De) };
+        crate::ops::accounts::set_language(&core, &gus, german).unwrap();
+        invite_guest(&core, &grace, invite(&support, "gus@example.org", Role::Read)).unwrap();
+        assert_eq!(mailer.sent().pop().unwrap().subject, "Grace hat Ihnen auf Turtle Zugriff gegeben: Bereich Support");
     }
 
     fn listed(core: &Core, admin: &Principal, area_id: &str, entry_id: Option<&str>) -> Vec<GuestInvitation> {
