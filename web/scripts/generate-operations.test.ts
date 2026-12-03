@@ -80,7 +80,7 @@ test('two different types of the same name are refused, naming both', () => {
 test('the same type reached from several operations is generated once', () => {
   const area = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
   const generated = generate([
-    { name: 'get_area', description: 'Gets an Area.', browser_only: false, changes: true, input: { type: 'object' }, output: { title: 'Area', ...area } },
+    { name: 'get_area', description: 'Gets an Area.', browser_only: false, changes: false, input: { type: 'object' }, output: { title: 'Area', ...area } },
     {
       name: 'list_areas',
       description: 'Lists the Areas.',
