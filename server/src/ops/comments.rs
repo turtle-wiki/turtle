@@ -564,9 +564,11 @@ fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, O
     Ok(passages)
 }
 
-/// The passages of a Page's Threads as stored: the Thread, the quote and
-/// where it was.
-fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<(String, String, Vec<u8>, Vec<u8>)>> {
+/// A passage of a Thread as stored: the Thread, the quote, and where it was.
+type StoredPassage = (String, String, Vec<u8>, Vec<u8>);
+
+/// The passages of a Page's Threads as stored.
+fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<StoredPassage>> {
     let mut statement = db.prepare(
         "SELECT id, quote, passage_start, passage_end FROM comment_threads
          WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
@@ -1738,7 +1740,7 @@ mod tests {
             core.db().query_row("SELECT passage_start FROM comment_threads", [], |row| row.get(0)).unwrap()
         };
         let lost = stored();
-        assert_eq!(BASE64.encode(&lost) == thread.passage.as_ref().unwrap().anchor.start, false);
+        assert_ne!(BASE64.encode(&lost), thread.passage.as_ref().unwrap().anchor.start);
         core.save_changed_pages().unwrap();
         assert_eq!(BASE64.encode(stored()), thread.passage.as_ref().unwrap().anchor.start);
         let again = listed(&core, &grace, &page_id, false).threads.remove(0);
