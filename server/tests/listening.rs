@@ -15,6 +15,12 @@ async fn without_a_host_turtle_listens_on_loopback_only() {
 
 #[tokio::test]
 async fn turtle_listens_on_the_address_turtle_host_names() {
+    // Some containers, such as cloud sessions, have no IPv6 at all. CI sets
+    // TURTLE_REQUIRE_IPV6, so there this never passes by skipping.
+    if std::net::TcpListener::bind("[::1]:0").is_err() && std::env::var("TURTLE_REQUIRE_IPV6").as_deref() != Ok("1") {
+        eprintln!("skipped: this machine has no IPv6 loopback");
+        return;
+    }
     let server = TestServer::start_listening_on("::1").await;
     assert_eq!(server.addr().ip(), IpAddr::from(Ipv6Addr::LOCALHOST));
     server.sign_up().await;

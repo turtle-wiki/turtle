@@ -1,6 +1,6 @@
 ## Checks
 
-`scripts/check.sh` is the definition of done: it runs everything CI runs. The pre-commit hook runs it, so commit to run it. Coding standards for review are in `CODING_STANDARDS.md`.
+`scripts/check.sh` is the definition of done: it runs everything CI runs. Locally the pre-commit hook runs it, so commit to run it. In a cloud session the pre-commit hook is off and the Stop hook runs it instead; a check that cannot pass in the container, such as one needing a network or IPv6 the container lacks, does not stop you committing and pushing: say in the pull request which one fails and why, and CI decides. Coding standards for review are in `CODING_STANDARDS.md`.
 
 Run cargo as `scripts/cargo`, which finds it off PATH. The server is a binary crate: run some of its unit tests with `scripts/cargo test --manifest-path server/Cargo.toml --bin turtle <name>` from the repository root.
 
@@ -14,13 +14,13 @@ An agent works in this repository only: it pushes its own branch to `turtle-wiki
 
 ## Commits
 
-The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N)` in the title does not close the issue on push. Commits for an unfinished issue use `Refs #N`. Every commit is signed off (`git commit -s`), or CI fails the pull request; see `CONTRIBUTING.md`.
+The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N)` in the title does not close the issue on push. Commits for an unfinished issue use `Refs #N`. A person signs off their commits (`git commit -s`), or CI fails the pull request; see `CONTRIBUTING.md`. An agent in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: a sign-off certifies the Developer Certificate of Origin, which only a person can, so whoever merges signs off the squash commit.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues and specs live in this repo's GitHub Issues. Before running `gh issue` or `gh pr`, read `docs/agents/issue-tracker.md`: `gh issue view <number> --json number,title,body,labels,comments` reads one.
+Issues and specs live in this repo's GitHub Issues. Before running `gh issue` or `gh pr`, read `docs/agents/issue-tracker.md`. In a cloud session only `gh api` with the REST API works: `gh api repos/turtle-wiki/turtle/issues/<number>` reads an issue and `…/issues/<number>/comments` its comments.
 
 ### Triage labels
 

@@ -40,6 +40,16 @@ git rebase --signoff <commit the branch started from>
 
 Then push again with `git push --force-with-lease`.
 
+### Work by an agent
+
+An agent working alone in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: an agent cannot certify the Developer Certificate of Origin, so the check leaves its commits out. The maintainer who merges its pull request certifies it instead. They merge with **Squash and merge** on GitHub and add their own line to the squash commit's message:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+GitHub signs commits made on its website, and `main` accepts only signed commits, so nothing reaches `main` but through a person merging there.
+
 ## When a change is done
 
 `scripts/check.sh` passes: it runs everything CI runs. Enable the pre-commit hook once per clone and it runs before each commit:

@@ -23,11 +23,17 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm --prefix web ci
       - run: scripts/check.sh
+        env:
+          # A test that needs IPv6 skips itself where there is none, as in
+          # cloud sessions; here it must run.
+          TURTLE_REQUIRE_IPV6: "1"
 
   # Every commit a pull request adds is signed off by its author; see
   # CONTRIBUTING.md. Commits already on the base branch are not checked.
   # Dependabot cannot sign off, so on its own pull requests its commits are
-  # left out; a commit someone else pushes there is still checked.
+  # left out. The agent of cloud sessions does not sign off either: whoever
+  # merges its work signs it off in the squash commit. Anyone else's commit
+  # is still checked.
   sign-off:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -36,6 +42,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - run: scripts/check-sign-off.sh "origin/$GITHUB_BASE_REF" HEAD
+      - run: |
+          exempt="Claude <noreply@anthropic.com>"
+          if [ "$PULL_REQUEST_AUTHOR" = "dependabot[bot]" ]; then
+            exempt+=$'\n'"dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
+          fi
+          SIGN_OFF_EXEMPT_AUTHOR="$exempt" scripts/check-sign-off.sh "origin/$GITHUB_BASE_REF" HEAD
         env:
-          SIGN_OFF_EXEMPT_AUTHOR: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && 'dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>' || '' }}
+          PULL_REQUEST_AUTHOR: ${{ github.event.pull_request.user.login }}

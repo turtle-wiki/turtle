@@ -7,8 +7,8 @@ Claude Code sessions that work on an issue alone, in the cloud, with nobody appr
 `.claude/settings.json` applies to every Claude Code session in a clone, local or cloud.
 
 - **Deny rules** block what cannot be taken back: force pushes, pushes to `main` or of tags (a `v*` tag publishes a Release), `gh pr merge`, `gh release`, `git reset --hard`, `git clean`, `az`, and reading `.env` files and credentials under `~`. A deny rule is checked before auto mode's classifier and cannot be overridden. A prefix rule matches the command as typed, so `git -C . push --force` slips past it; branch protection on `main` is what holds there.
-- **SessionStart hook** (`.claude/hooks/prepare-cloud-session.sh`), cloud only: turns on the pre-commit hook (`core.hooksPath`), which a fresh clone lacks, and installs the web app's packages.
-- **Stop hook** (`.claude/hooks/check-before-stop.sh`): when a session has changed something, it does not end until `scripts/check.sh` passes; on failure it sends Claude back with the output. It runs in cloud sessions only, or locally with `TURTLE_CHECK_ON_STOP=1`. A working tree the pre-commit hook has passed is not checked again. If Claude stops a second time without changing anything, it is let go, and the failure shows in its report and in CI.
+- **SessionStart hook** (`.claude/hooks/prepare-cloud-session.sh`), cloud only: installs the web app's packages. It leaves the pre-commit hook off, so a session commits and pushes its work even where a check cannot pass in the container.
+- **Stop hook** (`.claude/hooks/check-before-stop.sh`): when a session has changed something, it runs `scripts/check.sh` and sends Claude back once with what fails, to fix it or, if it cannot pass in the container, to say so in the pull request. It then sends Claude back until the work is committed and pushed. If Claude stops again without changing anything, as when it cannot push, it is let go, and what is left shows in its report. It runs in cloud sessions only, or locally with `TURTLE_CHECK_ON_STOP=1`. A working tree the pre-commit hook has passed is not checked again.
 
 Auto mode's classifier does not read `autoMode` from a repository's settings, so what agents may reach is said in `AGENTS.md`, which it does read.
 
@@ -20,10 +20,14 @@ Set once in the environment's settings on claude.ai:
 - **Network**: the default, Limited with package managers allowed, reaches crates.io, npm and GitHub, which is all the checks need. Add `nodejs.org` only if the setup script reports that it has to install Node.js.
 - **Secrets**: none. The checks and tests need no keys.
 
+## Where the checks decide
+
+The checks gate the merge, not the commit. `scripts/check.sh` runs in CI as the required `check` job, with `TURTLE_REQUIRE_IPV6=1` so the one test that skips itself without IPv6, as in a cloud container, runs there. An agent's commits carry no sign-off; the maintainer signs off the squash commit when merging (`CONTRIBUTING.md`).
+
 ## The work cycle
 
 1. An issue is `ready-for-agent` when it settles every choice that binds other work (see `triage-labels.md`).
-2. A session gets the issue, works on its own branch, and opens a pull request that ends its last commit with `Closes #N`. Choices the issue left open it makes itself and lists in the pull request.
+2. A session gets the issue, works on its own branch, and opens a pull request that ends its last commit with `Closes #N`. Choices the issue left open it makes itself and lists in the pull request, as it does any check that cannot pass in its container.
 3. CI runs the same checks; Auto-fix sends failures back to the session.
 4. A review from a fresh context, not the session that wrote it, reads the change against the issue and `CODING_STANDARDS.md`.
-5. A maintainer merges. No agent merges.
+5. A maintainer merges with Squash and merge, adding their `Signed-off-by` to the squash commit. No agent merges.
