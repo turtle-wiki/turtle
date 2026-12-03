@@ -277,6 +277,65 @@ async fn turtle_refuses_to_start_with_incomplete_or_unsafe_provider_settings() {
     assert!(!plain_http.contains(CLIENT_SECRET));
 }
 
+/// The `name=value` of the session cookie an answer at the callback starts.
+fn session_of(answer: &http::Response) -> String {
+    cookie_named(&cookies(answer), "turtle_session").expect("a session is started").split(';').next().unwrap().to_string()
+}
+
+/// What `token` reaches of the Area, as an HTTP status.
+async fn token_reaches(server: &TestServer, token: &str, area_id: &str) -> u16 {
+    let bearer = format!("Bearer {token}");
+    let headers = [("Content-Type", "application/json"), ("Authorization", bearer.as_str())];
+    http::request(server.addr(), "POST", "/api/get_area", &headers, &json!({ "id": area_id }).to_string()).await.status
+}
+
+#[tokio::test]
+async fn a_group_tied_to_the_provider_follows_the_groups_claim_at_each_sign_in_tokens_included() {
+    let provider = FakeProvider::start().await;
+    let mut server = start(&provider.issuer, &[("TURTLE_OIDC_GROUPS_CLAIM", "groups".into())]).await;
+    let admin = server.sign_up().await;
+    admin.call("set_allowed_email_domains", json!({ "domains": ["example.org"] })).await;
+    assert_eq!(admin.call("list_groups", json!({})).await["identity_provider"], "Example ID");
+    let platform = admin.call("create_group", json!({ "name": "Platform" })).await;
+    let tied = admin.call("tie_group", json!({ "id": platform["id"], "provider_group": "platform-team" })).await;
+    assert_eq!(tied["provider_group"], "platform-team");
+    let area = admin.call("create_area", json!({ "name": "Engineering" })).await;
+    let holder = json!({ "kind": "group", "group_id": platform["id"] });
+    admin.call("set_grant", json!({ "area_id": area["id"], "holder": holder, "role": "read" })).await;
+    let area_id = area["id"].as_str().unwrap();
+    let grace = || Person::verified("subject-grace", "grace@example.org", "Grace Hopper");
+
+    let answer = sign_in_through(&server, &provider, grace().with_claim("groups", json!(["platform-team", "everyone"])), "/").await;
+    let grace_session = server.member_with_cookie(&session_of(&answer));
+    let token = grace_session.call("create_token", json!({ "name": "Notes", "read_only": true })).await;
+    let token = token["value"].as_str().unwrap().to_string();
+    assert_eq!(token_reaches(&server, &token, area_id).await, 200);
+    let members = admin.call("get_group", json!({ "id": platform["id"] })).await["members"].clone();
+    assert_eq!(members.as_array().unwrap().len(), 1, "{members}");
+
+    // A token without the claim leaves her where she is.
+    sign_in_through(&server, &provider, grace(), "/").await;
+    assert_eq!(token_reaches(&server, &token, area_id).await, 200);
+
+    sign_in_through(&server, &provider, grace().with_claim("groups", json!("everyone")), "/").await;
+    assert_ne!(token_reaches(&server, &token, area_id).await, 200, "the Token she made before reaches nothing the Group gave");
+    assert_eq!(admin.call("get_group", json!({ "id": platform["id"] })).await["members"], json!([]));
+
+    server.stop().await;
+    assert!(server.logged().await.iter().any(|line| line.contains("holds no groups claim")));
+}
+
+#[tokio::test]
+async fn extra_scopes_are_asked_of_the_provider() {
+    let provider = FakeProvider::start().await;
+    let mut server = start(&provider.issuer, &[("TURTLE_OIDC_EXTRA_SCOPES", "groups".into())]).await;
+    let started = get(server.addr(), "/oidc/start", None).await;
+    let address = location(&started);
+    let scope = address.split(['?', '&']).find_map(|pair| pair.strip_prefix("scope=")).map(decode);
+    assert_eq!(scope.as_deref(), Some("openid email profile groups"));
+    server.stop().await;
+}
+
 #[test]
 fn the_fake_providers_query_values_are_read_back_as_sent() {
     assert_eq!(decode(&encode("/authorize?a=b c")), "/authorize?a=b c");

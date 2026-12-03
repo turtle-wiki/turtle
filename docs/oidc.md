@@ -10,7 +10,7 @@ At the provider, register Turtle as a web application, a confidential client wit
 <TURTLE_PUBLIC_URL>/oidc/callback
 ```
 
-such as `https://turtle.example.org/oidc/callback`. Turtle asks for the scopes `openid email profile`.
+such as `https://turtle.example.org/oidc/callback`. Turtle asks for the scopes `openid email profile`, and any named in `TURTLE_OIDC_EXTRA_SCOPES`.
 
 Then start Turtle with these settings ([all settings](settings.md)):
 
@@ -22,6 +22,8 @@ Then start Turtle with these settings ([all settings](settings.md)):
 | `TURTLE_OIDC_CLIENT_SECRET` | | Turtle's client secret at the provider. Turtle shows it nowhere and never logs it. |
 | `TURTLE_OIDC_NAME` | `Acme ID` | What the button says after "Sign in with". `single sign-on` if unset. |
 | `TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED` | `false` | Only for a provider that never says whether an address is verified; see below. |
+| `TURTLE_OIDC_GROUPS_CLAIM` | `groups` | The claim listing people's groups, so Groups can follow the provider; see [Groups from the Identity Provider](#groups-from-the-identity-provider). |
+| `TURTLE_OIDC_EXTRA_SCOPES` | `groups` | Scopes to ask for besides `openid email profile`. |
 
 Turtle refuses to start, saying why, when only some of these are set, when `TURTLE_PUBLIC_URL` is missing, or when the issuer is not an `https` address. Plain `http` is accepted only on a loopback address, for trying it out. Turtle asks the provider for nothing until someone signs in, so it starts while the provider is down, and passwords keep working meanwhile.
 
@@ -60,6 +62,48 @@ Tokens and connected apps belong to the account, however its owner signs in. The
 ## When someone leaves the organisation
 
 The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in through it again, nor with a password while password sign-in for Members is off. A session they already have keeps going: up to 7 days if they started it through the provider, up to 30 if they started it with a password. Their Tokens and connected apps keep working. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
+
+## Groups from the Identity Provider
+
+A Group can be filled from the provider instead of by hand. Turtle reads the groups someone is in from their ID token each time they sign in through the provider, and puts them into, or takes them out of, the Groups tied to those groups.
+
+Set `TURTLE_OIDC_GROUPS_CLAIM` to the claim that lists a person's groups, commonly `groups`. Some providers send it only when asked for a scope; name that scope in `TURTLE_OIDC_EXTRA_SCOPES`. Without `TURTLE_OIDC_GROUPS_CLAIM`, Turtle reads no groups and no Group can be tied.
+
+Then a Workspace Admin opens **Groups**, creates the Groups that matter for the wiki and ties each to one group at the provider, by the provider's name or ID for it, pasted exactly as the ID token lists it. Turtle never creates a Group from what the provider sends, and ignores and stores no group that no Group is tied to.
+
+- When someone signs in through the provider, they are put into every tied Group whose group their token lists, and taken out of every tied Group it does not list. Upper and lower case count. Groups that are not tied are never changed.
+- The Members of a tied Group are not changed by hand. Untying the Group keeps its Members, and from then on they are changed by hand again.
+- Two Groups cannot be tied to the same group.
+- Tying a Group that already has Members keeps them until each of them next signs in through the provider.
+- A Guest is never put into a Group, even when their token lists one. Signing in with a password changes no Group.
+- Access through a tied Group follows who is in it at once, for sessions and Tokens alike.
+
+**A token without the claim changes nothing**, and Turtle logs a line saying so. Microsoft Entra ID leaves the claim out for someone in more than 200 groups; taking that for "in no group" would take their access away by mistake. A claim that is there and empty means in no group. The claim may be a list or a single value.
+
+### What it cannot do
+
+- A change at the provider reaches Turtle only when the person next signs in through it: at the latest when their session ends, after 7 days. Someone who never signs in again keeps their Groups, and with them what their Tokens reach, until a Workspace Admin deactivates them under **Settings › Members**.
+- Turtle never asks the provider about anyone outside a sign-in.
+- Google sends no groups in its ID tokens, so with Google every Group is filled by hand.
+
+### Microsoft Entra ID
+
+1. In the app registration, under **Token configuration**, choose **Add groups claim**, tick **Security groups** (or **Groups assigned to the application**, which keeps the list short), and under **ID** keep **Group ID**.
+2. Start Turtle with `TURTLE_OIDC_GROUPS_CLAIM=groups`.
+3. Tie each Group to the group's **Object ID**, which the Entra admin center shows under **Groups › All groups**. Entra ID sends IDs, not names.
+
+For someone in more than 200 groups, Entra ID leaves the claim out of the ID token and Turtle leaves their Groups as they are. Choosing **Groups assigned to the application** and assigning only the groups Turtle needs avoids that.
+
+### Keycloak
+
+1. In the realm, under **Client scopes**, create a scope `groups`. Under its **Mappers**, add a mapper **by configuration** of type **Group Membership**, with the token claim name `groups`, **Add to ID token** on and **Full group path** off, so the claim holds group names such as `platform-team`.
+2. Add the scope to the `turtle` client under **Client scopes**, as **Default**, or as **Optional** together with `TURTLE_OIDC_EXTRA_SCOPES=groups`.
+3. Start Turtle with `TURTLE_OIDC_GROUPS_CLAIM=groups`, and tie each Group to the group's name as **Groups** shows it.
+
+### Authentik
+
+1. Authentik's `profile` scope already sends a `groups` claim with the names of the user's groups.
+2. Start Turtle with `TURTLE_OIDC_GROUPS_CLAIM=groups`, and tie each Group to the group's name as **Directory › Groups** shows it.
 
 ## Getting back in without the provider
 

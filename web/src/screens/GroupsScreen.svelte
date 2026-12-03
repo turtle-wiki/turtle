@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ask } from '../lib/confirm.svelte'
-  import { addableMembers, deleteGroupMessage, memberCount, withGroup } from '../lib/groups'
+  import { addableMembers, deleteGroupMessage, filledByHand, memberCount, tieGroupMessage, withGroup } from '../lib/groups'
   import { call, OperationError } from '../lib/ops'
   import type { Group, MemberEntry } from '../lib/operations.gen'
 
@@ -17,10 +17,15 @@
   let renaming = $state<{ id: string; name: string } | null>(null)
   /** The Member chosen to put in the open Group. */
   let adding = $state('')
+  /** The Identity Provider a Group can be tied to, when it sends people's groups. */
+  let provider = $state<string | null>(null)
+  /** The Group being tied to the provider, with its name or ID for the group typed so far. */
+  let tying = $state<{ id: string; value: string } | null>(null)
 
   Promise.all([call('list_groups', {}), call('list_members', {})])
     .then(([groupList, memberList]) => {
       groups = groupList.groups
+      provider = groupList.identity_provider ?? null
       members = memberList.members
     })
     .catch(caught => {
@@ -101,6 +106,22 @@
     })
   }
 
+  async function tie(event: SubmitEvent, group: Group) {
+    event.preventDefault()
+    const target = tying
+    if (!target || !provider) return
+    const sure = await ask({ title: `Tie ${group.name} to ${provider}?`, message: tieGroupMessage(group, provider), action: 'Tie' })
+    if (!sure) return
+    return attempt(async () => {
+      changed(await call('tie_group', { id: group.id, provider_group: target.value }))
+      tying = null
+    })
+  }
+
+  function untie(group: Group) {
+    return attempt(async () => changed(await call('tie_group', { id: group.id, provider_group: null })))
+  }
+
   function takeOut(group: Group, member_id: string) {
     return attempt(async () => changed(await call('remove_group_member', { group_id: group.id, member_id })))
   }
@@ -136,20 +157,47 @@
                 <button type="submit" class="btn primary" disabled={busy}>Save</button>
                 <button type="button" class="btn" onclick={() => (renaming = null)}>Cancel</button>
               </form>
+            {:else if tying?.id === group.id}
+              <form class="controls" onsubmit={event => tie(event, group)}>
+                <input
+                  class="input grow"
+                  aria-label="{provider}'s name or ID for the group {group.name} follows"
+                  placeholder="{provider}'s name or ID for the group"
+                  required
+                  autocomplete="off"
+                  bind:value={tying.value}
+                />
+                <button type="submit" class="btn primary" disabled={busy}>Tie</button>
+                <button type="button" class="btn" onclick={() => (tying = null)}>Cancel</button>
+              </form>
             {:else}
               <div class="item">
                 <span class="item-name">{group.name}</span>
                 <small class="hint">{memberCount(group)}</small>
+                {#if !filledByHand(group)}
+                  <small class="hint">From {provider ?? 'the Identity Provider'}: {group.provider_group}</small>
+                {/if}
               </div>
               <div class="controls">
                 <button type="button" class="btn" aria-expanded={open === group.id} onclick={() => toggle(group)}>Members</button>
                 <button type="button" class="btn" disabled={busy} onclick={() => (renaming = { id: group.id, name: group.name })}>Rename</button>
+                {#if !filledByHand(group)}
+                  <button type="button" class="btn" disabled={busy} onclick={() => untie(group)}>Untie</button>
+                {:else if provider}
+                  <button type="button" class="btn" disabled={busy} onclick={() => (tying = { id: group.id, value: '' })}>Tie to {provider}</button>
+                {/if}
                 <button type="button" class="btn" disabled={busy} onclick={() => remove(group)}>Delete</button>
               </div>
             {/if}
             {#if open === group.id}
               {@const addable = addableMembers(group, members)}
               <div class="detail stack">
+                {#if !filledByHand(group)}
+                  <p class="muted">
+                    Its Members come from {provider ?? 'the Identity Provider'}, each time someone signs in with it. Untie the Group to change
+                    them by hand.
+                  </p>
+                {/if}
                 {#if group.members.length === 0}
                   <p class="muted">Nobody is in this Group yet.</p>
                 {:else}
@@ -162,12 +210,14 @@
                             <small class="hint">Deactivated</small>
                           {/if}
                         </div>
-                        <button type="button" class="btn" disabled={busy} onclick={() => takeOut(group, member.id)}>Remove</button>
+                        {#if filledByHand(group)}
+                          <button type="button" class="btn" disabled={busy} onclick={() => takeOut(group, member.id)}>Remove</button>
+                        {/if}
                       </li>
                     {/each}
                   </ul>
                 {/if}
-                {#if addable.length > 0}
+                {#if addable.length > 0 && filledByHand(group)}
                   <form class="controls" onsubmit={event => add(event, group)}>
                     <select class="input grow" aria-label="Member to put in {group.name}" bind:value={adding}>
                       <option value="" disabled>Choose a Member</option>

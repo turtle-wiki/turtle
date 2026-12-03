@@ -25,3 +25,17 @@ export function withGroup(groups: Group[], group: Group): Group[] {
   const others = groups.filter(known => known.id !== group.id)
   return [...others, group].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
 }
+
+/** What tying a Group to a group at the Identity Provider asks first: who is in it now stays until they next sign in. */
+export function tieGroupMessage(group: Group, provider: string): string {
+  const after = `From then on ${provider} decides who is in it, each time someone signs in with it, and nobody changes its Members by hand.`
+  const count = group.members.length
+  if (count === 0) return after
+  const now = count === 1 ? 'The Member in it now stays' : `The ${count} Members in it now stay`
+  return `${now} until each next signs in with ${provider}. ${after}`
+}
+
+/** Whether a Workspace Admin changes the Members of a Group by hand: not while it is tied to the Identity Provider. */
+export function filledByHand(group: Group): boolean {
+  return group.provider_group == null
+}

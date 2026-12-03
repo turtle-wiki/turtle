@@ -473,6 +473,11 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE sessions ADD COLUMN through_provider INTEGER NOT NULL DEFAULT 0;
      ALTER TABLE workspace_settings ADD COLUMN allowed_email_domains TEXT NOT NULL DEFAULT '[]';
      ALTER TABLE workspace_settings ADD COLUMN member_password_sign_in INTEGER NOT NULL DEFAULT 1;",
+    // A Group tied to a group at the Identity Provider, by the provider's
+    // name or ID for it, compared exactly; NULL for a Group filled by hand.
+    // One provider group fills one Group only.
+    "ALTER TABLE groups ADD COLUMN provider_group TEXT;
+     CREATE UNIQUE INDEX groups_by_provider_group ON groups (provider_group) WHERE provider_group IS NOT NULL;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
