@@ -672,9 +672,13 @@ mod tests {
         let data_dir = tempfile::tempdir().unwrap();
         let path = database_in(data_dir.path()).unwrap();
         {
-            // As the database was before Templates, which came with the last migration.
+            // As the database was before Templates. Found by what it adds, for
+            // a later migration may be added behind it.
             let old = Connection::open(&path).unwrap();
-            let before_templates = MIGRATIONS.len() - 1;
+            let before_templates = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN template "))
+                .expect("the migration that brings Templates");
             for migration in &MIGRATIONS[..before_templates] {
                 old.execute_batch(migration).unwrap();
             }
