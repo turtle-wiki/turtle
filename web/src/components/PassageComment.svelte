@@ -77,7 +77,7 @@
 
 <div class="layer" bind:this={layer}>
   {#if writing}
-    <div class="writing" style="top: {writing.top}px; left: min({writing.left}px, calc(100% - var(--width-form)))">
+    <div class="writing" style="top: {writing.top}px; left: max(0px, min({writing.left}px, calc(100% - var(--width-form))))">
       <blockquote class="quote">{writing.passage.quote}</blockquote>
       <CommentField
         bind:this={field}
