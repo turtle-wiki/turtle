@@ -102,23 +102,38 @@ pub fn list_backlinks(core: &Core, principal: &Principal, input: BacklinksOfPage
         permissions::readable_through(&db, principal)?
     };
     // The index knows which Pages link where, and keeps out what the caller
-    // cannot read; the database has the last word on each.
-    let linking = core.search.linking_to(&input.page_id, &readable, MAX_BACKLINKS)?;
-    let db = core.db();
+    // cannot read; the database has the last word on each. When it drops
+    // some, the index is asked for more, so the list is not cut short while
+    // readable Backlinks are left.
+    let mut asked = MAX_BACKLINKS;
+    loop {
+        let linking = core.search.linking_to(&input.page_id, &readable, asked)?;
+        let exhausted = linking.len() < asked;
+        let mut pages = readable_backlinks(&core.db(), principal, linking)?;
+        if pages.len() >= MAX_BACKLINKS || exhausted {
+            pages.truncate(MAX_BACKLINKS);
+            return Ok(Backlinks { pages }.into());
+        }
+        asked *= 2;
+    }
+}
+
+/// The linking Pages the principal may read, in the order given. Hidden like
+/// any other Page: also one put in the Trash or out of reach since it was
+/// indexed.
+fn readable_backlinks(db: &Connection, principal: &Principal, linking: Vec<String>) -> Result<Vec<Backlink>, super::OpError> {
     let mut pages = Vec::new();
     for id in linking {
-        // Hidden like any other Page: also one put in the Trash or out of
-        // reach since it was indexed.
-        let Some(title) = readable_title(&db, principal, &id)? else { continue };
+        let Some(title) = readable_title(db, principal, &id)? else { continue };
         let area_id: String = db.query_row("SELECT area_id FROM nodes WHERE id = ?1", [&id], |row| row.get(0))?;
-        let area = match areas::readable_area(&db, principal, &area_id) {
+        let area = match areas::readable_area(db, principal, &area_id) {
             Ok(area) => area,
             Err(super::OpError::NotFound(_)) => continue,
             Err(error) => return Err(error),
         };
         pages.push(Backlink { id, title, area });
     }
-    Ok(Backlinks { pages }.into())
+    Ok(pages)
 }
 
 /// The title a Page link to the given Page shows the principal: the Page's
