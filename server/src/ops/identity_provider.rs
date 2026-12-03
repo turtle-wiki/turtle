@@ -201,8 +201,15 @@ fn valid_domain(written: &str) -> Result<String, OpError> {
             !label.is_empty()
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.chars().all(|c| c.is_alphanumeric() || c == '-')
+                // Providers send addresses in ASCII, internationalised domains as xn--.
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
         });
+    if !domain.is_ascii() {
+        return Err(OpError::InvalidInput(format!(
+            "Enter {:?} in the form that begins with xn--, as providers send it.",
+            written.trim()
+        )));
+    }
     if !well_formed {
         return Err(OpError::InvalidInput(format!("Enter email domains such as example.org, not {:?}.", written.trim())));
     }
@@ -744,12 +751,12 @@ mod tests {
     fn allowed_email_domains_are_stored_lowercase_once_each_and_must_be_domains() {
         let core = with_provider();
         let admin = ada(&core);
-        allow(&core, &admin, &[" Example.ORG ", "@partner.example", "example.org."]);
+        allow(&core, &admin, &[" Example.ORG ", "@partner.example", "example.org.", "xn--bcher-kva.example"]);
         let settings = get_sign_in_settings(&core, &admin, Nothing {}).unwrap().output;
-        assert_eq!(settings.allowed_email_domains, ["example.org", "partner.example"]);
+        assert_eq!(settings.allowed_email_domains, ["example.org", "partner.example", "xn--bcher-kva.example"]);
         assert_eq!(settings.identity_provider.as_deref(), Some("Example ID"));
 
-        for invalid in ["localhost", "ada@example.org", "exa mple.org", "-bad.example", ""] {
+        for invalid in ["localhost", "ada@example.org", "exa mple.org", "-bad.example", "", "bücher.example"] {
             let input = AllowedEmailDomains { domains: vec![invalid.into()] };
             assert_eq!(set_allowed_email_domains(&core, &admin, input).unwrap_err().kind(), "invalid_input", "{invalid}");
         }
