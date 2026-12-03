@@ -275,6 +275,8 @@
   "format.divider": "Divider",
   "format.heading": "Heading {level}",
   "format.italic": "Italic",
+  "format.key_ctrl": "Ctrl",
+  "format.key_shift": "Shift",
   "format.numbered_list": "Numbered list",
   "format.quote": "Quote",
   "format.strike": "Strikethrough",

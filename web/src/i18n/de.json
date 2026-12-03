@@ -275,6 +275,8 @@
   "format.divider": "Trennlinie",
   "format.heading": "Überschrift {level}",
   "format.italic": "Kursiv",
+  "format.key_ctrl": "Strg",
+  "format.key_shift": "Umschalt",
   "format.numbered_list": "Nummerierte Liste",
   "format.quote": "Zitat",
   "format.strike": "Durchgestrichen",

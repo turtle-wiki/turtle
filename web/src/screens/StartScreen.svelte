@@ -4,6 +4,7 @@
    * and where was I working. Finding anything else is the search at the top
    * of the sidebar, the same on every screen.
    */
+  import { shortcut } from '../lib/format'
   import QuickNotes from '../components/QuickNotes.svelte'
   import AreaMark from '../components/AreaMark.svelte'
   import RecentPages from '../components/RecentPages.svelte'
@@ -16,7 +17,6 @@
 
   // Quick Notes land in the Personal Area, so whoever has none gets no box.
   const personal = $derived(navigation.areas?.find(area => area.personal))
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
   let recent = $state<RecentPages>()
 
   $effect(() => {
@@ -54,7 +54,7 @@
   {:else if session.member?.guest && navigation.areas?.length === 0}
     <p class="hint">{t('start_screen.guest_without_area')}</p>
   {:else if navigation.areas}
-    <p class="hint">{t('start_screen.open_hint', { shortcut: mac ? '⌘K' : 'Ctrl+K' })}</p>
+    <p class="hint">{t('start_screen.open_hint', { shortcut: shortcut('Mod+K') })}</p>
   {/if}
   {#if !session.reader}
     <RecentPages bind:this={recent} />

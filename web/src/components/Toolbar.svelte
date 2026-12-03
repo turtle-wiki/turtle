@@ -66,7 +66,7 @@
 
   /** Keeps a mouse press from taking the selection out of the text. */
   const keep = (event: MouseEvent) => event.preventDefault()
-  const tip = (f: Format) => (f.shortcut ? `${f.label}  ${f.shortcut}` : f.label)
+  const tip = (f: Format) => (f.shortcut ? `${f.label}  ${shortcut(f.shortcut)}` : f.label)
 
   let styleButton = $state<HTMLButtonElement>()
   let styleMenu = $state<HTMLDivElement>()
@@ -347,7 +347,7 @@
       >
         <Icon name={f.icon} />
         <span class="label">{f.label}</span>
-        {#if f.shortcut}<kbd>{f.shortcut}</kbd>{/if}
+        {#if f.shortcut}<kbd>{shortcut(f.shortcut)}</kbd>{/if}
       </button>
     {/each}
   </div>

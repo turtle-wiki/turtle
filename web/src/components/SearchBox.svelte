@@ -4,6 +4,7 @@
    * or one of its Pages, it searches that Area first; the switch above the
    * results widens it to every Area. ⌘K or / brings the focus here.
    */
+  import { shortcut } from '../lib/format'
   import { t } from '../lib/i18n.svelte'
   import { liveSearch } from '../lib/liveSearch.svelte'
   import type { Area } from '../lib/operations.gen'
@@ -17,7 +18,6 @@
   const { area }: { area?: Area } = $props()
 
   const LIST = 'sidebar-results'
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
 
   let query = $state('')
   let everywhere = $state(false)
@@ -88,7 +88,7 @@
       {onkeydown}
     />
     {#if !focused && !query}
-      <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl+K'}</kbd>
+      <kbd aria-hidden="true">{shortcut('Mod+K')}</kbd>
     {/if}
   </div>
   {#if open}

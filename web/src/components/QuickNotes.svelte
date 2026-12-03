@@ -5,6 +5,7 @@
    * unless they choose another Area they may write in; each Quick Note's
    * menu moves it to the top of another Area where the Member holds Write.
    */
+  import { shortcut } from '../lib/format'
   import type { Editor as TipTap } from '@tiptap/core'
   import { toast } from 'svelte-sonner'
   import { slide } from 'svelte/transition'
@@ -77,8 +78,6 @@
   let areaButton = $state<HTMLButtonElement>()
   let areaMenu = $state<HTMLDivElement>()
 
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
-  const shortcut = mac ? '⌘↵' : 'Ctrl+↵'
 
   $effect(() => {
     const draft = unsaved.read()
@@ -283,7 +282,7 @@
         {/if}
       </p>
       <button class="btn primary" disabled={saving || !titleToSave} onclick={save}>
-        {t('common.save')} <kbd>{shortcut}</kbd>
+        {t('common.save')} <kbd>{shortcut('Mod+↵')}</kbd>
       </button>
     </div>
   </div>
