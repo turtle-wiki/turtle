@@ -113,7 +113,7 @@ mod tests {
 
     fn page(core: &Core, author: &Principal, area_id: &str, title: &str, markdown: Option<&str>) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: None, title: title.into() };
-        create_page(core, author, NewPage { entry, markdown: markdown.map(Into::into) }).unwrap().output.id
+        create_page(core, author, NewPage::with_markdown(entry, markdown.map(Into::into))).unwrap().output.id
     }
 
     #[test]

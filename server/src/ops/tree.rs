@@ -4,6 +4,7 @@ use super::accounts::random_hex;
 use super::areas::{self, Area};
 use super::permissions::{self, Role};
 use super::versions::{self, Author};
+use super::templates::{template_of, TemplateFor};
 use super::{Catalogue, Core, OpError, OpResult, Principal, Reply};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -13,7 +14,7 @@ use std::collections::HashMap;
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "create_page",
-        "Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Needs the Write Role.",
+        "Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. Needs the Write Role, and the Read Role on the Template.",
         create_page,
     );
     catalogue.add(
@@ -34,7 +35,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "get_page",
-            "Gets a Page by its ID, with its Area, the Folders and Pages it is beneath, when and by whom it was last edited, its Tags, and the caller's Role on it. A Page the caller cannot read is reported as not found.",
+            "Gets a Page by its ID, with its Area, the Folders and Pages it is beneath, when and by whom it was last edited, its Tags, whether it is a Template, and the caller's Role on it. A Page the caller cannot read is reported as not found.",
             get_page,
         )
         .changes = false;
@@ -65,6 +66,9 @@ pub struct Entry {
     /// Whether it broke Inheritance and has Grants of its own. Told only to
     /// someone with the Admin Role on it; false for anyone else.
     pub own_grants: bool,
+    /// Whether the Page is a Template, and for what; None for a Page that is
+    /// not one and for a Folder.
+    pub template: Option<TemplateFor>,
     pub children: Vec<Entry>,
 }
 
@@ -85,12 +89,23 @@ pub struct NewPage {
     /// What the Page says, in Markdown; empty if absent.
     #[serde(default)]
     pub markdown: Option<String>,
+    /// The ID of a Template to start from, one list_templates offers for the
+    /// Area, instead of Markdown.
+    #[serde(default)]
+    pub template_id: Option<String>,
 }
 
 impl From<NewEntry> for NewPage {
     /// An empty Page.
     fn from(entry: NewEntry) -> NewPage {
-        NewPage { entry, markdown: None }
+        NewPage { entry, markdown: None, template_id: None }
+    }
+}
+
+impl NewPage {
+    /// A Page with the given content in Markdown.
+    pub fn with_markdown(entry: NewEntry, markdown: Option<String>) -> NewPage {
+        NewPage { entry, markdown, template_id: None }
     }
 }
 
@@ -121,6 +136,8 @@ pub struct Page {
     pub last_edited: Option<LastEdited>,
     /// Its Tags, in alphabetical order.
     pub tags: Vec<String>,
+    /// Whether it is a Template, and for what; None for a Page that is not one.
+    pub template: Option<TemplateFor>,
 }
 
 /// A Folder or Page above a Page.
@@ -161,6 +178,14 @@ pub struct TreeOfArea {
 }
 
 pub fn create_page(core: &Core, principal: &Principal, input: NewPage) -> OpResult<Entry> {
+    if let Some(template_id) = input.template_id {
+        if input.markdown.is_some() {
+            return Err(OpError::InvalidInput(
+                "Start the Page from Markdown or from a Template, not from both.".into(),
+            ));
+        }
+        return super::templates::create_from_template(core, principal, input.entry, &template_id);
+    }
     let created = create(core, principal, input.entry, Kind::Page, Placement::Last, None)?;
     write_first_content(core, principal, created, input.markdown)
 }
@@ -253,7 +278,7 @@ fn create(
         core.page_changed(&id);
     }
     let role = permissions::role_on(&db, principal, &id)?.ok_or_else(|| anyhow::anyhow!("{id} was created unreadable"))?;
-    Ok(Entry { id, kind, title, role, own_grants: false, children: Vec::new() }.into())
+    Ok(Entry { id, kind, title, role, own_grants: false, template: None, children: Vec::new() }.into())
 }
 
 /// The Area and the node to add Pages and Folders beneath: `parent_id`, or
@@ -326,7 +351,8 @@ fn rename(core: &Core, principal: &Principal, input: RenameEntry, kind: Kind) ->
     }
     let children = beneath(&db, principal, &found.area_id, &input.id)?;
     let own_grants = found.role == Role::Admin && permissions::has_own_grants(&db, &input.id)?;
-    Ok(Entry { id: input.id, kind, title, role: found.role, own_grants, children }.into())
+    let template = template_of(&db, &input.id)?;
+    Ok(Entry { id: input.id, kind, title, role: found.role, own_grants, template, children }.into())
 }
 
 pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<Page> {
@@ -341,6 +367,7 @@ pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<P
         by: if principal.is_anonymous() { Vec::new() } else { newest.authors },
     });
     let tags = super::tags::tags_of(&db, &input.id)?;
+    let template = template_of(&db, &input.id)?;
     Ok(Page {
         id: input.id,
         title: found.title,
@@ -349,6 +376,7 @@ pub fn get_page(core: &Core, principal: &Principal, input: PageId) -> OpResult<P
         role: found.role,
         last_edited,
         tags,
+        template,
     }
     .into())
 }
@@ -484,13 +512,13 @@ pub(super) fn beneath_in_trash(
     Ok(entries)
 }
 
-/// A node as the tree is assembled from: its ID, kind, title, and whether it
-/// broke Inheritance.
-type Row = (String, Kind, String, bool);
+/// A node as the tree is assembled from: its ID, kind, title, whether it
+/// broke Inheritance, and whether it is a Template.
+type Row = (String, Kind, String, bool, Option<TemplateFor>);
 
 fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id: &str, condition: &str) -> Result<Vec<Entry>, OpError> {
     let mut statement = db.prepare(&format!(
-        "SELECT id, parent_id, kind, title, own_grants FROM nodes
+        "SELECT id, parent_id, kind, title, own_grants, template FROM nodes
          WHERE area_id = ?1 AND parent_id IS NOT NULL {condition}
          ORDER BY position, id"
     ))?;
@@ -501,15 +529,17 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, bool>(4)?,
+            row.get::<_, Option<String>>(5)?,
         ))
     })?;
     // Each parent's children, in order; assembled from the top down below.
     let mut children: HashMap<String, Vec<Row>> = HashMap::new();
     for row in rows {
-        let (id, parent_id, kind, title, own_grants) = row?;
+        let (id, parent_id, kind, title, own_grants, template) = row?;
         let kind = Kind::from_stored(&kind)
             .ok_or_else(|| anyhow::anyhow!("node {id} has the unknown kind {kind}"))?;
-        children.entry(parent_id).or_default().push((id, kind, title, own_grants));
+        let template = template.as_deref().and_then(TemplateFor::from_stored);
+        children.entry(parent_id).or_default().push((id, kind, title, own_grants, template));
     }
     // A node holds the Role its governing node gives, so each is asked once,
     // however large the tree.
@@ -541,7 +571,7 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
         fn beneath(&mut self, parent: &str, governing: &str, within: bool) -> rusqlite::Result<Vec<Entry>> {
             let Some(below) = self.children.remove(parent) else { return Ok(Vec::new()) };
             let mut entries = Vec::new();
-            for (id, kind, title, own_grants) in below {
+            for (id, kind, title, own_grants, template) in below {
                 let governing = if own_grants { id.as_str() } else { governing };
                 let within = within || self.shared.as_ref().is_some_and(|(root, _)| *root == id);
                 let role = if within { self.role_through(governing)? } else { None };
@@ -550,7 +580,7 @@ fn beneath_with(db: &Connection, principal: &Principal, area_id: &str, parent_id
                     Some(role) => {
                         // Who holds what here is for those who may change it.
                         let own_grants = own_grants && role == Role::Admin;
-                        entries.push(Entry { id, kind, title, role, own_grants, children })
+                        entries.push(Entry { id, kind, title, role, own_grants, template, children })
                     }
                     None => entries.extend(children),
                 }
@@ -875,7 +905,7 @@ mod tests {
         let notes = create_page(
             &core,
             &grace,
-            NewPage { entry: at_top(&area, "Notes"), markdown: Some("First.".into()) },
+            NewPage::with_markdown(at_top(&area, "Notes"), Some("First.".into())),
         )
         .unwrap()
         .output;

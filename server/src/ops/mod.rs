@@ -40,6 +40,7 @@ pub mod recent;
 pub mod search;
 pub mod share_links;
 pub mod tags;
+pub mod templates;
 pub mod tokens;
 pub mod trash;
 pub mod tree;
@@ -726,6 +727,7 @@ pub fn catalogue() -> Catalogue {
     recent::register(&mut catalogue);
     search::register(&mut catalogue);
     tags::register(&mut catalogue);
+    templates::register(&mut catalogue);
     versions::register(&mut catalogue);
     moves::register(&mut catalogue);
     content::register(&mut catalogue);
