@@ -3,6 +3,11 @@
 //! (ADR-0006): no Version, Markdown, Export or Share Link holds it, and
 //! nobody reading without an account sees it. A Mention in a Comment reaches
 //! the person: by mail when Turtle sends mail, and on their start screen.
+//!
+//! A Thread may be about a passage of the Page (`crate::passage`): kept
+//! beside it as two positions that move with the Page's text, with the text
+//! it held then. Nothing of it is written into the Page, so someone who can
+//! only read the Page can comment on a passage.
 
 use super::accounts::{self, InterfaceLanguage, Nothing};
 use super::links::NO_ACCESS;
@@ -15,6 +20,8 @@ use crate::i18n;
 use crate::mail::Mail;
 use crate::markdown::Linked;
 use crate::model::{Block, Inline};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,13 +31,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_comments",
-            "Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role.",
+            "Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role.",
             list_comments,
         )
         .changes = false;
     catalogue.add(
         "add_comment",
-        "Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role.",
+        "Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A Thread can be about a passage of the Page, given by quoting it exactly as it reads; the passage is not changed. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role.",
         add_comment,
     );
     catalogue.add(
@@ -59,6 +66,8 @@ pub(super) fn register(catalogue: &mut Catalogue) {
 
 /// The longest Comment, generous for a few paragraphs.
 const MAX_COMMENT_LENGTH: usize = 10_000;
+/// The longest passage a Thread can be about.
+const MAX_QUOTE_LENGTH: usize = 10_000;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CommentsOfPage {
@@ -85,8 +94,35 @@ pub struct Thread {
     pub resolved_at: Option<i64>,
     /// Whether the caller may resolve and reopen it.
     pub may_resolve: bool,
+    /// The passage of the Page it is about; none for a Thread about the whole Page.
+    pub passage: Option<Passage>,
     /// The Comment that started it first, then the replies in the order they were written.
     pub comments: Vec<Comment>,
+}
+
+/// The passage of a Page a Thread is about. It is not content: the Page
+/// holds no trace of it.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Passage {
+    /// The text it held when the Thread was started.
+    pub quote: String,
+    /// Whether any of its text is still in the Page. Once it is deleted, the
+    /// Thread stays, about the text it quoted.
+    pub in_page: bool,
+    /// Where it is, for the editor to show it: where it starts and ends in
+    /// the Page's collaborative document.
+    pub anchor: Anchor,
+}
+
+/// Where a passage is in a Page's collaborative document: two Yjs relative
+/// positions, each encoded as Yjs encodes them and then in Base64. The
+/// editor makes and reads them; an Agent quotes the passage instead.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct Anchor {
+    /// Sticks to the passage's first character.
+    pub start: String,
+    /// Sticks to the passage's last character.
+    pub end: String,
 }
 
 /// One Comment, as the caller is shown it.
@@ -130,7 +166,7 @@ pub enum Piece {
     Break,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct NewComment {
     pub page_id: String,
     /// Running text as Markdown, in paragraphs: bold, italic, code, links,
@@ -141,6 +177,26 @@ pub struct NewComment {
     /// The Thread it replies to; it starts a Thread of its own when left out.
     #[serde(default)]
     pub thread_id: Option<String>,
+    /// For a Comment that starts a Thread about a passage of the Page: the
+    /// passage, exactly as it reads, without Markdown formatting, such as
+    /// "rollback step" for `the **rollback** step`. Spaces and line breaks,
+    /// also between paragraphs, may be any whitespace. It has to occur once
+    /// in the Page, or once in the Section given.
+    #[serde(default)]
+    pub quote: Option<String>,
+    /// The heading of the Section the quote is in, without the leading `#`s,
+    /// as `replace_section` takes it. Needed only when the quote occurs more
+    /// than once in the Page.
+    #[serde(default)]
+    pub section: Option<String>,
+    /// Which of the Sections with that heading, counting from 1 at the top
+    /// of the Page. Needed only when several Sections have it.
+    #[serde(default)]
+    pub section_occurrence: Option<u32>,
+    /// Where the quoted passage is, as the editor sends it beside the quote.
+    /// Agents leave it out.
+    #[serde(default)]
+    pub anchor: Option<Anchor>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -183,7 +239,7 @@ pub fn list_comments(core: &Core, principal: &Principal, input: CommentsOfPage) 
             resolved_left_out += 1;
             continue;
         }
-        threads.push(thread(&db, principal, role, &thread_id, resolved_at)?);
+        threads.push(thread(core, &db, principal, role, &input.page_id, &thread_id, resolved_at)?);
     }
     Ok(PageComments { threads, resolved_left_out }.into())
 }
@@ -192,11 +248,12 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
     may_change(principal)?;
     // Refuses nobody signed in before anything is looked up.
     let author = tokens::author_of(core, principal)?;
-    let db = core.db();
-    let role = readable_page(&db, principal, &input.page_id)?.role;
+    let role = readable_page(&core.db(), principal, &input.page_id)?.role;
     // The Page is checked before the text, so an unreadable one stays hidden
     // whatever is sent.
     let blocks = valid_text(&input.text)?;
+    let passage = passage_of(core, principal, &input)?;
+    let db = core.db();
     let now = core.now();
     let transaction = db.unchecked_transaction()?;
     let thread_id = match &input.thread_id {
@@ -208,9 +265,17 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
         }
         None => {
             let thread_id = accounts::random_hex(16)?;
+            let (quote, start, end) = match &passage {
+                Some((quote, anchor)) => {
+                    let (start, end) = anchor.encode();
+                    (Some(quote.as_str()), Some(start), Some(end))
+                }
+                None => (None, None, None),
+            };
             transaction.execute(
-                "INSERT INTO comment_threads (id, page_id, started_at) VALUES (?1, ?2, ?3)",
-                rusqlite::params![thread_id, input.page_id, now],
+                "INSERT INTO comment_threads (id, page_id, started_at, quote, passage_start, passage_end)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![thread_id, input.page_id, now, quote, start, end],
             )?;
             thread_id
         }
@@ -229,7 +294,7 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
         )?;
     }
     transaction.commit()?;
-    let written = thread(&db, principal, role, &thread_id, None)?;
+    let written = thread(core, &db, principal, role, &input.page_id, &thread_id, None)?;
     drop(db);
     core.live().comments_changed(&input.page_id);
     tell_the_people_concerned(core, &input.page_id, &comment_id);
@@ -266,7 +331,7 @@ fn set_resolved(core: &Core, principal: &Principal, input: ThreadOfPage, resolve
     )?;
     let resolved_at: Option<i64> =
         db.query_row("SELECT resolved_at FROM comment_threads WHERE id = ?1", [&input.thread_id], |row| row.get(0))?;
-    let changed = thread(&db, principal, role, &input.thread_id, resolved_at)?;
+    let changed = thread(core, &db, principal, role, &input.page_id, &input.thread_id, resolved_at)?;
     drop(db);
     core.live().comments_changed(&input.page_id);
     Ok(changed.into())
@@ -436,8 +501,16 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
     comments.collect()
 }
 
-/// A Thread as the principal, holding `role` on its Page, is shown it.
-fn thread(db: &Connection, principal: &Principal, role: Role, thread_id: &str, resolved_at: Option<i64>) -> Result<Thread, OpError> {
+/// A Thread of a Page as the principal, holding `role` on the Page, is shown it.
+fn thread(
+    core: &Core,
+    db: &Connection,
+    principal: &Principal,
+    role: Role,
+    page_id: &str,
+    thread_id: &str,
+    resolved_at: Option<i64>,
+) -> Result<Thread, OpError> {
     let comments = stored_comments(db, thread_id)?
         .iter()
         .map(|comment| shown(db, principal, role, comment))
@@ -446,8 +519,104 @@ fn thread(db: &Connection, principal: &Principal, role: Role, thread_id: &str, r
         id: thread_id.to_string(),
         resolved_at,
         may_resolve: may_resolve(db, principal, role, thread_id)?,
+        passage: passage(core, db, page_id, thread_id)?,
         comments,
     })
+}
+
+/// The passage a Thread of a Page is about, as it is now.
+fn passage(core: &Core, db: &Connection, page_id: &str, thread_id: &str) -> Result<Option<Passage>, OpError> {
+    let stored: Option<(Option<String>, Option<Vec<u8>>, Option<Vec<u8>>)> = db
+        .query_row(
+            "SELECT quote, passage_start, passage_end FROM comment_threads WHERE id = ?1",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let Some((Some(quote), Some(start), Some(end))) = stored else { return Ok(None) };
+    let in_page = match crate::passage::Anchor::decode(&start, &end) {
+        Some(anchor) => crate::passage::in_page(&core.live().open(page_id)?.doc, &anchor),
+        None => false,
+    };
+    let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
+    Ok(Some(Passage { quote, in_page, anchor }))
+}
+
+/// The passage a new Comment starts a Thread about, with the text it quotes:
+/// where the editor says it is, or where the quote occurs in the Page.
+fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<Option<(String, crate::passage::Anchor)>, OpError> {
+    let Some(quote) = &input.quote else {
+        if input.anchor.is_some() || input.section.is_some() {
+            return Err(OpError::InvalidInput("Give the quote of the passage the Comment is about.".into()));
+        }
+        return Ok(None);
+    };
+    if input.thread_id.is_some() {
+        return Err(OpError::InvalidInput(
+            "A reply is about what its Thread is about. Leave out the quote, or start a Thread of its own.".into(),
+        ));
+    }
+    let quote = quote.trim();
+    if quote.is_empty() {
+        return Err(OpError::InvalidInput("Quote the passage the Comment is about, or leave out the quote.".into()));
+    }
+    if quote.chars().count() > MAX_QUOTE_LENGTH {
+        return Err(OpError::InvalidInput(format!("Quote at most {MAX_QUOTE_LENGTH} characters of the passage.")));
+    }
+    if let Some(anchor) = &input.anchor {
+        let decoded = BASE64
+            .decode(&anchor.start)
+            .ok()
+            .zip(BASE64.decode(&anchor.end).ok())
+            .and_then(|(start, end)| crate::passage::Anchor::decode(&start, &end));
+        return match decoded {
+            Some(anchor) => Ok(Some((quote.to_string(), anchor))),
+            None => Err(OpError::InvalidInput("Select the passage again.".into())),
+        };
+    }
+    let open = core.live().open(&input.page_id)?;
+    let (top_blocks, found) = crate::passage::find(&open.doc, quote);
+    let (found, in_section) = match &input.section {
+        None => (found, None),
+        Some(heading) => {
+            // The Sections as `replace_section` finds them, among the blocks at the top of the Page.
+            let blocks: Vec<Block> = top_blocks
+                .into_iter()
+                .map(|block| match block {
+                    crate::passage::TopBlock::Heading { level, content } => Block::Heading { level, content },
+                    crate::passage::TopBlock::Other => Block::Paragraph(Vec::new()),
+                })
+                .collect();
+            let names = super::links::Shown::of(core, principal, &blocks)?;
+            let range = super::content::section(&blocks, heading, input.section_occurrence, &names)?;
+            (found.into_iter().filter(|found| range.contains(&found.top_block)).collect(), Some(heading.trim()))
+        }
+    };
+    let quoted = format!("\u{201c}{}\u{201d}", shortened(quote, 60));
+    match (found.len(), in_section) {
+        (1, _) => Ok(found.into_iter().next().map(|found| (quote.to_string(), found.anchor))),
+        (0, None) => Err(OpError::InvalidInput(format!(
+            "The Page does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting."
+        ))),
+        (0, Some(heading)) => Err(OpError::InvalidInput(format!(
+            "The Section \u{201c}{heading}\u{201d} does not say {quoted}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in."
+        ))),
+        (count, None) => Err(OpError::InvalidInput(format!(
+            "The Page says {quoted} {count} times. Give the Section it is in, or quote more of the text around it."
+        ))),
+        (count, Some(heading)) => Err(OpError::InvalidInput(format!(
+            "The Section \u{201c}{heading}\u{201d} says {quoted} {count} times. Quote more of the text around it."
+        ))),
+    }
+}
+
+/// The start of a text, with an ellipsis when there is more.
+fn shortened(text: &str, length: usize) -> String {
+    if text.chars().count() <= length {
+        text.to_string()
+    } else {
+        format!("{}\u{2026}", text.chars().take(length).collect::<String>())
+    }
 }
 
 /// Whether the principal, holding `role` on the Page, may resolve and reopen the Thread.
@@ -715,12 +884,12 @@ mod tests {
     }
 
     fn comment(core: &Core, by: &Principal, page_id: &str, text: &str) -> Thread {
-        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: None };
+        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: None, ..NewComment::default() };
         add_comment(core, by, input).unwrap().output
     }
 
     fn reply(core: &Core, by: &Principal, page_id: &str, thread_id: &str, text: &str) -> Result<Thread, OpError> {
-        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: Some(thread_id.into()) };
+        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: Some(thread_id.into()), ..NewComment::default() };
         add_comment(core, by, input).map(|reply| reply.output)
     }
 
@@ -852,7 +1021,7 @@ mod tests {
 
         let refusals = [
             list_comments(&core, &ken, CommentsOfPage { page_id: page_id.clone(), include_resolved: true }).map(|_| ()),
-            add_comment(&core, &ken, NewComment { page_id: page_id.clone(), text: "".into(), thread_id: None }).map(|_| ()),
+            add_comment(&core, &ken, NewComment { page_id: page_id.clone(), text: "".into(), thread_id: None, ..NewComment::default() }).map(|_| ()),
             reply(&core, &ken, &page_id, &started.id, "Me too.").map(|_| ()),
             resolve_thread(&core, &ken, of_page(&page_id, &started.id)).map(|_| ()),
             reopen_thread(&core, &ken, of_page(&page_id, &started.id)).map(|_| ()),
@@ -986,7 +1155,7 @@ mod tests {
         assert_eq!(pieces[3], Piece::PageLink { page_id: salaries.clone(), title: None });
 
         let refused = |text: &str| {
-            add_comment(&core, &grace, NewComment { page_id: page_id.clone(), text: text.into(), thread_id: None }).unwrap_err().message().to_string()
+            add_comment(&core, &grace, NewComment { page_id: page_id.clone(), text: text.into(), thread_id: None, ..NewComment::default() }).unwrap_err().message().to_string()
         };
         let not_running_text = "A Comment holds running text in paragraphs, with links and Mentions. Leave out headings, lists, quotes, tables, code blocks, images and Attachments.";
         assert_eq!(refused("  \n "), "Write the text of the Comment.");
@@ -1182,5 +1351,160 @@ mod tests {
         crate::ops::testing::take_role(&core, &area_id, &ken);
         reopen_thread(&core, &grace, of_page(&page_id, &mentioning.id)).unwrap();
         assert!(waiting(&core, &ken).is_empty(), "not on a Page Ken can no longer read");
+    }
+
+    /// The Page holds this Markdown, written by Grace.
+    fn written(core: &Core, grace: &Principal, page_id: &str, markdown: &str) {
+        replace_page(core, grace, NewContent { page_id: page_id.into(), markdown: markdown.into() }).unwrap();
+    }
+
+    fn on_passage(core: &Core, by: &Principal, page_id: &str, quote: &str, section: Option<&str>) -> Result<Thread, OpError> {
+        let input = NewComment {
+            page_id: page_id.into(),
+            text: "About this.".into(),
+            quote: Some(quote.into()),
+            section: section.map(Into::into),
+            ..NewComment::default()
+        };
+        add_comment(core, by, input).map(|thread| thread.output)
+    }
+
+    /// Each Thread's quote and whether its passage is in the Page, as `reader` lists them.
+    fn passages(core: &Core, reader: &Principal, page_id: &str) -> Vec<Option<(String, bool)>> {
+        listed(core, reader, page_id, true)
+            .threads
+            .into_iter()
+            .map(|thread| thread.passage.map(|passage| (passage.quote, passage.in_page)))
+            .collect()
+    }
+
+    /// The text a Thread's passage holds in the Page now.
+    fn passage_now(core: &Core, page_id: &str, thread: &Thread) -> Option<String> {
+        let anchor = &thread.passage.as_ref().unwrap().anchor;
+        let anchor = crate::passage::Anchor::decode(&BASE64.decode(&anchor.start).unwrap(), &BASE64.decode(&anchor.end).unwrap()).unwrap();
+        crate::passage::text(&core.live().open(page_id).unwrap().doc, &anchor)
+    }
+
+    const RUNBOOK: &str = "# Deploy\n\nRun the **rollback** step first.\n\n## Notes\n\nRun it twice.\n";
+
+    #[test]
+    fn someone_with_only_read_comments_on_a_passage_and_the_page_is_not_changed() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        written(&core, &grace, &page_id, RUNBOOK);
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let versions = || list_versions(&core, &grace, VersionsOfPage { page_id: page_id.clone() }).unwrap().output.versions.len();
+        let markdown = || get_page_markdown(&core, &grace, OfPage { page_id: page_id.clone() }).unwrap().output.markdown;
+        let before = (versions(), markdown());
+
+        let started = on_passage(&core, &ken, &page_id, "rollback step", None).unwrap();
+        comment(&core, &ken, &page_id, "And in general?");
+
+        assert_eq!(started.passage.as_ref().map(|passage| passage.in_page), Some(true));
+        assert_eq!(passages(&core, &grace, &page_id), [Some(("rollback step".into(), true)), None]);
+        assert_eq!(passage_now(&core, &page_id, &started).as_deref(), Some("rollback step"));
+        assert_eq!((versions(), markdown()), before);
+        // A Thread about a passage is a Thread like any other.
+        reply(&core, &grace, &page_id, &started.id, "Yes, first.").unwrap();
+        resolve_thread(&core, &ken, of_page(&page_id, &started.id)).unwrap();
+        assert_eq!(texts(&core, &ken, &page_id)[0], ["About this.", "Yes, first."]);
+    }
+
+    #[test]
+    fn a_quote_that_is_missing_or_occurs_more_than_once_is_refused_saying_what_to_send_instead() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        written(&core, &grace, &page_id, RUNBOOK);
+        let reviewer = agent(&core, &area_id, "Reviewer", Role::Read);
+        let refused = |quote: &str, section: Option<&str>| on_passage(&core, &reviewer, &page_id, quote, section).unwrap_err().message().to_string();
+
+        assert_eq!(
+            refused("Run", None),
+            "The Page says \u{201c}Run\u{201d} 2 times. Give the Section it is in, or quote more of the text around it."
+        );
+        assert_eq!(
+            refused("rollback **step**", None),
+            "The Page does not say \u{201c}rollback **step**\u{201d}. Quote the passage exactly as it reads, without Markdown formatting."
+        );
+        assert_eq!(
+            refused("first", Some("Notes")),
+            "The Section \u{201c}Notes\u{201d} does not say \u{201c}first\u{201d}. Quote the passage exactly as it reads, without Markdown formatting, and give the Section it is in."
+        );
+        // The Section Deploy holds its subsection Notes.
+        assert_eq!(refused("Run", Some("Deploy")), "The Section \u{201c}Deploy\u{201d} says \u{201c}Run\u{201d} 2 times. Quote more of the text around it.");
+        assert_eq!(refused("Run", Some("Gone")), "No Section is headed \u{201c}Gone\u{201d}. The headings are: \u{201c}Deploy\u{201d}, \u{201c}Notes\u{201d}.");
+
+        let started = on_passage(&core, &reviewer, &page_id, "Run", Some("Notes")).unwrap();
+        assert_eq!(passage_now(&core, &page_id, &started).as_deref(), Some("Run"));
+        let more = on_passage(&core, &reviewer, &page_id, "Run it", None).unwrap();
+        assert_eq!(passage_now(&core, &page_id, &more).as_deref(), Some("Run it"));
+
+        let replying = NewComment {
+            page_id: page_id.clone(),
+            text: "Also.".into(),
+            thread_id: Some(started.id.clone()),
+            quote: Some("twice".into()),
+            ..NewComment::default()
+        };
+        assert_eq!(
+            add_comment(&core, &reviewer, replying).unwrap_err().message(),
+            "A reply is about what its Thread is about. Leave out the quote, or start a Thread of its own."
+        );
+    }
+
+    #[test]
+    fn a_passage_stays_on_its_text_while_an_agent_edits_the_section_around_it() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, RUNBOOK);
+        let started = on_passage(&core, &grace, &page_id, "rollback step", None).unwrap();
+        let claude = through_token(&core, &grace, "Claude", false);
+        let section = crate::ops::content::NewSection {
+            page_id: page_id.clone(),
+            heading: "Deploy".into(),
+            occurrence: None,
+            markdown: "# Deploy\n\nFirst of all, run the **rollback** step quickly first.\n\n## Notes\n\nRun it twice.".into(),
+        };
+        crate::ops::content::replace_section(&core, &claude, section).unwrap();
+        assert_eq!(passage_now(&core, &page_id, &started).as_deref(), Some("rollback step"));
+    }
+
+    #[test]
+    fn a_passage_deleted_or_lost_by_restoring_a_version_keeps_its_thread_with_the_text_it_quoted() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, "Deploy on Monday.");
+        core.advance(1000);
+        written(&core, &grace, &page_id, "Deploy on Monday.\n\nCheck the backups.");
+        core.advance(1000);
+        on_passage(&core, &grace, &page_id, "on Monday", None).unwrap();
+        on_passage(&core, &grace, &page_id, "the backups", None).unwrap();
+
+        written(&core, &grace, &page_id, "Deploy.\n\nCheck the backups.");
+        assert_eq!(passages(&core, &grace, &page_id), [Some(("on Monday".into(), false)), Some(("the backups".into(), true))]);
+
+        let restore = crate::ops::versions::VersionOfPage { page_id: page_id.clone(), number: 1 };
+        crate::ops::versions::restore_version(&core, &grace, restore).unwrap();
+        assert_eq!(passages(&core, &grace, &page_id), [Some(("on Monday".into(), false)), Some(("the backups".into(), false))]);
+        assert_eq!(texts(&core, &grace, &page_id).len(), 2);
+    }
+
+    #[test]
+    fn the_editor_sends_where_the_passage_is_beside_its_quote() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, RUNBOOK);
+        let (_, found) = crate::passage::find(&core.live().open(&page_id).unwrap().doc, "it twice");
+        let (start, end) = found[0].anchor.encode();
+        let from_editor = |start: String, quote: &str| NewComment {
+            page_id: page_id.clone(),
+            text: "Why twice?".into(),
+            quote: Some(quote.into()),
+            anchor: Some(Anchor { start, end: BASE64.encode(&end) }),
+            ..NewComment::default()
+        };
+
+        let started = add_comment(&core, &grace, from_editor(BASE64.encode(&start), "it twice")).unwrap().output;
+        assert_eq!(passage_now(&core, &page_id, &started).as_deref(), Some("it twice"));
+        let refused = add_comment(&core, &grace, from_editor("bm9uc2Vuc2U=".into(), "it twice")).unwrap_err();
+        assert_eq!(refused.message(), "Select the passage again.");
+        let without_quote = NewComment { quote: None, ..from_editor(BASE64.encode(&start), "") };
+        assert_eq!(add_comment(&core, &grace, without_quote).unwrap_err().message(), "Give the quote of the passage the Comment is about.");
     }
 }

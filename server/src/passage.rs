@@ -1,0 +1,404 @@
+//! A passage of a Page's content that a Thread is about.
+//!
+//! A passage is not content (ADR-0006): nothing is written into the Page.
+//! It is two positions in the Page's collaborative document that move with
+//! the text around them, as the editor's cursors do: its start sticks to its
+//! first character and its end to its last, so text typed before it, inside
+//! it and after it leaves it on what it was. Once all of its text is
+//! deleted, the two meet and the passage is no longer in the Page.
+//!
+//! The positions are Yjs relative positions, encoded as Yjs encodes them, so
+//! the editor makes and reads the same ones.
+
+use crate::model::Inline;
+use std::collections::HashMap;
+use std::ops::Range;
+use yrs::branch::BranchPtr;
+use yrs::updates::decoder::Decode;
+use yrs::updates::encoder::Encode;
+use yrs::{
+    Any, Assoc, Doc, IndexedSequence, OffsetKind, Out, ReadTxn, StickyIndex, Text, Transact, Xml, XmlElementRef,
+    XmlFragment, XmlOut, XmlTextRef,
+};
+
+/// Where a passage is: its start and its end.
+#[derive(Debug, Clone)]
+pub struct Anchor {
+    start: StickyIndex,
+    end: StickyIndex,
+}
+
+impl Anchor {
+    /// The anchor from its two positions as stored or as the editor sends
+    /// them; none when either is not a position.
+    pub fn decode(start: &[u8], end: &[u8]) -> Option<Anchor> {
+        Some(Anchor { start: StickyIndex::decode_v1(start).ok()?, end: StickyIndex::decode_v1(end).ok()? })
+    }
+
+    /// Its two positions as stored and as the editor reads them.
+    pub fn encode(&self) -> (Vec<u8>, Vec<u8>) {
+        (self.start.encode_v1(), self.end.encode_v1())
+    }
+}
+
+/// The text the passage holds now, each block ending a line and each element
+/// in running text, such as a Mention, left out; none once none of its text
+/// is in the Page.
+pub fn text(doc: &Doc, anchor: &Anchor) -> Option<String> {
+    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let txn = doc.transact();
+    let flat = Flat::of(&txn, doc, &fragment);
+    let start = flat.position(&txn, &anchor.start)?;
+    let end = flat.position(&txn, &anchor.end)?;
+    if start >= end {
+        return None;
+    }
+    let text: String = flat.chars[start..end].iter().filter(|&&c| c != ELEMENT).collect();
+    let text = text.trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Whether any of the passage's text is still in the Page.
+pub fn in_page(doc: &Doc, anchor: &Anchor) -> bool {
+    text(doc, anchor).is_some()
+}
+
+/// A block at the top of the Page: a heading with its level and content, or
+/// any other block.
+pub enum TopBlock {
+    Heading { level: u8, content: Vec<Inline> },
+    Other,
+}
+
+/// Where a quote occurs in the Page.
+pub struct Occurrence {
+    /// The block at the top of the Page it starts in, counting from 0.
+    pub top_block: usize,
+    pub anchor: Anchor,
+}
+
+/// The Page's blocks at its top, and each place where `quote` occurs, read as
+/// the text says it: without formatting, each run of spaces and line breaks,
+/// also between blocks, as one space.
+pub fn find(doc: &Doc, quote: &str) -> (Vec<TopBlock>, Vec<Occurrence>) {
+    let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
+    let txn = doc.transact();
+    let flat = Flat::of(&txn, doc, &fragment);
+    let (wanted, _) = collapsed(&quote.chars().collect::<Vec<_>>());
+    let wanted: Vec<char> = trim(&wanted).to_vec();
+    let mut found = Vec::new();
+    if wanted.is_empty() {
+        return (flat.top_blocks, found);
+    }
+    let (text, at) = collapsed(&flat.chars);
+    let mut from = 0;
+    while from + wanted.len() <= text.len() {
+        if text[from..from + wanted.len()] == wanted[..] {
+            let (first, last) = (at[from], at[from + wanted.len() - 1]);
+            if let (Some(start), Some(end)) = (flat.sticky(&txn, first, Assoc::After), flat.sticky(&txn, last + 1, Assoc::Before)) {
+                let top_block = flat.top_ranges.iter().position(|range| range.contains(&first)).unwrap_or(0);
+                found.push(Occurrence { top_block, anchor: Anchor { start, end } });
+            }
+            from += wanted.len();
+        } else {
+            from += 1;
+        }
+    }
+    (flat.top_blocks, found)
+}
+
+/// The fragment the editor binds to.
+const FRAGMENT: &str = "default";
+
+/// Stands for an element in running text, such as a Mention, which no quote matches.
+const ELEMENT: char = '\u{fffc}';
+
+/// The elements that sit in running text rather than holding it.
+const INLINE_ELEMENTS: &[&str] = &["hardBreak", "image", "pageLink", "mention", "unknownDirective", "status"];
+
+/// The whole Page as one line of characters, with where each text and each
+/// element's children are in it.
+struct Flat {
+    chars: Vec<char>,
+    /// Each text by its branch: where it starts and its characters.
+    texts: HashMap<BranchPtr, (usize, XmlTextRef, Vec<char>)>,
+    /// Each element holding blocks or running text by its branch: where each
+    /// of its children starts, and where it ends.
+    elements: HashMap<BranchPtr, Vec<usize>>,
+    top_blocks: Vec<TopBlock>,
+    top_ranges: Vec<Range<usize>>,
+    /// The unit the document counts positions in texts in.
+    kind: OffsetKind,
+}
+
+impl Flat {
+    fn of<T: ReadTxn>(txn: &T, doc: &Doc, fragment: &yrs::XmlFragmentRef) -> Flat {
+        let mut flat = Flat {
+            chars: Vec::new(),
+            texts: HashMap::new(),
+            elements: HashMap::new(),
+            top_blocks: Vec::new(),
+            top_ranges: Vec::new(),
+            kind: doc.offset_kind(),
+        };
+        let mut starts = Vec::new();
+        for child in fragment.children(txn) {
+            let start = flat.chars.len();
+            starts.push(start);
+            flat.top_blocks.push(match &child {
+                XmlOut::Element(element) if element.tag().as_ref() == "heading" => TopBlock::Heading {
+                    level: heading_level(txn, element),
+                    content: crate::ydoc::inlines_of(txn, element),
+                },
+                _ => TopBlock::Other,
+            });
+            flat.add(txn, child);
+            flat.top_ranges.push(start..flat.chars.len());
+        }
+        starts.push(flat.chars.len());
+        flat.elements.insert(BranchPtr::from(AsRef::<yrs::branch::Branch>::as_ref(fragment)), starts);
+        flat
+    }
+
+    fn add<T: ReadTxn>(&mut self, txn: &T, node: XmlOut) {
+        match node {
+            XmlOut::Text(text) => {
+                let chars: Vec<char> = text
+                    .diff(txn, yrs::types::text::YChange::identity)
+                    .into_iter()
+                    .filter_map(|chunk| match chunk.insert {
+                        Out::Any(Any::String(s)) => Some(s.to_string()),
+                        _ => None,
+                    })
+                    .collect::<String>()
+                    .chars()
+                    .collect();
+                let branch = BranchPtr::from(AsRef::<yrs::branch::Branch>::as_ref(&text));
+                self.texts.insert(branch, (self.chars.len(), text, chars.clone()));
+                self.chars.extend(chars);
+            }
+            XmlOut::Element(element) if INLINE_ELEMENTS.contains(&element.tag().as_ref()) => {
+                self.chars.push(if element.tag().as_ref() == "hardBreak" { '\n' } else { ELEMENT });
+            }
+            XmlOut::Element(element) => {
+                let mut starts = Vec::new();
+                for child in element.children(txn) {
+                    starts.push(self.chars.len());
+                    self.add(txn, child);
+                }
+                starts.push(self.chars.len());
+                self.elements.insert(BranchPtr::from(AsRef::<yrs::branch::Branch>::as_ref(&element)), starts);
+                // A block ends a line, so a quote never runs two blocks together.
+                self.chars.push('\n');
+            }
+            XmlOut::Fragment(fragment) => {
+                for child in fragment.children(txn) {
+                    self.add(txn, child);
+                }
+            }
+        }
+    }
+
+    /// Where in the line a position is now; none when it is in no part of
+    /// the Page any more.
+    fn position<T: ReadTxn>(&self, txn: &T, index: &StickyIndex) -> Option<usize> {
+        let offset = index.get_offset(txn)?;
+        if let Some((start, _, chars)) = self.texts.get(&offset.branch) {
+            return Some(start + chars_in(self.kind, chars, offset.index));
+        }
+        let starts = self.elements.get(&offset.branch)?;
+        starts.get(offset.index as usize).or(starts.last()).copied()
+    }
+
+    /// A position at the given place in the line, which is in a text:
+    /// sticking to the character there (`After`) or to the one before it
+    /// (`Before`).
+    fn sticky<T: ReadTxn>(&self, txn: &T, at: usize, assoc: Assoc) -> Option<StickyIndex> {
+        let character = if assoc == Assoc::After { at } else { at.checked_sub(1)? };
+        let (start, text, chars) = self.texts.values().find(|(start, _, chars)| (*start..start + chars.len()).contains(&character))?;
+        let kind = self.kind;
+        let index: u32 = chars[..at - start]
+            .iter()
+            .map(|c| match kind {
+                OffsetKind::Bytes => c.len_utf8() as u32,
+                OffsetKind::Utf16 => c.len_utf16() as u32,
+            })
+            .sum();
+        text.sticky_index(txn, index, assoc)
+    }
+}
+
+/// How many characters of a text an index into it, counted in the document's unit, covers.
+fn chars_in(kind: OffsetKind, chars: &[char], index: u32) -> usize {
+    let mut counted = 0;
+    for (position, c) in chars.iter().enumerate() {
+        if counted >= index {
+            return position;
+        }
+        counted += match kind {
+            OffsetKind::Bytes => c.len_utf8() as u32,
+            OffsetKind::Utf16 => c.len_utf16() as u32,
+        };
+    }
+    chars.len()
+}
+
+/// The characters with each run of whitespace as one space, and where each
+/// of them came from.
+fn collapsed(chars: &[char]) -> (Vec<char>, Vec<usize>) {
+    let mut text = Vec::new();
+    let mut at = Vec::new();
+    for (position, &c) in chars.iter().enumerate() {
+        if c.is_whitespace() {
+            if text.last() != Some(&' ') {
+                text.push(' ');
+                at.push(position);
+            }
+        } else {
+            text.push(c);
+            at.push(position);
+        }
+    }
+    (text, at)
+}
+
+fn trim(chars: &[char]) -> &[char] {
+    let start = chars.iter().position(|c| *c != ' ').unwrap_or(chars.len());
+    let end = chars.iter().rposition(|c| *c != ' ').map_or(start, |end| end + 1);
+    &chars[start..end]
+}
+
+fn heading_level<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> u8 {
+    match element.get_attribute(txn, "level") {
+        Some(Out::Any(Any::Number(yrs::Number::Int(level)))) => level.clamp(1, 6) as u8,
+        Some(Out::Any(Any::Number(yrs::Number::Float(level)))) => level.clamp(1.0, 6.0) as u8,
+        Some(Out::Any(Any::String(level))) => level.parse().unwrap_or(1),
+        _ => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::markdown::from_markdown;
+    use yrs::updates::decoder::Decode;
+    use yrs::{GetString, Update};
+
+    /// A document holding the Markdown, as the editor would.
+    fn page(markdown: &str) -> Doc {
+        let doc = Doc::new();
+        crate::ydoc::write(&doc, &from_markdown(markdown));
+        doc
+    }
+
+    fn only(doc: &Doc, quote: &str) -> Anchor {
+        let (_, found) = find(doc, quote);
+        assert_eq!(found.len(), 1, "{quote} is not there once");
+        found.into_iter().next().unwrap().anchor
+    }
+
+    /// Another person's copy of the document, synced with it.
+    fn copy(doc: &Doc) -> Doc {
+        let other = Doc::new();
+        let state = doc.transact().encode_state_as_update_v1(&Default::default());
+        other.transact_mut().apply_update(Update::decode_v1(&state).unwrap()).unwrap();
+        other
+    }
+
+    /// Brings what changed in `from` into `to`, as the editing connection does.
+    fn sync(from: &Doc, to: &Doc) {
+        let update = from.transact().encode_state_as_update_v1(&to.transact().state_vector());
+        to.transact_mut().apply_update(Update::decode_v1(&update).unwrap()).unwrap();
+    }
+
+    /// The first text of the block at the top with this index.
+    fn text_of_block(doc: &Doc, block: u32) -> XmlTextRef {
+        let fragment = doc.get_or_insert_xml_fragment("default");
+        let txn = doc.transact();
+        let Some(XmlOut::Element(element)) = fragment.get(&txn, block) else { panic!("no block {block}") };
+        let Some(XmlOut::Text(text)) = element.get(&txn, 0) else { panic!("no text") };
+        text
+    }
+
+    #[test]
+    fn a_quote_is_found_as_the_text_reads_without_formatting_and_across_line_breaks() {
+        let doc = page("# Deploy\n\nRun the **rollback** step\\\nfirst.\n\nThen wait.");
+        assert_eq!(text(&doc, &only(&doc, "the rollback step first")).as_deref(), Some("the rollback step\nfirst"));
+        assert_eq!(text(&doc, &only(&doc, "  rollback   step ")).as_deref(), Some("rollback step"));
+        // Between blocks as well.
+        assert_eq!(text(&doc, &only(&doc, "first. Then")).as_deref(), Some("first.\nThen"));
+        assert!(find(&doc, "rollback **step**").1.is_empty());
+        assert!(find(&doc, "").1.is_empty());
+    }
+
+    #[test]
+    fn each_occurrence_is_found_with_the_block_it_starts_in() {
+        let doc = page("# Install\n\nRun it.\n\n# Use\n\nRun it.");
+        let (blocks, found) = find(&doc, "Run it");
+        assert_eq!(found.iter().map(|o| o.top_block).collect::<Vec<_>>(), [1, 3]);
+        assert!(matches!(&blocks[2], TopBlock::Heading { level: 1, content } if content == &[Inline::Text { text: "Use".into(), marks: Default::default() }]));
+        assert!(matches!(blocks[1], TopBlock::Other));
+    }
+
+    #[test]
+    fn the_passage_keeps_to_its_text_while_text_is_typed_before_inside_and_after_it() {
+        let doc = page("Deploy on Monday after the review.");
+        let anchor = only(&doc, "Monday after");
+        let other = copy(&doc);
+        let text_there = text_of_block(&other, 0);
+        {
+            let mut txn = other.transact_mut();
+            // After it, inside it and before it, as someone else types.
+            text_there.insert(&mut txn, 22, " noon");
+            text_there.insert(&mut txn, 16, " just");
+            text_there.insert(&mut txn, 9, " next");
+            text_there.insert(&mut txn, 0, "Please: ");
+        }
+        sync(&other, &doc);
+        assert_eq!(text_of_block(&doc, 0).get_string(&doc.transact()), "Please: Deploy on next Monday just after noon the review.");
+        assert_eq!(text(&doc, &anchor).as_deref(), Some("Monday just after"));
+
+        // Text typed right at its edges stays outside.
+        let at_edges = only(&doc, "just");
+        {
+            let text_there = text_of_block(&doc, 0);
+            let mut txn = doc.transact_mut();
+            text_there.insert(&mut txn, 34, "!");
+            text_there.insert(&mut txn, 30, "(");
+        }
+        assert_eq!(text(&doc, &at_edges).as_deref(), Some("just"));
+    }
+
+    #[test]
+    fn a_passage_whose_text_is_deleted_is_no_longer_in_the_page() {
+        let doc = page("First.\n\nDeploy on Monday.\n\nLast.");
+        let anchor = only(&doc, "on Monday");
+        // Partly deleted, what is left stays.
+        crate::ydoc::write(&doc, &from_markdown("First.\n\nDeploy Monday.\n\nLast."));
+        assert_eq!(text(&doc, &anchor).as_deref(), Some("Monday"));
+        crate::ydoc::write(&doc, &from_markdown("First.\n\nDeploy.\n\nLast."));
+        assert!(!in_page(&doc, &anchor));
+        // Also when its whole block goes.
+        let block = only(&doc, "Deploy");
+        crate::ydoc::write(&doc, &from_markdown("First.\n\nLast."));
+        assert!(!in_page(&doc, &block));
+    }
+
+    #[test]
+    fn an_anchor_is_stored_as_the_editor_encodes_a_relative_position() {
+        let doc = page("Deploy on Monday.");
+        let anchor = only(&doc, "Monday");
+        let (start, end) = anchor.encode();
+        let again = Anchor::decode(&start, &end).unwrap();
+        assert_eq!(text(&doc, &again).as_deref(), Some("Monday"));
+        assert!(Anchor::decode(b"nonsense", &end).is_none());
+
+        // An item's ID and which side it sticks to, as Yjs writes it: tag 0,
+        // client, clock, then -1 as a signed varint (0x41). The editor's test
+        // in `web/src/lib/passages.test.ts` reads the same bytes.
+        let index = StickyIndex::new(yrs::IndexScope::Relative(yrs::ID::new(yrs::ClientID::new(1), 5)), Assoc::Before);
+        assert_eq!(index.encode_v1(), [0, 1, 5, 0x41]);
+        let index = StickyIndex::new(yrs::IndexScope::Relative(yrs::ID::new(yrs::ClientID::new(1), 5)), Assoc::After);
+        assert_eq!(index.encode_v1(), [0, 1, 5, 0]);
+    }
+}

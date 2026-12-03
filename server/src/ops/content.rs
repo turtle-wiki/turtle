@@ -125,7 +125,7 @@ pub fn append_to_page(core: &Core, principal: &Principal, input: NewContent) -> 
 
 /// Where in the content the Section with the given heading is: from its
 /// heading to the next heading of the same or a higher level, or the end.
-fn section(
+pub(super) fn section(
     blocks: &[Block],
     heading: &str,
     occurrence: Option<u32>,
@@ -172,7 +172,7 @@ fn section(
 
 /// A heading's words without formatting, each Page link as its title and
 /// each Mention as `@` and the person's name.
-fn text_of(content: &[Inline], shown: &Shown) -> String {
+pub(super) fn text_of(content: &[Inline], shown: &Shown) -> String {
     let text: String = content
         .iter()
         .map(|inline| match inline {
