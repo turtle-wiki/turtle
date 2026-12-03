@@ -1,4 +1,4 @@
-import { setAccountLanguage } from './i18n.svelte'
+import { chooseBrowserLanguage, setAccountLanguage } from './i18n.svelte'
 import { call } from './ops'
 import type { Demo, InterfaceLanguage, Limits, Member, OfferedProvider, Release } from './operations.gen'
 
@@ -83,9 +83,15 @@ export const session = {
     limits = null
     setAccountLanguage(null)
   },
-  /** Chooses the language on the account, so it follows the Member to every browser; null follows the browser. */
+  /**
+   * Chooses the language on the account, so it follows the Member to every
+   * browser; null follows the browser. It also forgets a language chosen in
+   * this browser before signing in, so "Same as browser" means the browser's
+   * settings, which is what the account menu says.
+   */
   async chooseLanguage(choice: InterfaceLanguage | null) {
     const current = await call('set_language', { language: choice })
+    if (choice === null) chooseBrowserLanguage(null)
     setAccountLanguage(current.language)
   },
 }
