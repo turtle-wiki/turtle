@@ -25,7 +25,7 @@ Started by: an issue is opened.
 
 Started by: an issue gets the label `ready-for-agent`.
 
-1. Find the issue: the one in the event, else the oldest open `ready-for-agent` issue. Stop if it has an assignee or an open pull request that closes it: someone has it. Otherwise assign it (`gh issue edit <n> --add-assignee @me`) and comment which branch you work on.
+1. Find the issue: the one in the event, else the oldest open `ready-for-agent` issue. Stop if it has an assignee or an open pull request that closes it: someone has it. Otherwise assign it (`gh issue edit <n> --add-assignee @me`), label it `status:in-progress` (`AGENTS.md`) and comment which branch you work on.
 2. Read the issue with its comments, the agent brief first, then `GLOSSARY.md` and the ADRs it touches.
 3. Follow the `implement` skill, test-first with `tdd` at the public seams `CODING_STANDARDS.md` names; for a bug, `diagnosing-bugs` first. Check anything a person sees in the running app with `scripts/try.sh`.
 4. Commit as `Claude <noreply@anthropic.com>`, without a sign-off (`AGENTS.md`), the last commit ending `Closes #<n>`. Open a pull request against `main`, its body written with the `pr` skill, with a section **Decided by an agent** listing every choice you made.

@@ -24,6 +24,8 @@ The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N
 
 Issues and specs live in this repo's GitHub Issues. Before running `gh issue` or `gh pr`, read `docs/agents/issue-tracker.md`. In a cloud session only `gh api` with the REST API works: `gh api repos/turtle-wiki/turtle/issues/<number>` reads an issue and `…/issues/<number>/comments` its comments.
 
+A session that starts work on an issue first labels it `status:in-progress`, so the Kaneo board shows what is being worked on: `gh api --method POST repos/turtle-wiki/turtle/issues/<number>/labels -f 'labels[]=status:in-progress'`, which works locally and in the cloud. Kaneo moves the issue on to In Review when its pull request opens and to Done when it closes.
+
 ### Triage labels
 
 The five default triage labels are used unchanged: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, plus this repo's `needs-decision`. See `docs/agents/triage-labels.md`.
