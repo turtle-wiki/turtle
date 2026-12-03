@@ -24,6 +24,7 @@
   import { reportFailure } from '../lib/toasts'
   import { authorName } from '../lib/versions'
   import Attachments from './Attachments.svelte'
+  import Backlinks from './Backlinks.svelte'
   import ConnectionStatus from './ConnectionStatus.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
@@ -278,6 +279,7 @@
       <Attachments {attachments} writable={editable} onattach={files => files.forEach(file => void attachFile(file))}
         onremove={attachment => void removeAttachment(attachment)}
       />
+      <Backlinks pageId={id} areaId={page.area.id} />
     </div>
 
     {#if markdownShown}

@@ -1,0 +1,39 @@
+<script lang="ts">
+  /*
+   * The Pages that link to a Page, under its Attachments, so a reader can
+   * follow a subject both ways. Only Pages the person may read are listed,
+   * and nothing shows when there is none. Loaded once, with the Page.
+   */
+  import { listed, type ListedBacklink } from '../lib/backlinks'
+  import { t } from '../lib/i18n.svelte'
+  import { call } from '../lib/ops'
+  import { router } from '../lib/router.svelte'
+  import { reportFailure } from '../lib/toasts'
+
+  const { pageId, areaId }: { pageId: string; areaId: string } = $props()
+
+  let backlinks = $state.raw<ListedBacklink[]>([])
+
+  $effect(() => {
+    const [id, area] = [pageId, areaId]
+    call('list_backlinks', { page_id: id })
+      .then(found => (backlinks = listed(found.pages, area)))
+      .catch(caught => reportFailure(caught, t('backlinks.not_loaded')))
+  })
+</script>
+
+{#if backlinks.length}
+  <section class="section stack" aria-labelledby="backlinks-title">
+    <h2 class="section-title" id="backlinks-title">{t('backlinks.heading')}</h2>
+    <ul class="list">
+      {#each backlinks as backlink (backlink.id)}
+        <li>
+          <a class="item-name" href={backlink.address} onclick={event => router.follow(event, backlink.address)}>{backlink.title}</a>
+          {#if backlink.areaName}
+            <span class="hint">{backlink.areaName}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}

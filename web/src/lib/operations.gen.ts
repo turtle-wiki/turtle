@@ -75,6 +75,20 @@ export type Author = {
   name: string
 }
 
+export type Backlink = {
+  /** The Area the linking Page is in. */
+  area: Area
+  /** The ID of the linking Page, which opens with `get_page`. */
+  id: string
+  title: string
+}
+
+export type Backlinks = {
+  /** The Pages the caller can read that link to the Page, in the order of
+their titles, at most 500. */
+  pages: Backlink[]
+}
+
 export type CallingAgent = {
   id: string
   name: string
@@ -2050,6 +2064,14 @@ kept for an hour, and an import uses it up. */
       page_ids: string[]
     }
     output: PageTitles
+  }
+  /** Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change. */
+  list_backlinks: {
+    input: {
+      /** The ID of the Page that is linked to. */
+      page_id: string
+    }
+    output: Backlinks
   }
   /** Makes a Share Link: a public address through which anyone reads an Area, or a Page or Folder with what is beneath it, as it is now, without an account. It leaves out the Subtrees beneath with Grants of their own. Optionally with a label, a password and an expiry date. Needs the Admin Role on the whole Area; not in a Personal Area or a Demo. */
   create_share_link: {

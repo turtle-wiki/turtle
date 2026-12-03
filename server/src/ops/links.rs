@@ -444,10 +444,10 @@ mod tests {
         // A Workspace Admin reads every Area but the Personal Areas of others.
         assert_eq!(backlinks(&core, &member(&core, "Ada", true), &setup), ["FAQ", "Minutes"]);
 
-        let limited = NewToken { name: "Bot".into(), read_only: true, area_ids: Some(vec![engineering.clone()]), expires_at: None, agent_id: None };
+        let limited = NewToken { name: "Claude".into(), read_only: true, area_ids: Some(vec![engineering.clone()]), expires_at: None, agent_id: None };
         let value = create_token(&core, &ken, limited).unwrap().output.value;
-        let bot = principal_for_token(&core, &value).unwrap().unwrap();
-        assert_eq!(backlinks(&core, &bot, &setup), ["FAQ"]);
+        let agent = principal_for_token(&core, &value).unwrap().unwrap();
+        assert_eq!(backlinks(&core, &agent, &setup), ["FAQ"]);
 
         // Nobody signed in to a Public Turtle reads no Personal Area.
         assert_eq!(backlinks(&core, &Principal::PublicReader, &setup), ["FAQ", "Minutes"]);

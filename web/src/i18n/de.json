@@ -106,6 +106,8 @@
   "authorize_screen.only_chosen_areas": "Nur ausgewählte Bereiche",
   "authorize_screen.only_reading": "Nur lesen: Es kann lesen, aber nichts ändern",
   "authorize_screen.title": "App verbinden",
+  "backlinks.heading": "Verlinkt von",
+  "backlinks.not_loaded": "Die Seiten, die hierher verlinken, konnten nicht geladen werden.",
   "callout.danger": "Gefahr",
   "callout.note": "Hinweis",
   "callout.tip": "Tipp",
