@@ -106,11 +106,14 @@
     opener?.focus()
   }
 
-  /** Moves the focus to the search of the screen, or else to the one in the sidebar. */
+  /**
+   * Moves the focus to the search of the screen, or else to the one in the
+   * sidebar. Only a search landmark counts: the pickers of a Page's editor
+   * have search fields of their own, hidden until they are opened.
+   */
   async function focusSearch() {
-    const field =
-      content?.querySelector<HTMLInputElement>('input[type=search]') ??
-      side?.querySelector<HTMLInputElement>('input[type=search]')
+    const SEARCH = '[role=search] input[type=search]'
+    const field = content?.querySelector<HTMLInputElement>(SEARCH) ?? side?.querySelector<HTMLInputElement>(SEARCH)
     if (!field) return
     // On a narrow window the sidebar's search is in the drawer, which has to be out to take the focus.
     if (side?.contains(field) && !field.checkVisibility({ visibilityProperty: true })) {

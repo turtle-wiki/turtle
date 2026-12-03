@@ -56,11 +56,12 @@
   const open = $derived(
     focused && (palette.active || (text !== '' && (search.results !== null || search.error !== null))),
   )
-  /** What the field asks for: what a command needs, or else a search that also says > runs commands. */
-  const placeholder = $derived(
-    palette.step?.label ??
-      (inArea ? t('command_palette.search_area_placeholder', { area: area?.name ?? '' }) : t('command_palette.search_placeholder')),
-  )
+  /**
+   * What the field asks for: what a command needs, or else a search that also
+   * says > runs commands. That leaves no room in the sidebar for the Area's
+   * name, which the field's label and the switch above the results give.
+   */
+  const placeholder = $derived(palette.step?.label ?? t('command_palette.search_placeholder'))
   const label = $derived(
     palette.step?.label ??
       (palette.active
