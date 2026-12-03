@@ -45,6 +45,8 @@ struct Settings {
     demo: DemoEnv,
     /// `TURTLE_PUBLIC`, as written.
     public: Option<String>,
+    /// Any other settings, such as those of an Identity Provider, as written.
+    more: Vec<(String, String)>,
 }
 
 /// `TURTLE_DEMO_EMAIL`, `TURTLE_DEMO_PASSWORD` and `TURTLE_DEMO_RESET_HOURS`,
@@ -143,6 +145,29 @@ impl TestServer {
     /// start, and returns what it wrote to its standard error.
     pub async fn refuses_to_start_as_demo(demo: DemoEnv) -> String {
         TestServer::refuses_to_start(Settings { demo, ..Settings::default() }).await
+    }
+
+    /// Starts a server with these settings besides the defaults, such as
+    /// `TURTLE_PUBLIC_URL` and those of an Identity Provider.
+    pub async fn start_with_env(env: &[(&str, &str)]) -> TestServer {
+        TestServer::start_with(None, Settings { more: owned(env), ..Settings::default() }).await
+    }
+
+    /// Starts a server with these settings, expecting it to refuse to start,
+    /// and returns what it wrote to its standard error.
+    pub async fn refuses_to_start_with_env(env: &[(&str, &str)]) -> String {
+        TestServer::refuses_to_start(Settings { more: owned(env), ..Settings::default() }).await
+    }
+
+    /// Takes away the settings given with `start_with_env` for the next
+    /// `restart`.
+    pub fn forget_env(&mut self) {
+        self.settings.more.clear();
+    }
+
+    /// Someone signed in with this session cookie, `name=value`.
+    pub fn member_with_cookie(&self, cookie: &str) -> Member {
+        Member { addr: self.addr, cookie: cookie.to_string() }
     }
 
     async fn refuses_to_start(settings: Settings) -> String {
@@ -345,6 +370,13 @@ fn command(data_dir: &Path, saves: Option<&Arc<Mutex<Vec<Save>>>>, settings: &Se
             None => command.env_remove(name),
         };
     }
+    // Nothing of an Identity Provider leaks in from the environment the tests run in.
+    for name in OIDC_SETTINGS {
+        command.env_remove(name);
+    }
+    for (name, value) in &settings.more {
+        command.env(name, value);
+    }
     command
         .env("TURTLE_DATA", data_dir)
         // Port 0: the system picks a free one, and the server says which.
@@ -399,6 +431,18 @@ async fn launch(
     });
 
     (process, addr)
+}
+
+const OIDC_SETTINGS: [&str; 5] = [
+    "TURTLE_OIDC_ISSUER",
+    "TURTLE_OIDC_CLIENT_ID",
+    "TURTLE_OIDC_CLIENT_SECRET",
+    "TURTLE_OIDC_NAME",
+    "TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED",
+];
+
+fn owned(env: &[(&str, &str)]) -> Vec<(String, String)> {
+    env.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect()
 }
 
 /// Where to reach the server that said "Turtle is listening on

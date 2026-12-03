@@ -1,5 +1,6 @@
 <script lang="ts">
   import ProfilePicture from '../components/ProfilePicture.svelte'
+  import SignInSettings from '../components/SignInSettings.svelte'
   import { ask } from '../lib/confirm.svelte'
   import { handoverQuestion, handoverTargets } from '../lib/handover'
   import { call, OperationError } from '../lib/ops'
@@ -160,6 +161,10 @@
       </div>
     </form>
 
+    {#if session.identityProvider}
+      <SignInSettings />
+    {/if}
+
     {#if shown}
       <section class="section notice" aria-live="polite">
         <strong>{shown.purpose}</strong>
@@ -216,7 +221,10 @@
               {#if member.picture}
                 <button type="button" class="btn" disabled={busy} onclick={() => removePicture(member)}>Remove picture</button>
               {/if}
-              <button type="button" class="btn" disabled={busy} onclick={() => resetPassword(member)}>Password reset link</button>
+              <!-- While Members sign in only through the Identity Provider, only a Guest has a password to reset. -->
+              {#if member.guest || session.identityProvider?.member_password_sign_in !== false}
+                <button type="button" class="btn" disabled={busy} onclick={() => resetPassword(member)}>Password reset link</button>
+              {/if}
               <button type="button" class="btn" disabled={busy} onclick={() => deactivate(member)}>Deactivate</button>
             </div>
           {:else if member.personal_area_to_hand_over}

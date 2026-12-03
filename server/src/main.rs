@@ -10,6 +10,7 @@ mod markdown;
 mod mcp;
 mod model;
 mod oauth;
+mod oidc;
 mod ops;
 mod pdf;
 mod public_turtle;
@@ -137,6 +138,18 @@ async fn main() -> anyhow::Result<()> {
     let demo_reset_hours = std::env::var("TURTLE_DEMO_RESET_HOURS").ok();
     let demo = demo::from_settings(demo_email.as_deref(), demo_password.as_deref(), demo_reset_hours.as_deref())?;
 
+    // People may sign in through the Workspace's Identity Provider over
+    // OpenID Connect (ADR-0017). Nothing is asked of the provider until
+    // someone signs in, so one that is down does not keep Turtle from starting.
+    let oidc = oidc::from_settings(&oidc::OidcEnv::from_environment(), public_url.as_ref())?;
+    if oidc.is_some() && demo.is_some() {
+        eprintln!("This Turtle is a Demo, so it offers no signing in through the identity provider that TURTLE_OIDC_ISSUER names.");
+    }
+    let provider = match (&oidc, &public_url) {
+        (Some(settings), Some(public_url)) => Some(Arc::new(oidc::Provider::new(settings.clone(), public_url))),
+        _ => None,
+    };
+
     // A Public Turtle is read by anyone without an account (ADR-0015).
     let public = public_turtle::from_setting(std::env::var("TURTLE_PUBLIC").ok().as_deref())?;
 
@@ -161,10 +174,16 @@ async fn main() -> anyhow::Result<()> {
     let mut core = ops::Core::open(&db_path)?;
     core.set_attachment_limit(attachment_limit);
     core.set_import_limit(import_limit);
+    core.set_identity_provider(oidc.as_ref().map(oidc::OidcSettings::for_ops));
     core.set_public_url(public_url);
     core.set_mailer(mailer.map(|smtp| Arc::new(smtp) as Arc<dyn mail::Mailer>));
     core.set_demo(demo);
     core.set_public(public);
+    match ops::identity_provider::password_sign_in_notice(&core) {
+        Ok(Some(notice)) => eprintln!("{notice}"),
+        Ok(None) => {}
+        Err(error) => anyhow::bail!("cannot read how people sign in: {}", error.message()),
+    }
     if public {
         match ops::areas::public_announcement(&core) {
             Ok(announcement) => println!("{announcement}"),
@@ -266,6 +285,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(share_reader::router(core.clone(), client_address_header.clone()))
         .merge(http_api::router(core.clone(), client_address_header))
         .merge(oauth::router(core.clone()))
+        .merge(oidc::router(core.clone(), provider))
         .merge(mcp::router(core.clone()))
         .merge(public_turtle::router(core, web_app::EMBEDDED))
         .merge(web_app::router(web_app::EMBEDDED));
@@ -800,6 +820,8 @@ mod tests {
             ("TURTLE_HOST", format!("`{}`", Ipv4Addr::LOCALHOST)),
             ("TURTLE_PORT", format!("`{DEFAULT_PORT}`")),
             ("TURTLE_PUBLIC", "`false`".to_string()),
+            ("TURTLE_OIDC_NAME", format!("`{}`", oidc::DEFAULT_NAME)),
+            ("TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED", "`false`".to_string()),
             ("TURTLE_MAX_ATTACHMENT_MB", format!("`{}`", mb(ops::attachments::DEFAULT_ATTACHMENT_LIMIT))),
             (
                 "TURTLE_MAX_IMPORT_MB",

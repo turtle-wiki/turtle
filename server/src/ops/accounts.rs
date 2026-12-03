@@ -29,7 +29,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add_from_client(
             "sign_in",
-            "Signs a Member in with email and password.",
+            "Signs a Member or Guest in with email and password. While password sign-in for Members is off, only a Guest can.",
             sign_in,
         )
         .browser_only = true;
@@ -76,6 +76,9 @@ pub struct Session {
     /// stranger would learn which Release to attack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<crate::release::Release>,
+    /// The Identity Provider people may sign in through, when one is set up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_provider: Option<super::identity_provider::OfferedProvider>,
     /// The largest file and the largest ZIP this Turtle accepts, so a client
     /// can refuse a larger one before sending it. Told only to those signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +134,11 @@ const MAX_PASSWORD_LENGTH: usize = 1024;
 /// How long a session lasts without signing in again.
 pub const SESSION_LIFETIME: i64 = 30 * 24 * 60 * 60;
 
+/// How long a session started through the Identity Provider lasts. Shorter,
+/// because the provider cannot tell Turtle that it disabled someone: this
+/// bounds how long they stay signed in.
+pub const PROVIDER_SESSION_LIFETIME: i64 = 7 * 24 * 60 * 60;
+
 pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Session> {
     let db = core.db();
     let agent = match principal {
@@ -156,6 +164,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         agent,
         demo: core.demo().map(|settings| demo_for_everyone(core, &db, settings)).transpose()?,
         public: core.is_public(),
+        identity_provider: super::identity_provider::offered(core, &db)?,
         release: (!principal.is_anonymous()).then(|| crate::release::RELEASE.clone()),
         limits: (!principal.is_anonymous())
             .then(|| Limits { attachment_bytes: core.attachment_limit(), import_bytes: core.import_limit() }),
@@ -236,22 +245,28 @@ pub fn sign_in(core: &Core, _: &Principal, client: Client, input: Credentials) -
     if input.password.chars().count() > MAX_PASSWORD_LENGTH {
         return Err(refused());
     }
-    let found = core.db().query_row(
+    let db = core.db();
+    let found = db.query_row(
         "SELECT id, name, email, workspace_admin, guest, password_hash FROM members
          WHERE email = ?1 AND deactivated_at IS NULL",
         [normalize_email(&input.email)],
         |row| Ok((read_member(row)?, row.get::<_, String>(5)?)),
     );
+    let members_may = super::identity_provider::member_password_sign_in(core, &db)?;
+    drop(db);
     let (member, stored_hash) = match found {
-        Ok(found) => (Some(found.0), found.1),
+        // An account made through the Identity Provider has no password.
+        Ok((member, hash)) if !hash.is_empty() => (Some(member), hash),
         // Check against a hash anyway, so the time taken does not reveal
-        // which email addresses have an account.
-        Err(rusqlite::Error::QueryReturnedNoRows) => (None, dummy_hash().to_string()),
+        // which email addresses have an account, or a password.
+        Ok(_) | Err(rusqlite::Error::QueryReturnedNoRows) => (None, dummy_hash().to_string()),
         Err(error) => return Err(error.into()),
     };
     // Hashing is slow on purpose; it runs without holding the database.
     let matches = verify_password(&input.password, &stored_hash)?;
-    let member = member.filter(|_| matches).ok_or_else(refused)?;
+    // A Member whose password sign-in is off is told the same as for a wrong
+    // password, so nothing tells a caller which addresses are Members'.
+    let member = member.filter(|member| matches && (member.guest || members_may)).ok_or_else(refused)?;
     attempt.succeeded();
     let secret = start_session(core, &core.db(), &member.id)?;
     Ok(Reply {
@@ -346,11 +361,22 @@ fn any_member_exists(db: &Connection) -> rusqlite::Result<bool> {
 /// Starts a session for a Member and returns its secret. Only a hash of the
 /// secret is stored, so reading the database does not let anyone sign in.
 pub(super) fn start_session(core: &Core, db: &Connection, member_id: &str) -> Result<String, OpError> {
+    insert_session(core, db, member_id, false)
+}
+
+/// Starts a session for someone who signed in through the Identity
+/// Provider, which lasts `PROVIDER_SESSION_LIFETIME`.
+pub(super) fn start_provider_session(core: &Core, db: &Connection, member_id: &str) -> Result<String, OpError> {
+    insert_session(core, db, member_id, true)
+}
+
+fn insert_session(core: &Core, db: &Connection, member_id: &str, through_provider: bool) -> Result<String, OpError> {
     let secret = random_hex(32)?;
     let now = core.now();
+    let lifetime = if through_provider { PROVIDER_SESSION_LIFETIME } else { SESSION_LIFETIME };
     db.execute(
-        "INSERT INTO sessions (id, member_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![session_id(&secret).0, member_id, now, now + SESSION_LIFETIME],
+        "INSERT INTO sessions (id, member_id, created_at, expires_at, through_provider) VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![session_id(&secret).0, member_id, now, now + lifetime, through_provider],
     )?;
     Ok(secret)
 }
@@ -439,6 +465,7 @@ mod tests {
                 agent: None,
                 demo: None,
                 public: false,
+                identity_provider: None,
                 release: None,
                 limits: None,
             }

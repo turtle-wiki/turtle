@@ -453,6 +453,26 @@ const MIGRATIONS: &[&str] = &[
          PRIMARY KEY (group_id, member_id)
      );
      CREATE INDEX group_members_by_member ON group_members (member_id);",
+    // Signing in through the Workspace's Identity Provider over OpenID
+    // Connect (ADR-0017). An account is linked to the provider's issuer and
+    // subject, never to an email address; one link per account and issuer,
+    // so a second provider could come later. An account made through the
+    // provider has no password: its `password_hash` is empty, which no
+    // password matches, until a password reset sets one. A session started
+    // through the provider is marked, since it lasts shorter and is what a
+    // Workspace Admin must use to turn off password sign-in for Members. The
+    // allowed email domains are a JSON array of lowercase domains.
+    "CREATE TABLE provider_links (
+         issuer TEXT NOT NULL,
+         subject TEXT NOT NULL,
+         member_id TEXT NOT NULL REFERENCES members (id) ON DELETE CASCADE,
+         linked_at INTEGER NOT NULL,
+         PRIMARY KEY (issuer, subject),
+         UNIQUE (member_id, issuer)
+     );
+     ALTER TABLE sessions ADD COLUMN through_provider INTEGER NOT NULL DEFAULT 0;
+     ALTER TABLE workspace_settings ADD COLUMN allowed_email_domains TEXT NOT NULL DEFAULT '[]';
+     ALTER TABLE workspace_settings ADD COLUMN member_password_sign_in INTEGER NOT NULL DEFAULT 1;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

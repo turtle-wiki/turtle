@@ -1,0 +1,806 @@
+//! Signing in through the Workspace's Identity Provider over OpenID Connect
+//! (ADR-0017). The provider only answers who someone is; Turtle keeps its
+//! own accounts, sessions and Tokens. `crate::oidc` talks to the provider
+//! and checks its ID tokens; who gets in is decided here, in `admit`.
+
+use super::accounts::{random_hex, start_provider_session, valid_email, valid_name, Nothing};
+use super::{Catalogue, Core, OpError, OpResult, Principal};
+use rusqlite::{Connection, OptionalExtension};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub(super) fn register(catalogue: &mut Catalogue) {
+    catalogue
+        .add(
+            "get_sign_in_settings",
+            "Says how people sign in: the Identity Provider, if one is set up, the email domains whose people become Members when they first sign in through it, and whether Members may sign in with a password. Only for a Workspace Admin.",
+            get_sign_in_settings,
+        )
+        .changes = false;
+    catalogue.add(
+        "set_allowed_email_domains",
+        "Sets the email domains whose people become Members the first time they sign in through the Identity Provider; none by default. Only for a Workspace Admin.",
+        set_allowed_email_domains,
+    );
+    catalogue.add(
+        "set_member_password_sign_in",
+        "Turns password sign-in for Members on or off. Off, Members sign in only through the Identity Provider while Guests keep their passwords; it can be turned off only in a session started through the provider. Only for a Workspace Admin.",
+        set_member_password_sign_in,
+    );
+}
+
+/// Where the web app sends the browser to sign in through the provider.
+pub const START_PATH: &str = "/oidc/start";
+
+/// How the Identity Provider is set up, as far as deciding who gets in
+/// needs it. Its client secret stays with `crate::oidc`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderSettings {
+    /// What the button says after "Sign in with".
+    pub name: String,
+    /// The provider's issuer, exactly as its ID tokens name it.
+    pub issuer: String,
+    /// Whether an email address in an ID token without `email_verified` is
+    /// trusted, for a provider that never sends it but controls every
+    /// address itself, such as a single-tenant Microsoft Entra ID.
+    pub trust_email_without_verified: bool,
+}
+
+/// What the sign-in screen is told about the Identity Provider.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct OfferedProvider {
+    /// What the button says after "Sign in with".
+    pub name: String,
+    /// The address, inside this Turtle, the browser is sent to in order to
+    /// sign in through the provider. A `return_to` query parameter names
+    /// the path to land on afterwards.
+    pub start_address: String,
+    /// Whether Members may also sign in with a password. Guests always may.
+    pub member_password_sign_in: bool,
+}
+
+/// How people sign in, as a Workspace Admin sees it.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct SignInSettings {
+    /// The name of the Identity Provider, when one is set up. It is set up
+    /// by whoever runs Turtle, not here.
+    pub identity_provider: Option<String>,
+    /// Lowercase email domains, such as `example.org`. Someone whose address
+    /// the provider vouches for in one of them becomes a Member the first
+    /// time they sign in through it.
+    pub allowed_email_domains: Vec<String>,
+    /// Whether Members may sign in with a password. Without an Identity
+    /// Provider this is always true, whatever was set before.
+    pub member_password_sign_in: bool,
+    /// Whether the caller's own session was started through the provider,
+    /// which turning password sign-in for Members off requires.
+    pub signed_in_through_provider: bool,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AllowedEmailDomains {
+    /// Email domains such as `example.org`, without `@`. An empty list lets
+    /// nobody in without an invitation.
+    pub domains: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PasswordSignInSwitch {
+    /// Whether Members may sign in with a password.
+    pub on: bool,
+}
+
+/// What the sign-in screen needs to offer the provider; nothing when none
+/// is set up.
+pub(super) fn offered(core: &Core, db: &Connection) -> rusqlite::Result<Option<OfferedProvider>> {
+    let Some(provider) = core.identity_provider() else { return Ok(None) };
+    Ok(Some(OfferedProvider {
+        name: provider.name.clone(),
+        start_address: START_PATH.into(),
+        member_password_sign_in: member_password_sign_in(core, db)?,
+    }))
+}
+
+/// Whether Members may sign in with a password: the one place that decides
+/// it. Without an Identity Provider they always may, so a Workspace whose
+/// provider is gone is not locked out. Guests always may.
+pub(super) fn member_password_sign_in(core: &Core, db: &Connection) -> rusqlite::Result<bool> {
+    if core.identity_provider().is_none() {
+        return Ok(true);
+    }
+    stored_member_password_sign_in(db)
+}
+
+fn stored_member_password_sign_in(db: &Connection) -> rusqlite::Result<bool> {
+    db.query_row("SELECT member_password_sign_in FROM workspace_settings", [], |row| row.get(0))
+}
+
+/// What whoever runs Turtle is told at start when password sign-in for
+/// Members is off but no Identity Provider is set up, so they know why
+/// Members sign in with passwords again.
+pub fn password_sign_in_notice(core: &Core) -> Result<Option<&'static str>, OpError> {
+    if core.identity_provider().is_some() || stored_member_password_sign_in(&core.db())? {
+        return Ok(None);
+    }
+    Ok(Some(
+        "Password sign-in for Members is turned off, but no Identity Provider is set up: everyone signs in with a password until one is.",
+    ))
+}
+
+fn allowed_email_domains(db: &Connection) -> Result<Vec<String>, OpError> {
+    let stored: String = db.query_row("SELECT allowed_email_domains FROM workspace_settings", [], |row| row.get(0))?;
+    Ok(serde_json::from_str(&stored).map_err(|error| anyhow::anyhow!("the allowed email domains are unreadable: {error}"))?)
+}
+
+fn require_workspace_admin(principal: &Principal) -> Result<(), OpError> {
+    super::require_workspace_admin(principal, "Only a Workspace Admin can change how people sign in.")
+}
+
+/// Whether the caller acts through a session that was started through the
+/// provider. A Token is no session.
+fn signed_in_through_provider(db: &Connection, principal: &Principal) -> rusqlite::Result<bool> {
+    let Principal::Member { session: Some(session), token: None, .. } = principal else { return Ok(false) };
+    Ok(db
+        .query_row("SELECT through_provider FROM sessions WHERE id = ?1", [&session.0], |row| row.get(0))
+        .optional()?
+        .unwrap_or(false))
+}
+
+fn settings(core: &Core, db: &Connection, principal: &Principal) -> Result<SignInSettings, OpError> {
+    Ok(SignInSettings {
+        identity_provider: core.identity_provider().map(|provider| provider.name.clone()),
+        allowed_email_domains: allowed_email_domains(db)?,
+        member_password_sign_in: member_password_sign_in(core, db)?,
+        signed_in_through_provider: signed_in_through_provider(db, principal)?,
+    })
+}
+
+pub fn get_sign_in_settings(core: &Core, principal: &Principal, _: Nothing) -> OpResult<SignInSettings> {
+    require_workspace_admin(principal)?;
+    Ok(settings(core, &core.db(), principal)?.into())
+}
+
+pub fn set_allowed_email_domains(core: &Core, principal: &Principal, input: AllowedEmailDomains) -> OpResult<SignInSettings> {
+    require_workspace_admin(principal)?;
+    let mut domains = input.domains.iter().map(|domain| valid_domain(domain)).collect::<Result<Vec<_>, _>>()?;
+    domains.sort();
+    domains.dedup();
+    let db = core.db();
+    let stored = serde_json::to_string(&domains).map_err(|error| anyhow::anyhow!("writing the domains failed: {error}"))?;
+    db.execute("UPDATE workspace_settings SET allowed_email_domains = ?1", [stored])?;
+    Ok(settings(core, &db, principal)?.into())
+}
+
+pub fn set_member_password_sign_in(core: &Core, principal: &Principal, input: PasswordSignInSwitch) -> OpResult<SignInSettings> {
+    require_workspace_admin(principal)?;
+    let db = core.db();
+    if !input.on {
+        let Some(provider) = core.identity_provider() else {
+            return Err(OpError::Conflict(
+                "No Identity Provider is set up, so Members can only sign in with a password.".into(),
+            ));
+        };
+        // Signing in through the provider shows that it works, so nobody is
+        // locked out by a provider that was set up wrong.
+        if !signed_in_through_provider(&db, principal)? {
+            return Err(OpError::NotPermitted(format!(
+                "Sign in with {} first, to show that it works. Then turn off password sign-in for Members.",
+                provider.name
+            )));
+        }
+    }
+    db.execute("UPDATE workspace_settings SET member_password_sign_in = ?1", [input.on])?;
+    Ok(settings(core, &db, principal)?.into())
+}
+
+/// An email domain as it is stored: lowercase, without `@` or a final dot.
+fn valid_domain(written: &str) -> Result<String, OpError> {
+    let domain = written.trim().trim_start_matches('@').trim_end_matches('.').to_lowercase();
+    let well_formed = domain.contains('.')
+        && domain.split('.').all(|label| {
+            !label.is_empty()
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                // Providers send addresses in ASCII, internationalised domains as xn--.
+                && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    if !domain.is_ascii() {
+        return Err(OpError::InvalidInput(format!(
+            "Enter {:?} in the form that begins with xn--, as providers send it.",
+            written.trim()
+        )));
+    }
+    if !well_formed {
+        return Err(OpError::InvalidInput(format!("Enter email domains such as example.org, not {:?}.", written.trim())));
+    }
+    Ok(domain)
+}
+
+/// Who the provider says someone is, read from an ID token Turtle accepted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderIdentity {
+    pub issuer: String,
+    /// The provider's identifier for the person, which never changes.
+    pub subject: String,
+    pub email: Option<String>,
+    /// What the provider says about the address: `None` when it says nothing.
+    pub email_verified: Option<bool>,
+    pub name: Option<String>,
+}
+
+/// Why someone the provider vouched for does not get in. Each says what to
+/// do next on the sign-in screen.
+#[derive(Debug)]
+pub enum Refusal {
+    /// No account, invitation or allowed domain fits.
+    NoAccount,
+    /// The provider did not vouch for the address, and no account is linked.
+    UnverifiedEmail,
+    /// The account is deactivated.
+    Deactivated,
+    /// The address belongs to an account already linked to someone else at
+    /// this provider.
+    AddressTaken,
+    Failed(OpError),
+}
+
+impl<E: Into<OpError>> From<E> for Refusal {
+    fn from(error: E) -> Self {
+        Refusal::Failed(error.into())
+    }
+}
+
+/// Someone signed in through the provider, with the secret of their new session.
+#[derive(Debug)]
+pub struct Admitted {
+    pub session_secret: String,
+}
+
+/// Decides who someone the provider vouched for is in Turtle, and signs
+/// them in. Checked in this order:
+///
+/// 1. the account already linked to the provider's issuer and subject;
+/// 2. the account with the same email address, not yet linked: it is linked;
+/// 3. an open invitation for that address, as a Member or as a Guest;
+/// 4. an allowed email domain: a new Member;
+/// 5. otherwise nobody.
+///
+/// Steps 2 to 4 trust the address only when the provider vouches for it,
+/// so nobody takes over an account by claiming its address at the provider.
+pub fn admit(core: &Core, identity: ProviderIdentity) -> Result<Admitted, Refusal> {
+    let trusted = trusted_email(core, &identity);
+    let now = core.now();
+    let mut db = core.db();
+    let transaction = db.transaction()?;
+
+    let linked: Option<(String, bool)> = transaction
+        .query_row(
+            "SELECT members.id, members.deactivated_at IS NOT NULL
+             FROM provider_links JOIN members ON members.id = provider_links.member_id
+             WHERE provider_links.issuer = ?1 AND provider_links.subject = ?2",
+            [&identity.issuer, &identity.subject],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let member_id = match linked {
+        Some((_, true)) => return Err(Refusal::Deactivated),
+        Some((id, false)) => {
+            // The account follows the person, not the address: a new address
+            // the provider vouches for is taken, unless another account has it.
+            if let Some(email) = &trusted {
+                transaction.execute(
+                    "UPDATE members SET email = ?1
+                     WHERE id = ?2 AND NOT EXISTS (SELECT 1 FROM members WHERE email = ?1)",
+                    [email, &id],
+                )?;
+            }
+            id
+        }
+        None => {
+            let Some(email) = trusted else { return Err(Refusal::UnverifiedEmail) };
+            let id = match existing_account(&transaction, &identity.issuer, &email)? {
+                Some(id) => id,
+                None => new_account(core, &transaction, &identity, &email, now)?,
+            };
+            transaction.execute(
+                "INSERT INTO provider_links (issuer, subject, member_id, linked_at) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![identity.issuer, identity.subject, id, now],
+            )?;
+            id
+        }
+    };
+    let session_secret = start_provider_session(core, &transaction, &member_id)?;
+    transaction.commit()?;
+    Ok(Admitted { session_secret })
+}
+
+/// The address in the ID token, if the provider vouches for it: it says
+/// `email_verified: true`, or says nothing and the settings trust that.
+fn trusted_email(core: &Core, identity: &ProviderIdentity) -> Option<String> {
+    let trust_silence = core.identity_provider().is_some_and(|provider| provider.trust_email_without_verified);
+    let vouched = match identity.email_verified {
+        Some(verified) => verified,
+        None => trust_silence,
+    };
+    let email = identity.email.as_deref().filter(|_| vouched)?;
+    valid_email(email).ok()
+}
+
+/// The account with this address, to be linked: none if there is none, and
+/// a refusal if it is deactivated or already linked to someone else here.
+fn existing_account(db: &Connection, issuer: &str, email: &str) -> Result<Option<String>, Refusal> {
+    let found: Option<(String, bool, bool)> = db
+        .query_row(
+            "SELECT id, deactivated_at IS NOT NULL,
+                    EXISTS (SELECT 1 FROM provider_links WHERE member_id = members.id AND issuer = ?2)
+             FROM members WHERE email = ?1",
+            [email, issuer],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    match found {
+        None => Ok(None),
+        Some((_, true, _)) => Err(Refusal::Deactivated),
+        Some((_, false, true)) => Err(Refusal::AddressTaken),
+        Some((id, false, false)) => Ok(Some(id)),
+    }
+}
+
+/// Creates the account of someone with an open invitation or an address in
+/// an allowed domain, without a password; refuses anyone else.
+fn new_account(core: &Core, db: &Connection, identity: &ProviderIdentity, email: &str, now: i64) -> Result<String, Refusal> {
+    let invited_as_member: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM single_use_links WHERE kind = 'invitation' AND email = ?1 AND expires_at > ?2)",
+        rusqlite::params![email, now],
+        |row| row.get(0),
+    )?;
+    let guest = if invited_as_member {
+        false
+    } else if super::guests::any_usable_for(db, email, now)? {
+        true
+    } else if allowed_email_domains(db)?.iter().any(|allowed| domain_of(email) == allowed) {
+        false
+    } else {
+        return Err(Refusal::NoAccount);
+    };
+    let id = random_hex(16)?;
+    let name = identity
+        .name
+        .as_deref()
+        .and_then(|name| valid_name(name).ok())
+        .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_string());
+    db.execute(
+        "INSERT INTO members (id, email, name, password_hash, workspace_admin, guest, created_at)
+         VALUES (?1, ?2, ?3, '', 0, ?4, ?5)",
+        rusqlite::params![id, email, name, guest, now],
+    )?;
+    db.execute("DELETE FROM single_use_links WHERE kind = 'invitation' AND email = ?1", [email])?;
+    if !guest {
+        super::areas::create_personal_area(db, &id, now)?;
+    }
+    // A Guest gets the Grants of every invitation to their address; so does
+    // a Member, as when they accept an invitation.
+    super::guests::grant_the_others(db, email, &id, now)?;
+    core.access_changed();
+    Ok(id)
+}
+
+fn domain_of(email: &str) -> &str {
+    email.rsplit_once('@').map_or("", |(_, domain)| domain)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::accounts::{
+        create_first_account, get_session, principal_for_session, sign_in, Credentials, NewAccount, PROVIDER_SESSION_LIFETIME,
+    };
+    use crate::ops::areas::{create_area, NewArea};
+    use crate::ops::guests::{invite_guest, GuestInvite};
+    use crate::ops::members::{
+        create_password_reset, deactivate_member, invite_member, list_members, request_password_reset, Invite, MemberEntry, MemberId,
+        ResetRequest,
+    };
+    use crate::ops::permissions::Role;
+    use crate::ops::testing::{fresh, fresh_with_mail, guest, member, TestCore};
+    use crate::ops::SessionChange;
+
+    const ISSUER: &str = "https://id.example.org";
+
+    fn provider(trust_email_without_verified: bool) -> ProviderSettings {
+        ProviderSettings { name: "Example ID".into(), issuer: ISSUER.into(), trust_email_without_verified }
+    }
+
+    fn with_provider() -> TestCore {
+        let mut core = fresh();
+        core.core.set_identity_provider(Some(provider(false)));
+        core
+    }
+
+    fn person(subject: &str, email: &str) -> ProviderIdentity {
+        ProviderIdentity {
+            issuer: ISSUER.into(),
+            subject: subject.into(),
+            email: Some(email.into()),
+            email_verified: Some(true),
+            name: Some("Grace Hopper".into()),
+        }
+    }
+
+    /// Ada, the first account and Workspace Admin, signed in with her password.
+    fn ada(core: &Core) -> Principal {
+        let created = create_first_account(
+            core,
+            &Principal::Anonymous,
+            NewAccount { name: "Ada".into(), email: "ada@example.org".into(), password: "correct horse battery".into() },
+        )
+        .unwrap();
+        let SessionChange::Start(secret) = created.session else { panic!("no session") };
+        principal_for_session(core, &secret).unwrap()
+    }
+
+    fn signed_in(core: &Core, admitted: Admitted) -> Principal {
+        let principal = principal_for_session(core, &admitted.session_secret).unwrap();
+        assert_ne!(principal, Principal::Anonymous, "the session works");
+        principal
+    }
+
+    /// Who someone signed in is, as `get_session` says.
+    fn who(core: &Core, principal: &Principal) -> crate::ops::accounts::Member {
+        get_session(core, principal, Nothing {}).unwrap().output.member.expect("someone is signed in")
+    }
+
+    fn entries(core: &Core, admin: &Principal) -> Vec<MemberEntry> {
+        list_members(core, admin, Nothing {}).unwrap().output.members
+    }
+
+    fn admitted(core: &Core, identity: ProviderIdentity) -> Principal {
+        signed_in(core, admit(core, identity).unwrap())
+    }
+
+    fn allow(core: &Core, admin: &Principal, domains: &[&str]) {
+        let domains = domains.iter().map(|domain| domain.to_string()).collect();
+        set_allowed_email_domains(core, admin, AllowedEmailDomains { domains }).unwrap();
+    }
+
+    #[test]
+    fn an_existing_member_is_linked_by_a_verified_address_and_then_found_by_subject_after_it_changed() {
+        let core = with_provider();
+        let admin = ada(&core);
+        let grace = member(&core, "Grace", false);
+
+        let first = admitted(&core, person("subject-grace", "member-grace@example.org"));
+        assert_eq!(who(&core, &first).id, "member-grace");
+
+        // The provider now knows her by another address.
+        let later = admitted(&core, person("subject-grace", "grace.hopper@example.org"));
+        assert_eq!(who(&core, &later).id, "member-grace");
+        assert_eq!(who(&core, &grace).email, "grace.hopper@example.org", "the new address is taken");
+        assert_eq!(entries(&core, &admin).len(), 2, "nobody new");
+    }
+
+    #[test]
+    fn a_new_address_another_account_has_is_not_taken() {
+        let core = with_provider();
+        ada(&core);
+        member(&core, "Grace", false);
+        admitted(&core, person("subject-grace", "member-grace@example.org"));
+
+        let later = admitted(&core, person("subject-grace", "ada@example.org"));
+        assert_eq!(who(&core, &later).email, "member-grace@example.org");
+    }
+
+    #[test]
+    fn an_existing_guest_is_linked_and_stays_a_guest() {
+        let core = with_provider();
+        ada(&core);
+        guest(&core, "Gus");
+
+        let gus = admitted(&core, person("subject-gus", "guest-gus@example.org"));
+        let found = who(&core, &gus);
+        assert_eq!(found.id, "guest-gus");
+        assert!(found.guest);
+    }
+
+    #[test]
+    fn an_open_member_invitation_is_accepted_with_the_name_from_the_provider_and_no_password() {
+        let core = with_provider();
+        let admin = ada(&core);
+        invite_member(&core, &admin, Invite { email: "grace@example.org".into() }).unwrap();
+
+        let grace = admitted(&core, person("subject-grace", "Grace@Example.org"));
+        let found = who(&core, &grace);
+        assert_eq!((found.name.as_str(), found.email.as_str(), found.guest), ("Grace Hopper", "grace@example.org", false));
+        let areas = crate::ops::areas::list_areas(&core, &grace, Nothing {}).unwrap().output.areas;
+        assert!(areas.first().is_some_and(|area| area.personal), "a new Member has a Personal Area");
+
+        // No password matches an account made through the provider.
+        let password = Credentials { email: "grace@example.org".into(), password: "".into() };
+        assert_eq!(sign_in(&core, &Principal::Anonymous, None, password).unwrap_err().kind(), "not_permitted");
+        // The invitation is used up: a second person with that address is not let in by it.
+        assert!(matches!(admit(&core, person("subject-other", "grace@example.org")), Err(Refusal::AddressTaken)));
+    }
+
+    #[test]
+    fn an_open_guest_invitation_is_accepted_with_its_grant() {
+        let core = with_provider();
+        let admin = ada(&core);
+        let area = create_area(&core, &admin, NewArea { name: "Handbook".into() }).unwrap().output.id;
+        let invite = GuestInvite { area_id: area.clone(), entry_id: None, email: "gus@partner.example".into(), role: Role::Read };
+        invite_guest(&core, &admin, invite).unwrap();
+
+        let gus = admitted(&core, person("subject-gus", "gus@partner.example"));
+        assert!(who(&core, &gus).guest);
+        let areas = crate::ops::areas::list_areas(&core, &gus, Nothing {}).unwrap().output.areas;
+        assert_eq!(areas.iter().map(|area| area.id.as_str()).collect::<Vec<_>>(), [area.as_str()]);
+    }
+
+    #[test]
+    fn someone_from_an_allowed_domain_becomes_a_member() {
+        let core = with_provider();
+        let admin = ada(&core);
+        allow(&core, &admin, &["example.org"]);
+
+        let grace = admitted(&core, person("subject-grace", "grace@example.org"));
+        let found = who(&core, &grace);
+        assert_eq!((found.name.as_str(), found.guest, found.workspace_admin), ("Grace Hopper", false, false));
+        assert!(matches!(admit(&core, person("subject-mallory", "mallory@evil.example")), Err(Refusal::NoAccount)));
+        // Only that domain, not one beneath or around it.
+        assert!(matches!(admit(&core, person("subject-sub", "x@sub.example.org")), Err(Refusal::NoAccount)));
+    }
+
+    #[test]
+    fn everyone_else_is_refused_and_nothing_is_created() {
+        let core = with_provider();
+        let admin = ada(&core);
+        assert!(matches!(admit(&core, person("subject-eve", "eve@example.org")), Err(Refusal::NoAccount)));
+        assert_eq!(entries(&core, &admin).len(), 1);
+    }
+
+    #[test]
+    fn an_address_the_provider_does_not_vouch_for_links_nothing_and_creates_nothing() {
+        let core = with_provider();
+        let admin = ada(&core);
+        member(&core, "Grace", false);
+        allow(&core, &admin, &["example.org"]);
+        invite_member(&core, &admin, Invite { email: "new@example.org".into() }).unwrap();
+        for (email, verified) in [
+            ("member-grace@example.org", Some(false)),
+            ("member-grace@example.org", None),
+            ("ada@example.org", None),
+            ("new@example.org", Some(false)),
+            ("someone@example.org", None),
+        ] {
+            let identity = ProviderIdentity { email_verified: verified, ..person("subject-x", email) };
+            assert!(matches!(admit(&core, identity), Err(Refusal::UnverifiedEmail)), "{email} {verified:?}");
+        }
+        assert_eq!(entries(&core, &admin).len(), 2, "nobody was created");
+        let links: i64 = core.db().query_row("SELECT count(*) FROM provider_links", [], |row| row.get(0)).unwrap();
+        assert_eq!(links, 0, "nobody was linked");
+    }
+
+    #[test]
+    fn with_the_setting_an_address_without_email_verified_is_trusted_but_never_one_called_unverified() {
+        let mut core = fresh();
+        core.core.set_identity_provider(Some(provider(true)));
+        ada(&core);
+        member(&core, "Grace", false);
+
+        let silent = ProviderIdentity { email_verified: None, ..person("subject-grace", "member-grace@example.org") };
+        assert_eq!(who(&core, &admitted(&core, silent)).id, "member-grace");
+        let unverified = ProviderIdentity { email_verified: Some(false), ..person("subject-ada", "ada@example.org") };
+        assert!(matches!(admit(&core, unverified), Err(Refusal::UnverifiedEmail)));
+    }
+
+    #[test]
+    fn a_deactivated_account_is_refused_linked_or_not() {
+        let core = with_provider();
+        let admin = ada(&core);
+        member(&core, "Grace", false);
+        member(&core, "Ken", false);
+        admitted(&core, person("subject-grace", "member-grace@example.org"));
+        for id in ["member-grace", "member-ken"] {
+            deactivate_member(&core, &admin, MemberId { id: id.into() }).unwrap();
+        }
+
+        assert!(matches!(admit(&core, person("subject-grace", "member-grace@example.org")), Err(Refusal::Deactivated)));
+        assert!(matches!(admit(&core, person("subject-ken", "member-ken@example.org")), Err(Refusal::Deactivated)));
+    }
+
+    #[test]
+    fn a_session_started_through_the_provider_ends_after_seven_days() {
+        let core = with_provider();
+        ada(&core);
+        member(&core, "Grace", false);
+        let admitted = admit(&core, person("subject-grace", "member-grace@example.org")).unwrap();
+        let secret = admitted.session_secret.clone();
+        signed_in(&core, admitted);
+
+        core.advance(PROVIDER_SESSION_LIFETIME - 1);
+        assert_ne!(principal_for_session(&core, &secret).unwrap(), Principal::Anonymous);
+        core.advance(1);
+        assert_eq!(principal_for_session(&core, &secret).unwrap(), Principal::Anonymous);
+    }
+
+    fn password(email: &str) -> Credentials {
+        Credentials { email: email.into(), password: "correct horse battery".into() }
+    }
+
+    /// Gives a test account the password `correct horse battery`.
+    fn set_password(core: &Core, id: &str) {
+        let hash = crate::ops::accounts::hash_password("correct horse battery").unwrap();
+        core.db().execute("UPDATE members SET password_hash = ?1 WHERE id = ?2", [&hash, id]).unwrap();
+    }
+
+    #[test]
+    fn only_a_workspace_admin_signed_in_through_the_provider_turns_password_sign_in_for_members_off() {
+        let core = with_provider();
+        let with_password = ada(&core);
+        let off = || PasswordSignInSwitch { on: false };
+
+        let refused = set_member_password_sign_in(&core, &with_password, off()).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        assert_eq!(refused.message(), "Sign in with Example ID first, to show that it works. Then turn off password sign-in for Members.");
+        let grace = member(&core, "Grace", false);
+        assert_eq!(set_member_password_sign_in(&core, &grace, off()).unwrap_err().kind(), "not_permitted");
+
+        let through_provider = admitted(&core, person("subject-ada", "ada@example.org"));
+        let settings = set_member_password_sign_in(&core, &through_provider, off()).unwrap().output;
+        assert!(!settings.member_password_sign_in);
+        assert!(settings.signed_in_through_provider);
+        // Turning it on again needs no proof.
+        assert!(set_member_password_sign_in(&core, &with_password, PasswordSignInSwitch { on: true }).unwrap().output.member_password_sign_in);
+    }
+
+    /// A Workspace with Password sign-in for Members turned off by Ada,
+    /// signed in through the provider, and Grace, a Member, and Gus, a
+    /// Guest, who both have the password `correct horse battery`.
+    fn passwords_off() -> TestCore {
+        let core = with_provider();
+        ada(&core);
+        member(&core, "Grace", false);
+        guest(&core, "Gus");
+        set_password(&core, "member-grace");
+        set_password(&core, "guest-gus");
+        let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+        set_member_password_sign_in(&core, &admin, PasswordSignInSwitch { on: false }).unwrap();
+        core
+    }
+
+    #[test]
+    fn with_password_sign_in_for_members_off_a_members_password_is_refused_like_a_wrong_one_and_a_guests_works() {
+        let core = passwords_off();
+
+        let member = sign_in(&core, &Principal::Anonymous, None, password("member-grace@example.org")).unwrap_err();
+        let wrong = sign_in(&core, &Principal::Anonymous, None, Credentials { password: "wrong".into(), ..password("guest-gus@example.org") })
+            .unwrap_err();
+        assert_eq!((member.kind(), member.message()), (wrong.kind(), wrong.message()));
+        assert!(sign_in(&core, &Principal::Anonymous, None, password("guest-gus@example.org")).is_ok());
+
+        let offered = get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.identity_provider;
+        assert_eq!(
+            offered,
+            Some(OfferedProvider { name: "Example ID".into(), start_address: "/oidc/start".into(), member_password_sign_in: false })
+        );
+    }
+
+    #[test]
+    fn with_password_sign_in_for_members_off_password_resets_do_nothing_for_members() {
+        let (core, mailer) = fresh_with_mail(crate::mail::fake::FakeMailer::default());
+        let mut core = core;
+        core.core.set_identity_provider(Some(provider(false)));
+        ada(&core);
+        member(&core, "Grace", false);
+        guest(&core, "Gus");
+        let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+        set_member_password_sign_in(&core, &admin, PasswordSignInSwitch { on: false }).unwrap();
+
+        let before = mailer.sent().len();
+        request_password_reset(&core, &Principal::Anonymous, ResetRequest { email: "member-grace@example.org".into() }).unwrap();
+        request_password_reset(&core, &Principal::Anonymous, ResetRequest { email: "guest-gus@example.org".into() }).unwrap();
+        // The mail goes out in the background.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while mailer.sent().len() < before + 1 && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let sent: Vec<String> = mailer.sent()[before..].iter().map(|mail| mail.to.clone()).collect();
+        assert_eq!(sent, ["guest-gus@example.org"]);
+
+        let refused = create_password_reset(&core, &admin, MemberId { id: "member-grace".into() }).unwrap_err();
+        assert_eq!(refused.message(), "Members sign in with Example ID here, not with a password.");
+        assert!(create_password_reset(&core, &admin, MemberId { id: "guest-gus".into() }).is_ok());
+    }
+
+    #[test]
+    fn without_a_provider_passwords_work_for_everyone_whatever_was_switched() {
+        let mut core = passwords_off();
+        core.core.set_identity_provider(None);
+
+        assert!(sign_in(&core, &Principal::Anonymous, None, password("member-grace@example.org")).is_ok());
+        assert_eq!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.identity_provider, None);
+        assert!(password_sign_in_notice(&core).unwrap().is_some(), "whoever runs Turtle is told");
+    }
+
+    #[test]
+    fn with_password_sign_in_for_members_on_nobody_is_told_anything_at_start() {
+        assert_eq!(password_sign_in_notice(&fresh()).unwrap(), None);
+    }
+
+    #[test]
+    fn a_demo_offers_no_provider() {
+        let mut core = with_provider();
+        let demo = crate::demo::from_settings(Some("demo@example.org"), Some("try turtle now"), None).unwrap();
+        core.core.set_demo(demo);
+        assert_eq!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.identity_provider, None);
+    }
+
+    #[test]
+    fn the_sign_in_screen_learns_the_providers_name_and_nothing_else_about_it() {
+        let core = with_provider();
+        let session = serde_json::to_value(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output).unwrap();
+        assert_eq!(
+            session["identity_provider"],
+            serde_json::json!({ "name": "Example ID", "start_address": "/oidc/start", "member_password_sign_in": true })
+        );
+        assert!(!session.to_string().contains(ISSUER));
+    }
+
+    #[test]
+    fn allowed_email_domains_are_stored_lowercase_once_each_and_must_be_domains() {
+        let core = with_provider();
+        let admin = ada(&core);
+        allow(&core, &admin, &[" Example.ORG ", "@partner.example", "example.org.", "xn--bcher-kva.example"]);
+        let settings = get_sign_in_settings(&core, &admin, Nothing {}).unwrap().output;
+        assert_eq!(settings.allowed_email_domains, ["example.org", "partner.example", "xn--bcher-kva.example"]);
+        assert_eq!(settings.identity_provider.as_deref(), Some("Example ID"));
+
+        for invalid in ["localhost", "ada@example.org", "exa mple.org", "-bad.example", "", "bücher.example"] {
+            let input = AllowedEmailDomains { domains: vec![invalid.into()] };
+            assert_eq!(set_allowed_email_domains(&core, &admin, input).unwrap_err().kind(), "invalid_input", "{invalid}");
+        }
+        let grace = member(&core, "Grace", false);
+        let input = AllowedEmailDomains { domains: vec!["example.org".into()] };
+        assert_eq!(set_allowed_email_domains(&core, &grace, input).unwrap_err().kind(), "not_permitted");
+    }
+
+    #[test]
+    fn an_address_linked_to_someone_else_at_the_provider_is_not_linked_again() {
+        let core = with_provider();
+        ada(&core);
+        member(&core, "Grace", false);
+        admitted(&core, person("subject-grace", "member-grace@example.org"));
+        // Grace's link moves on with her; someone else claiming her address
+        // later is not let into her account.
+        assert!(matches!(admit(&core, person("subject-impostor", "member-grace@example.org")), Err(Refusal::AddressTaken)));
+    }
+
+    #[test]
+    fn with_password_sign_in_for_members_off_a_member_invitation_is_not_accepted_with_a_password() {
+        let core = passwords_off();
+        let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+        let link = invite_member(&core, &admin, Invite { email: "new@example.org".into() }).unwrap().output;
+        let secret = link.address.unwrap().rsplit('/').next().unwrap().to_string();
+        let joining = crate::ops::members::Joining { secret, name: "New".into(), password: "correct horse battery".into() };
+        let refused = crate::ops::members::accept_invitation(&core, &Principal::Anonymous, None, joining).unwrap_err();
+        assert_eq!(refused.message(), "Members sign in with Example ID here, not with a password.");
+    }
+
+    #[test]
+    fn with_password_sign_in_for_members_off_an_invitation_asks_for_no_password() {
+        let (core, mailer) = fresh_with_mail(crate::mail::fake::FakeMailer::default());
+        let mut core = core;
+        core.core.set_identity_provider(Some(provider(false)));
+        ada(&core);
+        let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+        set_member_password_sign_in(&core, &admin, PasswordSignInSwitch { on: false }).unwrap();
+
+        let before = mailer.sent().len();
+        invite_member(&core, &admin, Invite { email: "new@example.org".into() }).unwrap();
+
+        let mail = mailer.wait_for(before + 1).pop().unwrap();
+        assert!(mail.body.contains("Sign in with Example ID here:"), "{}", mail.body);
+        assert!(!mail.body.contains("password"), "{}", mail.body);
+    }
+}

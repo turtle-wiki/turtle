@@ -323,7 +323,7 @@ fn session_secret(headers: &HeaderMap) -> Option<String> {
 }
 
 /// The session travels in a cookie scripts cannot read and other sites cannot send.
-fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
+pub(crate) fn session_cookie(secret: &str, max_age: i64) -> HeaderValue {
     HeaderValue::from_str(&format!(
         "{SESSION_COOKIE}={secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}"
     ))

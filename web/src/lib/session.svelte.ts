@@ -1,5 +1,5 @@
 import { call } from './ops'
-import type { Demo, Limits, Member, Release } from './operations.gen'
+import type { Demo, Limits, Member, OfferedProvider, Release } from './operations.gen'
 
 let loaded = $state(false)
 let setupRequired = $state(false)
@@ -7,6 +7,7 @@ let sendsMail = $state(false)
 let member = $state.raw<Member | null>(null)
 let demo = $state.raw<Demo | null>(null)
 let isPublic = $state(false)
+let identityProvider = $state.raw<OfferedProvider | null>(null)
 let release = $state.raw<Release | null>(null)
 let limits = $state.raw<Limits | null>(null)
 
@@ -33,6 +34,10 @@ export const session = {
   get public() {
     return isPublic
   },
+  /** The Identity Provider people may sign in through; null when none is set up. */
+  get identityProvider() {
+    return identityProvider
+  },
   /** Whether someone reads a Public Turtle without an account: they can read, and nothing else. */
   get reader() {
     return isPublic && member === null
@@ -53,6 +58,7 @@ export const session = {
     member = current.member ?? null
     demo = current.demo ?? null
     isPublic = current.public
+    identityProvider = current.identity_provider ?? null
     release = current.release ?? null
     limits = current.limits ?? null
     loaded = true

@@ -275,13 +275,21 @@ pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpRes
     }
     let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
     let inviter: String = db.query_row("SELECT name FROM members WHERE id = ?1", [inviter], |row| row.get(0))?;
+    // A Member invitation cannot be accepted with a password while password
+    // sign-in for Members is off, so the mail does not ask for one.
+    let how = match core.identity_provider() {
+        Some(provider) if !super::identity_provider::member_password_sign_in(core, &db)? => {
+            format!("Sign in with {} here", provider.name)
+        }
+        _ => "Choose your name and password here".to_string(),
+    };
     drop(db);
     let mail = |link: &str| Mail {
         to: email.clone(),
         subject: format!("{inviter} invites you to Turtle"),
         body: format!(
             "{inviter} invites you to join their Workspace on Turtle.\n\n\
-             Choose your name and password here:\n{link}\n\n\
+             {how}:\n{link}\n\n\
              The link works once, within seven days.\n"
         ),
     };
@@ -308,6 +316,9 @@ pub fn accept_invitation(core: &Core, _: &Principal, client: Client, input: Join
         .optional()?;
     // A link that invites no Member may invite a Guest to an Area or Subtree.
     let (email, as_guest) = match to_member {
+        Some(_) if !super::identity_provider::member_password_sign_in(core, &transaction)? => {
+            return Err(members_use_the_provider(core));
+        }
         Some(email) => {
             transaction.execute("DELETE FROM single_use_links WHERE id = ?1", [&secret_digest])?;
             (email, None)
@@ -409,6 +420,9 @@ pub fn create_password_reset(core: &Core, principal: &Principal, input: MemberId
             "A deactivated Member cannot sign in, so their password cannot be reset.".into(),
         ));
     }
+    if !target.guest && !super::identity_provider::member_password_sign_in(core, &db)? {
+        return Err(members_use_the_provider(core));
+    }
     let issued = issue_link(core, &db, LinkFor::PasswordReset(&target.id))?;
     drop(db);
     Ok(deliver(core, issued, |link| reset_mail(&target.email, link))?.into())
@@ -425,16 +439,20 @@ pub fn request_password_reset(core: &Core, _: &Principal, input: ResetRequest) -
     // whether the address has an account: every address takes the same
     // statement, which stores a link only for an active Member not mailed
     // one lately, and the mail goes out in the background.
+    // While password sign-in for Members is off, only a Guest is mailed a link.
     let secret = random_hex(32)?;
     let now = core.now();
-    let stored = core.db().execute(
+    let db = core.db();
+    let members_may = super::identity_provider::member_password_sign_in(core, &db)?;
+    let stored = db.execute(
         "INSERT INTO single_use_links (id, kind, email, member_id, created_at, expires_at)
          SELECT ?1, 'password_reset', NULL, members.id, ?3, ?4 FROM members
-         WHERE members.email = ?2 AND members.deactivated_at IS NULL
+         WHERE members.email = ?2 AND members.deactivated_at IS NULL AND (members.guest OR ?6)
            AND NOT EXISTS (SELECT 1 FROM single_use_links
                            WHERE kind = 'password_reset' AND member_id = members.id AND created_at > ?5)",
-        rusqlite::params![digest(&secret), email, now, now + PASSWORD_RESET_LIFETIME, now - RESET_REQUEST_INTERVAL],
+        rusqlite::params![digest(&secret), email, now, now + PASSWORD_RESET_LIFETIME, now - RESET_REQUEST_INTERVAL, members_may],
     )?;
+    drop(db);
     let link = full_address(core, &format!("/{RESET_PATH}/{secret}"))?;
     let mail = (stored == 1).then(|| reset_mail(&email, &link));
     let db = core.shared_db();
@@ -474,6 +492,7 @@ pub fn reset_password(core: &Core, _: &Principal, client: Client, input: NewPass
 
     let mut db = core.db();
     let transaction = db.transaction()?;
+    let members_may = super::identity_provider::member_password_sign_in(core, &transaction)?;
     let member = transaction
         .query_row(
             "SELECT members.id, members.name, members.email, members.workspace_admin, members.guest
@@ -484,6 +503,8 @@ pub fn reset_password(core: &Core, _: &Principal, client: Client, input: NewPass
             read_member,
         )
         .optional()?
+        // While password sign-in for Members is off, only a Guest's link works.
+        .filter(|member| member.guest || members_may)
         .ok_or_else(unusable_link)?;
     // This link and any other reset link for the Member stop working.
     transaction.execute(
@@ -615,6 +636,12 @@ fn usable_link(core: &Core, client: Client, secret: &str, kind: &str) -> Result<
     }
     attempt.succeeded();
     Ok(())
+}
+
+/// Why a Member gets no password while password sign-in for Members is off.
+fn members_use_the_provider(core: &Core) -> OpError {
+    let provider = core.identity_provider().map_or("the Identity Provider", |provider| provider.name.as_str());
+    OpError::Conflict(format!("Members sign in with {provider} here, not with a password."))
 }
 
 fn unusable_link() -> OpError {

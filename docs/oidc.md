@@ -1,0 +1,129 @@
+# Signing in through an Identity Provider
+
+People can sign in to Turtle with their organisation's account, through an Identity Provider that speaks OpenID Connect: Microsoft Entra ID, Google, Keycloak, Authentik and others. The provider only says who someone is; Turtle keeps its own accounts, sessions and Tokens ([ADR-0017](adr/0017-an-identity-provider-only-says-who-someone-is.md)). A Workspace has one provider. A demo offers none.
+
+## What to set up
+
+At the provider, register Turtle as a web application, a confidential client with a client secret, using the Authorization Code flow. Its redirect address, also called the callback or reply URL, is:
+
+```
+<TURTLE_PUBLIC_URL>/oidc/callback
+```
+
+such as `https://turtle.example.org/oidc/callback`. Turtle asks for the scopes `openid email profile`.
+
+Then start Turtle with these settings ([all settings](settings.md)):
+
+| Setting | Example | Meaning |
+| --- | --- | --- |
+| `TURTLE_PUBLIC_URL` | `https://turtle.example.org` | Needed: the redirect address is under it. |
+| `TURTLE_OIDC_ISSUER` | `https://login.example.org/realms/staff` | The provider's issuer, exactly as its ID tokens name it, trailing slash and all. Turtle reads `<issuer>/.well-known/openid-configuration`. |
+| `TURTLE_OIDC_CLIENT_ID` | `turtle` | Turtle's client ID at the provider. |
+| `TURTLE_OIDC_CLIENT_SECRET` | | Turtle's client secret at the provider. Turtle shows it nowhere and never logs it. |
+| `TURTLE_OIDC_NAME` | `Acme ID` | What the button says after "Sign in with". `single sign-on` if unset. |
+| `TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED` | `false` | Only for a provider that never says whether an address is verified; see below. |
+
+Turtle refuses to start, saying why, when only some of these are set, when `TURTLE_PUBLIC_URL` is missing, or when the issuer is not an `https` address. Plain `http` is accepted only on a loopback address, for trying it out. Turtle asks the provider for nothing until someone signs in, so it starts while the provider is down, and passwords keep working meanwhile.
+
+The sign-in screen then shows **Sign in with …**, and so does the screen an invitation link opens.
+
+## Who gets in
+
+The first time someone signs in through the provider, Turtle looks for, in this order:
+
+1. an account already linked to them at the provider;
+2. an account, Member or Guest, with the same email address: it is linked to them, and a Guest stays a Guest;
+3. an open invitation for that address, as a Member or as a Guest: it is accepted, with the name the provider gives and no password;
+4. an address in one of the **email domains that may join**: a new Member is created, with a Personal Area;
+5. otherwise nobody: they are told to ask a Workspace Admin for an invitation.
+
+A Workspace Admin sets the email domains under **Settings › Members › Signing in**; there are none at first. Only the domain itself counts, not domains beneath it.
+
+From then on the account is found by the provider's own identifier for the person, not by the address. When the provider later gives them another address that no other account has, Turtle takes it.
+
+Steps 2 to 4 rely on the email address, so Turtle uses it only when the provider vouches for it with `email_verified: true`. Otherwise someone who can choose their address at the provider could take over the account that has it. A provider that never sends `email_verified`, such as Microsoft Entra ID, is trusted only with `TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED=true`. Set it only when your organisation controls every address the provider hands out, as in a single-tenant application. An address the provider calls unverified is never used. Without a trusted address, only someone already linked gets in.
+
+## Passwords
+
+An account created through the provider has no password; a password reset gives it one.
+
+Once signing in through the provider works, a Workspace Admin can turn off **password sign-in for Members** under **Settings › Members › Signing in**. Members then sign in only through the provider: their passwords are refused like wrong ones, and password resets do nothing for them. Guests keep signing in with their passwords, since they are outside the organisation and its provider usually does not know them. A Guest the provider does know may use either. Members' passwords are kept, so turning it on again works as before. Sessions Members already started with a password are not ended by turning it off.
+
+It can be turned off only in a session that was itself started through the provider, which shows that it works.
+
+## Sessions and Tokens
+
+A session started through the provider lasts 7 days, rather than 30 for a password. After that the person goes through the provider again, usually without typing anything. Signing out of Turtle does not sign out of the provider.
+
+Tokens and connected apps belong to the account, however its owner signs in. They keep working until the account is deactivated in Turtle.
+
+## When someone leaves the organisation
+
+The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in through it again, nor with a password while password sign-in for Members is off. A session they already have keeps going: up to 7 days if they started it through the provider, up to 30 if they started it with a password. Their Tokens and connected apps keep working. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
+
+## Getting back in without the provider
+
+Start Turtle without the `TURTLE_OIDC_*` settings. Everyone, Members included, then signs in with their password, whatever was switched, and Turtle says so when it starts. A Member without a password, or one who has forgotten it, gets a reset link from a Workspace Admin, or by mail when Turtle sends mail.
+
+## Step by step
+
+### Microsoft Entra ID
+
+1. In the Entra admin center, under **App registrations**, choose **New registration**. Name it Turtle, choose **Accounts in this organizational directory only** (single tenant), and add a **Web** redirect URI: `https://turtle.example.org/oidc/callback`.
+2. Under **Certificates & secrets**, create a client secret and copy its value.
+3. Under **Token configuration**, add the optional claim `email` to the ID token, so the token carries the address.
+4. Start Turtle with:
+
+   ```
+   TURTLE_OIDC_ISSUER=https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0
+   TURTLE_OIDC_CLIENT_ID=<Application (client) ID>
+   TURTLE_OIDC_CLIENT_SECRET=<the secret's value>
+   TURTLE_OIDC_NAME=Microsoft
+   TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED=true
+   ```
+
+Entra ID sends no `email_verified`, hence the last line. It is safe for a single-tenant application whose addresses your organisation controls. Do not set it for a multi-tenant one.
+
+### Google
+
+1. In the Google Cloud console, under **APIs & Services › Credentials**, create an **OAuth client ID** of type **Web application**, with the authorized redirect URI `https://turtle.example.org/oidc/callback`. Set up the consent screen first if asked; for Google Workspace, make it **Internal**.
+2. Start Turtle with:
+
+   ```
+   TURTLE_OIDC_ISSUER=https://accounts.google.com
+   TURTLE_OIDC_CLIENT_ID=<client ID>
+   TURTLE_OIDC_CLIENT_SECRET=<client secret>
+   TURTLE_OIDC_NAME=Google
+   ```
+
+Google says whether each address is verified, so leave `TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED` unset. Allow your Google Workspace domain under **Email domains that may join** if everyone in it may join.
+
+### Keycloak
+
+1. In the realm, under **Clients**, create a client of type **OpenID Connect** with the client ID `turtle`. Turn on **Client authentication** and the **Standard flow**, and add the valid redirect URI `https://turtle.example.org/oidc/callback`.
+2. Copy the client secret from the **Credentials** tab.
+3. Start Turtle with:
+
+   ```
+   TURTLE_OIDC_ISSUER=https://keycloak.example.org/realms/<realm>
+   TURTLE_OIDC_CLIENT_ID=turtle
+   TURTLE_OIDC_CLIENT_SECRET=<client secret>
+   TURTLE_OIDC_NAME=Keycloak
+   ```
+
+Keycloak sends each user's **Email verified** flag. Only users for whom it is on are linked by address or let in by domain.
+
+### Authentik
+
+1. Under **Applications › Providers**, create an **OAuth2/OpenID Provider** with client type **Confidential** and the redirect URI `https://turtle.example.org/oidc/callback`, and give it the scopes `openid`, `email` and `profile`. Then create an application for it, with the slug `turtle`.
+2. Copy the provider's client ID and client secret.
+3. Start Turtle with:
+
+   ```
+   TURTLE_OIDC_ISSUER=https://authentik.example.org/application/o/turtle/
+   TURTLE_OIDC_CLIENT_ID=<client ID>
+   TURTLE_OIDC_CLIENT_SECRET=<client secret>
+   TURTLE_OIDC_NAME=Authentik
+   ```
+
+Authentik's issuer ends in a slash; keep it. Check what its `email` scope mapping sends as `email_verified`. If sign-in says the provider has not confirmed the address, make the mapping vouch for addresses your organisation controls.

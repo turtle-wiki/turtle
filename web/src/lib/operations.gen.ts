@@ -564,6 +564,17 @@ export type NotImported = {
   what: string
 }
 
+export type OfferedProvider = {
+  /** Whether Members may also sign in with a password. Guests always may. */
+  member_password_sign_in: boolean
+  /** What the button says after "Sign in with". */
+  name: string
+  /** The address, inside this Turtle, the browser is sent to in order to
+sign in through the provider. A `return_to` query parameter names
+the path to land on afterwards. */
+  start_address: string
+}
+
 export type Outcome = "exact" | "approximate" | "placeholder" | "left_out"
 
 export type Page = {
@@ -810,6 +821,8 @@ export type Session = {
   agent?: CallingAgent | null
   /** Present when this Turtle is a Demo, which is reset from time to time. */
   demo?: Demo | null
+  /** The Identity Provider people may sign in through, when one is set up. */
+  identity_provider?: OfferedProvider | null
   /** The largest file and the largest ZIP this Turtle accepts, so a client
 can refuse a larger one before sending it. Told only to those signed in. */
   limits?: Limits | null
@@ -874,6 +887,22 @@ Share Link on it leaves out, in the order of the tree. */
   links: ShareLink[]
   /** Whether a Workspace Admin has turned Share Links off, so none works. */
   turned_off: boolean
+}
+
+export type SignInSettings = {
+  /** Lowercase email domains, such as `example.org`. Someone whose address
+the provider vouches for in one of them becomes a Member the first
+time they sign in through it. */
+  allowed_email_domains: string[]
+  /** The name of the Identity Provider, when one is set up. It is set up
+by whoever runs Turtle, not here. */
+  identity_provider?: string | null
+  /** Whether Members may sign in with a password. Without an Identity
+Provider this is always true, whatever was set before. */
+  member_password_sign_in: boolean
+  /** Whether the caller's own session was started through the provider,
+which turning password sign-in for Members off requires. */
+  signed_in_through_provider: boolean
 }
 
 export type SingleUseLink = {
@@ -1054,7 +1083,7 @@ export type Operations = {
     }
     output: Member
   }
-  /** Signs a Member in with email and password. */
+  /** Signs a Member or Guest in with email and password. While password sign-in for Members is off, only a Guest can. */
   sign_in: {
     input: {
       email: string
@@ -1206,6 +1235,28 @@ export type Operations = {
       member_id: string
     }
     output: HandedOver
+  }
+  /** Says how people sign in: the Identity Provider, if one is set up, the email domains whose people become Members when they first sign in through it, and whether Members may sign in with a password. Only for a Workspace Admin. */
+  get_sign_in_settings: {
+    input: Record<string, never>
+    output: SignInSettings
+  }
+  /** Sets the email domains whose people become Members the first time they sign in through the Identity Provider; none by default. Only for a Workspace Admin. */
+  set_allowed_email_domains: {
+    input: {
+      /** Email domains such as `example.org`, without `@`. An empty list lets
+nobody in without an invitation. */
+      domains: string[]
+    }
+    output: SignInSettings
+  }
+  /** Turns password sign-in for Members on or off. Off, Members sign in only through the Identity Provider while Guests keep their passwords; it can be turned off only in a session started through the provider. Only for a Workspace Admin. */
+  set_member_password_sign_in: {
+    input: {
+      /** Whether Members may sign in with a password. */
+      on: boolean
+    }
+    output: SignInSettings
   }
   /** Returns the Profile of a Member or Guest by ID: name, email, whether they are a Guest or Workspace Admin, and whether they are deactivated. A Guest sees only the Profiles of people who can reach an Area or Subtree the Guest can reach; Agents have no Profile. */
   get_profile: {
