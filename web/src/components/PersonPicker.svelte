@@ -19,6 +19,9 @@
     /** Called whenever the picker closes, chosen or not. */
     onclose: () => void
   } = $props()
+  /** Each picker's own, since the editor and every Comment field have one. */
+  const uid = $props.id()
+  const queryId = `mention-query-${uid}`
 
   let dialog = $state<HTMLDialogElement>()
   let query = $state('')
@@ -58,9 +61,9 @@
 
 <dialog bind:this={dialog} closedby="any" {onclose}>
   <form onsubmit={chooseFirst}>
-    <label for="mention-query">{t('mention_picker.heading')}</label>
+    <label for={queryId}>{t('mention_picker.heading')}</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="mention-query" type="search" bind:value={query} autofocus autocomplete="off" placeholder={t('mention_picker.search_placeholder')} />
+    <input id={queryId} type="search" bind:value={query} autofocus autocomplete="off" placeholder={t('mention_picker.search_placeholder')} />
     {#if failed}
       <p class="note" role="alert">{t('mention_picker.load_failed')}</p>
     {:else if people && offered.length === 0}

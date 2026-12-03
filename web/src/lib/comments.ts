@@ -1,4 +1,4 @@
-import type { Profile } from './operations.gen'
+import type { Piece, Profile } from './operations.gen'
 
 /**
  * Where a link in a Comment may lead when it is followed: a web or mail
@@ -36,4 +36,25 @@ export function withMention(text: string, at: number, person: Pick<Profile, 'id'
 export function commentInFragment(hash: string): string | null {
   const match = hash.match(/^#comment-([0-9a-f]+)$/)
   return match ? match[1] : null
+}
+
+/** A Comment's text on one line without formatting, as a list shows it: Page titles and names as shown, `@` before a name. */
+export function oneLine(paragraphs: Piece[][], noAccess: string): string {
+  const piece = (piece: Piece) => {
+    switch (piece.kind) {
+      case 'text':
+        return piece.text
+      case 'page_link':
+        return piece.title ?? noAccess
+      case 'mention':
+        return piece.name ? `@${piece.name}` : ''
+      case 'break':
+        return ' '
+    }
+  }
+  return paragraphs
+    .map(pieces => pieces.map(piece).join(''))
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }

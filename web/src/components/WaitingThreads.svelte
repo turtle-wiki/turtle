@@ -4,6 +4,7 @@
    * or someone wrote after them. Each leads to its Comment on the Page. It
    * reaches them whether or not Turtle sends mail.
    */
+  import { oneLine } from '../lib/comments'
   import { t } from '../lib/i18n.svelte'
   import { call } from '../lib/ops'
   import type { WaitingThread } from '../lib/operations.gen'
@@ -30,8 +31,6 @@
     }
   }
 
-  /** The Comment's text on one line, shortened to one line. */
-  const oneLine = (thread: WaitingThread) => thread.comment.markdown.replace(/\s+/g, ' ').trim()
 </script>
 
 {#if threads?.length}
@@ -51,7 +50,7 @@
             <span class="said">
               <span class="author" class:agent={thread.comment.author != null && thread.comment.author.kind !== 'member'}>
                 {thread.comment.author ? authorName(thread.comment.author) : t('comments.author_gone')}:</span>
-              {oneLine(thread)}
+              {oneLine(thread.comment.paragraphs, t('page_link.no_access'))}
             </span>
           </a>
         </li>

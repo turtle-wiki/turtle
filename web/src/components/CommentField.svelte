@@ -3,6 +3,7 @@
    * Where a Comment or a reply is written, as Markdown running text. Typing
    * `@` where a word starts asks whom to mention, as in the editor.
    */
+  import { tick } from 'svelte'
   import { startsMention, withMention } from '../lib/comments'
   import { t } from '../lib/i18n.svelte'
   import type { Profile } from '../lib/operations.gen'
@@ -46,10 +47,13 @@
     }
   }
 
-  function mention(person: Profile) {
+  async function mention(person: Profile) {
     const mentioned = withMention(text, at, person)
     text = mentioned.text
-    requestAnimationFrame(() => field?.setSelectionRange(mentioned.caret, mentioned.caret))
+    // Once the field holds the new text, and before anything more is typed.
+    await tick()
+    field?.focus()
+    field?.setSelectionRange(mentioned.caret, mentioned.caret)
   }
 
   async function send(event?: SubmitEvent) {
@@ -91,7 +95,7 @@
   </div>
 </form>
 
-<PersonPicker bind:this={picker} onchoose={mention} onclose={() => field?.focus()} />
+<PersonPicker bind:this={picker} onchoose={person => void mention(person)} onclose={() => field?.focus()} />
 
 <style>
   .comment-field {

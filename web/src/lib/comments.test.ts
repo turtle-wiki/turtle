@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { commentInFragment, followable, startsMention, withMention } from './comments'
+import { commentInFragment, followable, oneLine, startsMention, withMention } from './comments'
 
 describe('a link in a Comment', () => {
   it('is followed to a web or mail address, or within Turtle', () => {
@@ -40,5 +40,20 @@ describe('the address of a Comment', () => {
     expect(commentInFragment('#comment-0a1b2c')).toBe('0a1b2c')
     expect(commentInFragment('#section')).toBeNull()
     expect(commentInFragment('')).toBeNull()
+  })
+})
+
+describe('a Comment on one line', () => {
+  it('drops formatting and keeps what links and Mentions show', () => {
+    const text = { bold: false, italic: false, strike: false, code: false }
+    expect(
+      oneLine(
+        [
+          [{ kind: 'text', text: 'Checked it ', ...text }, { kind: 'text', text: 'today', ...text, italic: true }, { kind: 'break' }, { kind: 'text', text: 'with', ...text }],
+          [{ kind: 'mention', person_id: 'p', name: 'Ken' }, { kind: 'text', text: ' in ', ...text }, { kind: 'page_link', page_id: 'x', title: null }],
+        ],
+        'No access',
+      ),
+    ).toBe('Checked it today with @Ken in No access')
   })
 })
