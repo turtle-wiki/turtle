@@ -269,6 +269,8 @@ export function commandPalette(field: { readonly value: string; set(value: strin
   /** What followed the `>` when the step began, to go back to. */
   let filterBefore = ''
   let ran: CommandId | null = null
+  /** Counts the times the palette was left, so a command still being begun then does not ask afterwards. */
+  let left = 0
   let error = $state<string | null>(null)
   let busy = $state(false)
   let marked = $state(0)
@@ -346,6 +348,7 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     if (busy) return
     error = null
     busy = true
+    const leftBefore = left
     let begun: Step | (() => Promise<void>)
     try {
       begun = await begin(command.id, here)
@@ -356,6 +359,11 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     if (typeof begun === 'function') {
       done()
       await begun()
+      return
+    }
+    // A command that runs at once still runs, but one left while it was beginning asks for nothing.
+    if (left !== leftBefore) {
+      ran = null
       return
     }
     filterBefore = filter ?? ''
@@ -412,6 +420,7 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     },
     /** Leaves a command that is asking for something, as when the field loses the focus. */
     cancel() {
+      left++
       if (!step) return
       reset()
       field.set('')
