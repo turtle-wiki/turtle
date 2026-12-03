@@ -9,6 +9,8 @@ import { SvelteSet } from 'svelte/reactivity'
 export const ui = $state({
   /** The Area whose tree the sidebar shows. */
   openArea: null as string | null,
+  /** The open Page and the Area it is in, once the Page screen has read it; the sidebar can show another Area meanwhile. */
+  openPage: null as { id: string; areaId: string } | null,
   /** The sidebar as a drawer over the screen, on a narrow window. */
   drawerOpen: false,
 })

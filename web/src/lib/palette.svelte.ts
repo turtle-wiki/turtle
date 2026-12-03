@@ -24,6 +24,7 @@ import { moveMark, place } from './search'
 import { session } from './session.svelte'
 import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
+import { ui } from './ui.svelte'
 
 /** Something to pick from the list while a command asks for a choice. */
 export type Choice = { key: string; name: string; detail?: string; pick: () => Promise<void> }
@@ -84,7 +85,9 @@ function context(): Context {
       const page = findEntry(navigation.tree(area.id) ?? [], route.id)
       if (page) return { area, page }
     }
-    return {}
+    // Until the Page's tree has loaded, its Role is not known, but the Area it is in is.
+    const open = ui.openPage
+    return open?.id === route.id ? { area: areas.find(area => area.id === open.areaId) } : {}
   }
   if (route.screen === 'area') return { area: areas.find(area => area.id === route.id) }
   return {}
