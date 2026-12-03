@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { chooseBrowserLanguage, setAccountLanguage, t } from './i18n.svelte'
 
-// A German catalogue that has translated one text and not yet the other.
-vi.mock('../i18n/de.json', () => ({ default: { 'common.cancel': 'Abbrechen' } }))
+// A German catalogue that has translated one text and not yet the others:
+// one lacks its key, and one a translation tool left empty.
+vi.mock('../i18n/de.json', () => ({ default: { 'common.cancel': 'Abbrechen', 'common.delete': '' } }))
 
 afterEach(() => {
   chooseBrowserLanguage(null)
@@ -18,6 +19,11 @@ describe('a text', () => {
   it('is in English where the translation lacks its key', () => {
     chooseBrowserLanguage('de')
     expect(t('common.save')).toBe('Save')
+  })
+
+  it('is in English where the translation left it empty', () => {
+    chooseBrowserLanguage('de')
+    expect(t('common.delete')).toBe('Delete')
   })
 
   it('follows the account’s language before the browser’s choice', () => {

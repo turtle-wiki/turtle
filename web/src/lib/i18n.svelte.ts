@@ -66,7 +66,8 @@ export function chooseBrowserLanguage(choice: Language | null) {
 /** The text of a key in the language shown, with its values filled in. */
 export function t(key: MessageKey, values: Values = {}): string {
   const shown = language.current
-  const message = CATALOGUES[shown][key] ?? en[key]
+  // An empty text is one the translation has not filled in yet.
+  const message = CATALOGUES[shown][key] || en[key]
   return formatMessage(message, values, shown)
 }
 
