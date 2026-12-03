@@ -1,0 +1,438 @@
+/*
+ * The command palette a search field becomes once its text starts with `>`
+ * (commands.ts decides what it lists). Choosing a command runs it, or first
+ * asks in the same field for what it needs: a text such as a title, or a
+ * choice from a list typed to filter. What follows a command is what follows
+ * the same action from a menu: the new Page opens, the tree shows the new
+ * title, and so on.
+ */
+import { toast } from 'svelte-sonner'
+import { availableCommands, commandFilter, listCommands, matches, readRecent, rememberRun, type Command, type CommandId } from './commands'
+import { copyMarkdown } from './copyPage'
+import { createAndShow, renameAndShow, trashAndLeave } from './entryActions'
+import { exportPdfToFile, exportToFile } from './exporting'
+import { language, t } from './i18n.svelte'
+import { LANGUAGE_NAMES, LANGUAGES, type Language } from './language'
+import { liveSearch } from './liveSearch.svelte'
+import { moveEntry, placesBeneath, writableAreas } from './move'
+import { navigation } from './navigation.svelte'
+import { call, OperationError } from './ops'
+import type { Area, Entry, Place, SearchResult } from './operations.gen'
+import { router } from './router.svelte'
+import { areaAddress, pageAddress } from './routes'
+import { moveMark, place } from './search'
+import { session } from './session.svelte'
+import { reportFailure } from './toasts'
+import { above, findEntry } from './tree'
+
+/** Something to pick from the list while a command asks for a choice. */
+export type Choice = { key: string; name: string; detail?: string; pick: () => Promise<void> }
+
+/** What a command asks for before it runs. */
+export type Step =
+  | { kind: 'text'; label: string; initial: string; submit: (text: string) => Promise<void> }
+  | {
+      kind: 'choice'
+      label: string
+      choices: Choice[]
+      /** Where the choices go on with Pages the search finds for what is typed, as in moving: the choice a result offers, or null for none. */
+      found?: (result: SearchResult) => Choice | null
+    }
+
+/** One line of the list: a command, or a choice while a command asks for one, and its position in the whole list. */
+export type Option = { key: string; name: string; detail?: string; index: number; choose: () => void }
+
+/** The lines of the list under a heading. */
+export type Group = { key: string; label: string; options: Option[] }
+
+/** Where the person is: the Area being looked at, and the open Page with the Area it is in. */
+type Context = { area?: Area; page?: Entry }
+
+/** The most choices listed at once; typing finds the others. */
+const MOST_CHOICES = 50
+
+const RECENT_KEY = 'turtle.recentCommands'
+
+function storedRecent(): CommandId[] {
+  try {
+    return readRecent(localStorage.getItem(RECENT_KEY))
+  } catch {
+    return []
+  }
+}
+
+function storeRecent(recent: CommandId[]) {
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recent))
+  } catch {
+    // Without storage the palette starts from the fixed order next time.
+  }
+}
+
+/** The open Page as its Area's tree has it, with the Role held on it, or the Area on the screen. */
+function context(): Context {
+  const route = router.route
+  const areas = navigation.areas ?? []
+  if (route.screen === 'page') {
+    for (const area of areas) {
+      const page = findEntry(navigation.tree(area.id) ?? [], route.id)
+      if (page) return { area, page }
+    }
+    return {}
+  }
+  if (route.screen === 'area') return { area: areas.find(area => area.id === route.id) }
+  return {}
+}
+
+function text(label: string, submit: (text: string) => Promise<void>, initial = ''): Step {
+  return { kind: 'text', label, initial, submit }
+}
+
+/** The step a command asks for before it runs, or what it runs at once. */
+async function begin(id: CommandId, { area, page }: Context): Promise<Step | (() => Promise<void>)> {
+  if (page && area) {
+    switch (id) {
+      case 'new-page':
+        return text(t('entry_menu.new_page_label', { title: page.title }), title => createAndShow('page', area, page, title.trim()))
+      case 'new-folder':
+        return text(t('entry_menu.new_folder_label', { title: page.title }), title => createAndShow('folder', area, page, title.trim()))
+      case 'rename':
+        return text(t('entry_menu.rename_label', { title: page.title }), title => renameAndShow(page, area, title.trim()), page.title)
+      case 'move':
+        return moving(page)
+      case 'add-tag':
+        return text(t('tags.new_label'), async tag => {
+          // The Tag shows once the Page's connection reports it, as when it is added beside the title.
+          await call('add_tag', { page_id: page.id, tag })
+        })
+      case 'export-markdown':
+        return () => exportToFile({ area_id: area.id, entry_id: page.id }, page.title)
+      case 'export-pdf':
+        return exportingPdf(area, page)
+      case 'copy-markdown':
+        return async () => {
+          await copyMarkdown(page, location.origin, navigator.clipboard, () =>
+            call('get_page_markdown', { page_id: page.id }).then(found => new Response(found.markdown)),
+          )
+        }
+      case 'trash':
+        return () => trashAndLeave(page, area)
+    }
+  }
+  if (area) {
+    switch (id) {
+      case 'new-page-at-top':
+        return text(t('sidebar.new_page_label', { area: area.name }), title => createAndShow('page', area, undefined, title.trim()))
+      case 'new-folder-at-top':
+        return text(t('sidebar.new_folder_label', { area: area.name }), title => createAndShow('folder', area, undefined, title.trim()))
+      case 'rename-area':
+        return text(
+          t('area_screen.name_label'),
+          async name => {
+            await call('rename_area', { id: area.id, name: name.trim() })
+            await navigation.refreshAreas()
+          },
+          area.name,
+        )
+      case 'export-area-markdown':
+        return () => exportToFile({ area_id: area.id }, area.name)
+    }
+  }
+  switch (id) {
+    case 'new-area':
+      return text(t('sidebar.new_area_label'), async name => {
+        const created = await call('create_area', { name: name.trim() })
+        await navigation.refreshAreas()
+        router.navigate(areaAddress(created.id, created.name))
+      })
+    case 'new-quick-note':
+      return text(t('quick_notes.title_label'), async title => {
+        const saved = await call('create_quick_note', { title: title.trim() })
+        // The Area's tree in the sidebar gets the new Page if it is open there.
+        if (navigation.tree(saved.area.id)) navigation.loadTree(saved.area.id).catch(() => {})
+        router.navigate(pageAddress(saved.id, saved.title))
+      })
+    case 'change-language':
+      return choosingLanguage()
+    case 'invite-member':
+      return text(t('account.email'), invite)
+    case 'create-group':
+      return text(t('groups_screen.new_name_label'), async name => {
+        await call('create_group', { name: name.trim() })
+        router.navigate('/settings/groups')
+      })
+  }
+  // The command was listed for a Page or Area that is no longer on the screen.
+  return async () => {}
+}
+
+/** Where an Entry can go: the top of each Area where the person holds Write, what its loaded tree holds, and the Pages the search finds there. */
+function moving(entry: Entry): Step {
+  const areas = writableAreas(navigation.areas ?? [])
+  const moveTo = (to: Place) => () => moveEntry(entry, to, areaIds => navigation.reloadTrees(areaIds))
+  const choices = areas.flatMap(area => {
+    const tree = navigation.tree(area.id) ?? []
+    const beneath = placesBeneath(tree, entry.id).map(({ entry: there }) => ({
+      key: there.id,
+      name: there.title,
+      detail: place({ area_name: area.name, path: above(tree, there.id).map(id => findEntry(tree, id)?.title ?? '') }),
+      pick: moveTo({ area_id: area.id, parent_id: there.id }),
+    }))
+    return [{ key: `top:${area.id}`, name: t('move_dialog.top_of', { area: area.name }), pick: moveTo({ area_id: area.id }) }, ...beneath]
+  })
+  return {
+    kind: 'choice',
+    label: t('move_dialog.heading', { title: entry.title }),
+    choices,
+    found: result =>
+      result.page_id !== entry.id && areas.some(area => area.id === result.area_id)
+        ? { key: result.page_id, name: result.title, detail: place(result), pick: moveTo({ area_id: result.area_id, parent_id: result.page_id }) }
+        : null,
+  }
+}
+
+/** A PDF of the Subtree of a Page, in the PDF Style chosen when there is more than one. */
+async function exportingPdf(area: Area, page: Entry): Promise<Step | (() => Promise<void>)> {
+  const exporting = (pdf_style_id?: string) => async () => {
+    try {
+      await exportPdfToFile({ area_id: area.id, entry_id: page.id, ...(pdf_style_id ? { pdf_style_id } : {}) })
+    } catch (caught) {
+      reportFailure(caught, t('exporting.failed', { title: page.title }))
+    }
+  }
+  let styles
+  try {
+    styles = (await call('list_pdf_styles', {})).pdf_styles
+  } catch {
+    // Without the list, the PDF is made with the default PDF Style.
+    return exporting()
+  }
+  if (styles.length < 2) return exporting()
+  const ordered = [...styles.filter(style => style.is_default), ...styles.filter(style => !style.is_default)]
+  return {
+    kind: 'choice',
+    label: t('pdf_export_dialog.pdf_style'),
+    choices: ordered.map(style => ({
+      key: style.id,
+      name: style.is_default ? t('pdf_export_dialog.default_style', { name: style.name }) : style.name,
+      pick: exporting(style.id),
+    })),
+  }
+}
+
+function choosingLanguage(): Step {
+  const options: (Language | null)[] = [null, ...LANGUAGES]
+  return {
+    kind: 'choice',
+    label: t('language.label'),
+    choices: options.map(choice => ({
+      key: choice ?? 'browser',
+      name: choice ? LANGUAGE_NAMES[choice] : t('language.same_as_browser'),
+      detail: language.account === choice ? t('command_palette.current') : undefined,
+      pick: () => session.chooseLanguage(choice),
+    })),
+  }
+}
+
+/** Invites someone; a link that was not mailed goes on the clipboard, to be passed on. */
+async function invite(email: string) {
+  const link = await call('invite_member', { email })
+  if (link.mailed_to) {
+    toast(t('members_screen.mailed_to', { email: link.mailed_to }))
+    return
+  }
+  const address = location.origin + (link.address ?? '')
+  const shown = email.trim()
+  try {
+    await navigator.clipboard.writeText(address)
+    toast(t('command_palette.invitation_copied', { email: shown }), { description: address })
+  } catch {
+    toast(t('command_palette.invitation_not_copied', { email: shown }), { description: address, duration: Infinity })
+  }
+}
+
+/**
+ * The palette of a search field whose text is `field.value`. Call it while
+ * the field's component is being set up. `finished` is called once a command
+ * has run, with the field emptied, to take the focus from it.
+ */
+export function commandPalette(field: { readonly value: string; set(value: string): void }, finished: () => void) {
+  let step = $state.raw<Step | null>(null)
+  /** What followed the `>` when the step began, to go back to. */
+  let filterBefore = ''
+  let ran: CommandId | null = null
+  let error = $state<string | null>(null)
+  let busy = $state(false)
+  let marked = $state(0)
+  let recent = $state.raw<CommandId[]>(storedRecent())
+
+  const filter = $derived(commandFilter(field.value))
+  const active = $derived(step !== null || filter !== null)
+  const here = $derived(context())
+  const commands = $derived(
+    filter === null ? [] : availableCommands({ member: session.member, area: here.area, page: here.page }),
+  )
+  const search = liveSearch(() => ({ query: step?.kind === 'choice' && step.found ? field.value : '' }))
+
+  /** The commands or choices listed, under their headings, with what each runs. */
+  const listed = $derived.by(() => {
+    const groups: { key: string; label: string; items: { key: string; name: string; detail?: string; choose: () => void }[] }[] = []
+    if (step?.kind === 'choice') {
+      const typed = field.value
+      const choices = step.choices.filter(choice => matches(`${choice.name} ${choice.detail ?? ''}`, typed))
+      const found = step.found
+      if (found && typed.trim() && search.answered === typed.trim()) {
+        for (const result of search.results ?? []) {
+          const choice = found(result)
+          if (choice && !choices.some(known => known.key === choice.key)) choices.push(choice)
+        }
+      }
+      groups.push({
+        key: 'choices',
+        label: step.label,
+        items: choices.slice(0, MOST_CHOICES).map(choice => ({ ...choice, choose: () => void settle(choice.pick) })),
+      })
+    } else if (filter !== null) {
+      const nameOf = (command: Command) => t(command.name)
+      const { recent: first, rest } = listCommands(commands, filter, nameOf, recent)
+      const item = (command: Command) => ({ key: command.id, name: nameOf(command), choose: () => void choose(command) })
+      if (first.length) groups.push({ key: 'recent', label: t('command_palette.recent'), items: first.map(item) })
+      const headings = {
+        page: here.page?.title ?? '',
+        area: here.area?.name ?? '',
+        workspace: t('command_palette.everywhere'),
+      }
+      for (const scope of ['page', 'area', 'workspace'] as const) {
+        const inScope = rest.filter(command => command.scope === scope)
+        if (inScope.length) groups.push({ key: scope, label: headings[scope], items: inScope.map(item) })
+      }
+    }
+    let index = 0
+    return groups.map(group => ({
+      key: group.key,
+      label: group.label,
+      options: group.items.map(entry => ({ ...entry, index: index++ })),
+    }))
+  })
+  const options = $derived(listed.flatMap(group => group.options))
+
+  function reset() {
+    step = null
+    ran = null
+    error = null
+    marked = 0
+  }
+
+  function done() {
+    if (ran) {
+      recent = rememberRun(recent, ran)
+      storeRecent(recent)
+    }
+    reset()
+    field.set('')
+    finished()
+  }
+
+  async function choose(command: Command) {
+    if (busy) return
+    error = null
+    busy = true
+    let begun: Step | (() => Promise<void>)
+    try {
+      begun = await begin(command.id, here)
+    } finally {
+      busy = false
+    }
+    ran = command.id
+    if (typeof begun === 'function') {
+      done()
+      await begun()
+      return
+    }
+    filterBefore = filter ?? ''
+    step = begun
+    marked = 0
+    field.set(begun.kind === 'text' ? begun.initial : '')
+  }
+
+  /** Runs what was asked for; a refusal is shown in the palette, which stays open to try again. */
+  async function settle(run: () => Promise<void>) {
+    if (busy) return
+    busy = true
+    error = null
+    try {
+      await run()
+      done()
+    } catch (caught) {
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+    } finally {
+      busy = false
+    }
+  }
+
+  return {
+    /** Whether the field is the palette: its text starts with `>`, or a command is asking for something. */
+    get active() {
+      return active
+    },
+    /** What the command being run asks for, if it asks. */
+    get step() {
+      return step
+    },
+    get groups(): Group[] {
+      return listed
+    },
+    /** How many commands there are here at all, whatever is typed. */
+    get available() {
+      return commands.length
+    },
+    get marked() {
+      return marked
+    },
+    /** Why the last thing asked for did not happen. */
+    get error() {
+      return error
+    },
+    get busy() {
+      return busy
+    },
+    /** To be called when the text in the field changes by typing. */
+    typed() {
+      marked = 0
+      error = null
+    },
+    /** Leaves a command that is asking for something, as when the field loses the focus. */
+    cancel() {
+      if (!step) return
+      reset()
+      field.set('')
+    },
+    /** Handles a key pressed in the field; false when it is not the palette's to handle. */
+    keydown(event: KeyboardEvent): boolean {
+      if (!active) return false
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        marked = moveMark(marked, options.length, event.key)
+        return true
+      }
+      if (event.key === 'Escape') {
+        if (!step) return false
+        event.preventDefault()
+        reset()
+        field.set(`>${filterBefore}`)
+        return true
+      }
+      if (event.key === 'Enter') {
+        event.preventDefault()
+        if (step?.kind === 'text') {
+          const submit = step.submit
+          void settle(() => submit(field.value))
+        } else {
+          options[marked]?.choose()
+        }
+        return true
+      }
+      return false
+    },
+  }
+}

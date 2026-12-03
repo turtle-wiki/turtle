@@ -89,6 +89,22 @@
     if (area) document.title = t('document.title', { screen: area.name })
   })
 
+  /**
+   * The name the list of Areas last gave this Area. When it changes, the Area
+   * was renamed elsewhere, as from the command palette, and the screen follows.
+   * A list loaded before the Area is no newer than it, so its name is not taken.
+   */
+  let nameInList: string | undefined
+  $effect(() => {
+    const name = navigation.areas?.find(listed => listed.id === id)?.name
+    untrack(() => {
+      if (area && name !== undefined && nameInList !== undefined && name !== nameInList && name !== area.name) {
+        area = { ...area, name }
+      }
+      nameInList = name
+    })
+  })
+
   $effect(() => {
     if (!area) return
     // An address with an outdated or missing name is corrected in place (ADR-0007).
