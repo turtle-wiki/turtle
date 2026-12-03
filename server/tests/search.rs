@@ -1,4 +1,5 @@
-//! Search against the real server: what is written becomes findable within a
+//! Search against the real server: what is written becomes findable, and its
+//! Page links show as Backlinks, within a
 //! few seconds, and a missing index is rebuilt on start.
 #![cfg(unix)]
 
@@ -61,5 +62,37 @@ async fn a_missing_index_is_rebuilt_on_start() {
 
     let member = server.sign_in().await;
     wait_until_found(&member, "engineers", &page).await;
+    server.stop().await;
+}
+
+/// Asks for the Backlinks of `page` until they are `expected`.
+async fn wait_for_backlinks(member: &Member, page: &str, expected: &[&str]) {
+    let started = Instant::now();
+    loop {
+        let listed = member.call("list_backlinks", json!({ "page_id": page })).await;
+        let ids: Vec<&str> = listed["pages"].as_array().unwrap().iter().map(|page| page["id"].as_str().unwrap()).collect();
+        if ids == expected {
+            return;
+        }
+        assert!(started.elapsed() < FINDABLE_WITHIN, "the Backlinks of {page} are not {expected:?} in time: {listed}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_page_link_written_or_removed_shows_in_the_backlinks_within_a_few_seconds() {
+    let mut server = TestServer::start().await;
+    let member = server.sign_up().await;
+    let setup = member.create_page("Setup").await;
+    let handbook = member.create_page("Handbook").await;
+    let signed_in = [("Cookie", member.cookie.as_str())];
+    let markdown = format!("/api/pages/{handbook}/markdown");
+
+    let linked = format!("Read [Setup](turtle:{setup}) first.\n");
+    assert_eq!(http::request(server.addr(), "PUT", &markdown, &signed_in, &linked).await.status, 204);
+    wait_for_backlinks(&member, &setup, &[&handbook]).await;
+
+    assert_eq!(http::request(server.addr(), "PUT", &markdown, &signed_in, "Nothing to read.\n").await.status, 204);
+    wait_for_backlinks(&member, &setup, &[]).await;
     server.stop().await;
 }
