@@ -185,7 +185,8 @@ function moving(entry: Entry): Step {
     label: t('move_dialog.heading', { title: entry.title }),
     choices,
     found: result =>
-      result.page_id !== entry.id && areas.some(area => area.id === result.area_id)
+      // Like the tree's places, the search offers nothing beneath the Entry itself, where it cannot go.
+      !findEntry([entry], result.page_id) && areas.some(area => area.id === result.area_id)
         ? { key: result.page_id, name: result.title, detail: place(result), pick: moveTo({ area_id: result.area_id, parent_id: result.page_id }) }
         : null,
   }
