@@ -24,6 +24,7 @@ mod group_access;
 pub mod groups;
 pub mod guests;
 pub mod handover;
+pub mod identity_provider;
 pub mod import;
 pub mod intranet;
 pub mod links;
@@ -95,6 +96,8 @@ pub struct Core {
     mailer: Option<Arc<dyn crate::mail::Mailer>>,
     /// Set when this Turtle is a Demo.
     demo: Option<crate::demo::DemoSettings>,
+    /// The Identity Provider people may sign in through, when one is set up.
+    identity_provider: Option<identity_provider::ProviderSettings>,
     /// Whether this is a Public Turtle (ADR-0015): anyone may read every Area
     /// but the Personal Areas without an account.
     public: bool,
@@ -147,6 +150,7 @@ impl Core {
             intranet_only: OnceLock::new(),
             mailer: None,
             demo: None,
+            identity_provider: None,
             public: false,
             demo_warning: std::sync::Once::new(),
             attempts: attempts::Attempts::default(),
@@ -205,6 +209,17 @@ impl Core {
     /// The demo settings, when this Turtle is a Demo.
     pub fn demo(&self) -> Option<&crate::demo::DemoSettings> {
         self.demo.as_ref()
+    }
+
+    /// Sets the Identity Provider people may sign in through, or none.
+    pub fn set_identity_provider(&mut self, provider: Option<identity_provider::ProviderSettings>) {
+        self.identity_provider = provider;
+    }
+
+    /// The Identity Provider people may sign in through. A Demo never offers
+    /// one: anyone may sign in to it, and it is reset from time to time.
+    pub fn identity_provider(&self) -> Option<&identity_provider::ProviderSettings> {
+        self.identity_provider.as_ref().filter(|_| self.demo.is_none())
     }
 
     /// Makes this a Public Turtle, or not.
@@ -699,6 +714,7 @@ pub fn catalogue() -> Catalogue {
     attachments::register(&mut catalogue);
     members::register(&mut catalogue);
     handover::register(&mut catalogue);
+    identity_provider::register(&mut catalogue);
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
     grants::register(&mut catalogue);

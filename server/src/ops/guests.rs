@@ -227,6 +227,18 @@ pub(super) fn is_usable(db: &Connection, secret_digest: &str, now: i64) -> rusql
     )
 }
 
+/// Whether any invitation of a Guest to this email address still works.
+pub(super) fn any_usable_for(db: &Connection, email: &str, now: i64) -> rusqlite::Result<bool> {
+    db.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM guest_invitations AS invitation JOIN nodes ON nodes.id = invitation.node_id
+              WHERE invitation.email = ?1 AND invitation.expires_at > ?2 AND {STILL_THERE})"
+        ),
+        rusqlite::params![email, now],
+        |row| row.get(0),
+    )
+}
+
 /// Removes the invitation with this secret, which nobody will hold.
 pub(super) fn discard(db: &Connection, secret_digest: &str) -> rusqlite::Result<()> {
     db.execute("DELETE FROM guest_invitations WHERE secret_digest = ?1", [secret_digest])?;

@@ -132,6 +132,10 @@ _Avoid_: User, account, Nutzer
 An outside person with an account who is invited to specific Areas or Subtrees, can hold Read or Write but never Admin, and is not counted among "all Members". An Admin of the Area or Subtree invites them by email address; they have no Personal Area and cannot create Areas. A Workspace Admin can turn a Guest into a Member, never the other way round.
 _Avoid_: External user, collaborator, visitor
 
+**Identity Provider**:
+The organisation's own sign-in service, such as Microsoft Entra ID, Google, Keycloak or Authentik, that people may sign in to Turtle through over OpenID Connect once whoever runs Turtle has set it up; a Workspace has at most one. It only answers who someone is: Turtle keeps its own accounts, sessions and Tokens, links an account to the provider's identifier for the person rather than to an email address, and lets someone new in only with an invitation or an address in an email domain a Workspace Admin allowed. A Workspace Admin can then turn off password sign-in for Members, so they sign in only through it, while Guests keep their passwords. A Demo offers none.
+_Avoid_: SSO provider, IdP, login provider, identity server
+
 **Profile**:
 What Turtle shows others about a Member or Guest: their picture, name and email, and whether they are a Guest or a Workspace Admin. Only the person sets their picture, and a Workspace Admin may remove it; without one, their initials stand in. A Member sees everyone's Profile, a Guest only the Profiles of people who can reach an Area or Subtree the Guest can reach.
 _Avoid_: Account page, user page, About me
