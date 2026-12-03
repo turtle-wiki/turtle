@@ -17,6 +17,14 @@
 
   const provider = $derived(session.identityProvider)
 
+  function intro(): string {
+    if (!provider) return 'You have been invited to Turtle. Choose your name and a password to create your account.'
+    // A Member invitation cannot be accepted with a password then; a Guest invitation still can.
+    if (!provider.member_password_sign_in)
+      return `You have been invited to Turtle. Sign in with ${provider.name} to create your account. Invited as a Guest? Choose your name and a password instead.`
+    return `You have been invited to Turtle. Sign in with ${provider.name}, or choose your name and a password to create your account.`
+  }
+
   async function join() {
     session.signedIn(await call('accept_invitation', { secret, name, password }))
     router.navigate('/')
@@ -25,9 +33,7 @@
 
 <AccountForm
   heading="Join Turtle"
-  intro={provider
-    ? `You have been invited to Turtle. Sign in with ${provider.name}, or choose your name and a password to create your account.`
-    : 'You have been invited to Turtle. Choose your name and a password to create your account.'}
+  intro={intro()}
   submitLabel="Create account"
   onsubmit={join}
   quietSubmit={provider !== null}

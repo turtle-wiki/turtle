@@ -275,13 +275,21 @@ pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpRes
     }
     let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
     let inviter: String = db.query_row("SELECT name FROM members WHERE id = ?1", [inviter], |row| row.get(0))?;
+    // A Member invitation cannot be accepted with a password while password
+    // sign-in for Members is off, so the mail does not ask for one.
+    let how = match core.identity_provider() {
+        Some(provider) if !super::identity_provider::member_password_sign_in(core, &db)? => {
+            format!("Sign in with {} here", provider.name)
+        }
+        _ => "Choose your name and password here".to_string(),
+    };
     drop(db);
     let mail = |link: &str| Mail {
         to: email.clone(),
         subject: format!("{inviter} invites you to Turtle"),
         body: format!(
             "{inviter} invites you to join their Workspace on Turtle.\n\n\
-             Choose your name and password here:\n{link}\n\n\
+             {how}:\n{link}\n\n\
              The link works once, within seven days.\n"
         ),
     };

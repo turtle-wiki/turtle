@@ -786,4 +786,21 @@ mod tests {
         let refused = crate::ops::members::accept_invitation(&core, &Principal::Anonymous, None, joining).unwrap_err();
         assert_eq!(refused.message(), "Members sign in with Example ID here, not with a password.");
     }
+
+    #[test]
+    fn with_password_sign_in_for_members_off_an_invitation_asks_for_no_password() {
+        let (core, mailer) = fresh_with_mail(crate::mail::fake::FakeMailer::default());
+        let mut core = core;
+        core.core.set_identity_provider(Some(provider(false)));
+        ada(&core);
+        let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+        set_member_password_sign_in(&core, &admin, PasswordSignInSwitch { on: false }).unwrap();
+
+        let before = mailer.sent().len();
+        invite_member(&core, &admin, Invite { email: "new@example.org".into() }).unwrap();
+
+        let mail = mailer.wait_for(before + 1).pop().unwrap();
+        assert!(mail.body.contains("Sign in with Example ID here:"), "{}", mail.body);
+        assert!(!mail.body.contains("password"), "{}", mail.body);
+    }
 }
