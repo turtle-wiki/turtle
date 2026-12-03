@@ -118,7 +118,10 @@
     newKind = kind
     newMenu.hidePopover()
     // A new Page may start from a Template; a Folder has none.
-    const templates = kind === 'page' && newIn ? await templatesFor(newIn.id) : []
+    const area = newIn
+    const templates = kind === 'page' && area ? await templatesFor(area.id) : []
+    // Another Area's "+" may have been chosen meanwhile; its Templates would be the wrong ones.
+    if (newIn !== area || newKind !== kind) return
     entryDialog.open('', templates)
   }
 

@@ -140,7 +140,10 @@
   /** Opens the dialog for a title; a new Page may start from one of the Templates its Area offers. */
   async function askForTitle(purpose: DialogPurpose, area: Area) {
     dialogPurpose = purpose
+    const asked = target
     const templates = purpose === 'new-page' ? await templatesFor(area.id) : []
+    // The menu may have been opened on another Entry meanwhile; its Templates would be the wrong ones.
+    if (target !== asked || dialogPurpose !== purpose) return
     dialog.open(purpose === 'rename' && target ? target.entry.title : '', templates)
   }
 
