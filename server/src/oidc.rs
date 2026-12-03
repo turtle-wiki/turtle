@@ -124,10 +124,14 @@ impl OidcSettings {
     }
 
     /// The scopes asked for: always `openid email profile`, then the extra
-    /// ones.
+    /// ones, each once.
     fn scope(&self) -> String {
         let mut scopes = BASE_SCOPES.to_vec();
-        scopes.extend(self.extra_scopes.iter().map(String::as_str).filter(|scope| !BASE_SCOPES.contains(scope)));
+        for scope in &self.extra_scopes {
+            if !scopes.contains(&scope.as_str()) {
+                scopes.push(scope);
+            }
+        }
         scopes.join(" ")
     }
 }

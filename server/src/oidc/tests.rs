@@ -393,7 +393,7 @@ async fn without_the_groups_claim_setting_no_groups_are_read() {
 #[tokio::test(flavor = "multi_thread")]
 async fn extra_scopes_are_asked_for_besides_openid_email_and_profile() {
     let fake = FakeProvider::start().await;
-    let provider = provider_with(&OidcEnv { extra_scopes: Some(" groups  email offline_access ".into()), ..env_for(&fake.issuer) });
+    let provider = provider_with(&OidcEnv { extra_scopes: Some(" groups  email offline_access groups ".into()), ..env_for(&fake.issuer) });
     let begun = provider.clone();
     let (_, address) = tokio::task::spawn_blocking(move || begun.begin("/")).await.unwrap().unwrap();
     assert_eq!(parameter(&address, "scope").as_deref(), Some("openid email profile groups offline_access"));
