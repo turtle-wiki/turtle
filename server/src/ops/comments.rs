@@ -451,8 +451,12 @@ fn thread(db: &Connection, principal: &Principal, role: Role, thread_id: &str, r
     })
 }
 
-/// Whether the principal, holding `role` on the Page, may resolve and reopen the Thread.
+/// Whether the principal, holding `role` on the Page, may resolve and reopen
+/// the Thread. Through a read-only Token nobody may.
 fn may_resolve(db: &Connection, principal: &Principal, role: Role, thread_id: &str) -> rusqlite::Result<bool> {
+    if may_change(principal).is_err() {
+        return Ok(false);
+    }
     if role >= Role::Write {
         return Ok(true);
     }
@@ -497,8 +501,8 @@ fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -
         deleted: false,
         markdown: markdown_for(db, principal, &blocks)?,
         paragraphs: paragraphs(db, principal, &blocks)?,
-        may_delete: role == Role::Admin
-            || same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref()),
+        may_delete: may_change(principal).is_ok()
+            && (role == Role::Admin || same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref())),
     })
 }
 
@@ -894,6 +898,8 @@ mod tests {
         let reading = through_token(&core, &grace, "Reader", true);
         let seen = catalogue.call(&core, &reading, "list_comments", json!({"page_id": page_id})).unwrap().output;
         assert_eq!(seen["threads"].as_array().unwrap().len(), 1);
+        // Grace's own Thread, as an Admin, offers nothing a read-only Token could do.
+        assert_eq!((&seen["threads"][0]["may_resolve"], &seen["threads"][0]["comments"][0]["may_delete"]), (&json!(false), &json!(false)));
         let refused = catalogue.call(&core, &reading, "add_comment", json!({"page_id": page_id, "text": "Hi"})).unwrap_err();
         assert_eq!(refused.message(), "This Token is read-only, so it cannot change anything.");
     }
