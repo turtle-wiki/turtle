@@ -274,9 +274,11 @@ pub fn invite_member(core: &Core, principal: &Principal, input: Invite) -> OpRes
         }
         None => {}
     }
-    let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
-    // Someone without an account yet gets the language of whoever invites them.
+    // Someone without an account yet gets the language of whoever invites
+    // them, read before the invitation is stored so that a failed read
+    // stores nothing.
     let language = super::accounts::chosen_language(&db, inviter)?.unwrap_or(InterfaceLanguage::En);
+    let issued = issue_link(core, &db, LinkFor::Invitation(&email))?;
     let inviter: String = db.query_row("SELECT name FROM members WHERE id = ?1", [inviter], |row| row.get(0))?;
     // A Member invitation cannot be accepted with a password while password
     // sign-in for Members is off, so the mail does not ask for one.

@@ -144,11 +144,13 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
                     expires_at
                 ],
             )?;
+            // Someone without an account yet gets the language of whoever
+            // invites them, read before the invitation is stored so that a
+            // failed read stores nothing.
+            let language = language_of(&transaction, principal)?;
             transaction.commit()?;
             drop(db);
             let issued = IssuedLink { address: format!("/join/{secret}"), id: digest(&secret), expires_at };
-            // Someone without an account yet gets the language of whoever invites them.
-            let language = language_of(&core.db(), principal)?;
             let link = members::deliver(core, issued, |link| {
                 let (place, can) = (in_words(language, &place), can(language, input.role));
                 let values = [("inviter", inviter.as_str()), ("place", place.as_str()), ("can", can.as_str()), ("link", link)];
