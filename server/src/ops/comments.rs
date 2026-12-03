@@ -577,9 +577,6 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
     if quote.is_empty() {
         return Err(OpError::InvalidInput("Quote the passage the Comment is about, or leave out the quote.".into()));
     }
-    if quote.chars().count() > MAX_QUOTE_LENGTH {
-        return Err(OpError::InvalidInput(format!("Quote at most {MAX_QUOTE_LENGTH} characters of the passage.")));
-    }
     if input.section_occurrence.is_some() && input.section.is_none() {
         return Err(OpError::InvalidInput("Give the Section whose occurrence section_occurrence counts, or leave it out.".into()));
     }
@@ -593,9 +590,13 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
             .zip(BASE64.decode(&anchor.end).ok())
             .and_then(|(start, end)| crate::passage::Anchor::decode(&start, &end));
         return match decoded {
-            Some(anchor) => Ok(Some((quote.to_string(), anchor))),
+            // A long selection is kept, with the start of its text.
+            Some(anchor) => Ok(Some((shortened(quote, MAX_QUOTE_LENGTH - 1), anchor))),
             None => Err(OpError::InvalidInput("Select the passage again.".into())),
         };
+    }
+    if quote.chars().count() > MAX_QUOTE_LENGTH {
+        return Err(OpError::InvalidInput(format!("Quote at most {MAX_QUOTE_LENGTH} characters of the passage.")));
     }
     let open = core.live().open(&input.page_id)?;
     let (top_blocks, found) = crate::passage::find(&open.doc, quote);
@@ -1608,6 +1609,11 @@ mod tests {
         assert_eq!(refused.message(), "Select the passage again.");
         let without_quote = NewComment { quote: None, ..from_editor(BASE64.encode(&start), "") };
         assert_eq!(add_comment(&core, &grace, without_quote).unwrap_err().message(), "Give the quote of the passage the Comment is about.");
+        let long = format!("it twice{}", " and again".repeat(MAX_QUOTE_LENGTH / 10));
+        let kept = add_comment(&core, &grace, from_editor(BASE64.encode(&start), &long)).unwrap().output;
+        let kept = kept.passage.unwrap().quote;
+        assert_eq!(kept.chars().count(), MAX_QUOTE_LENGTH);
+        assert!(kept.starts_with("it twice and again") && kept.ends_with('\u{2026}'));
         let with_section = NewComment { section: Some("Notes".into()), ..from_editor(BASE64.encode(&start), "it twice") };
         assert_eq!(add_comment(&core, &grace, with_section).unwrap_err().message(), "Give either the anchor of the passage or its Section, not both.");
         let occurrence_alone = NewComment { anchor: None, section_occurrence: Some(2), ..from_editor(BASE64.encode(&start), "Run") };
