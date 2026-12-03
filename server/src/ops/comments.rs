@@ -248,7 +248,7 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
     may_change(principal)?;
     // Refuses nobody signed in before anything is looked up.
     let author = tokens::author_of(core, principal)?;
-    let role = readable_page(&core.db(), principal, &input.page_id)?.role;
+    readable_page(&core.db(), principal, &input.page_id)?;
     // The Page is checked before the text, so an unreadable one stays hidden
     // whatever is sent.
     let blocks = valid_text(&input.text)?;
@@ -256,6 +256,9 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
     let db = core.db();
     let now = core.now();
     let transaction = db.unchecked_transaction()?;
+    // Checked again where the Comment is written: the Page may have gone out
+    // of reach while the passage was looked for.
+    let role = readable_page(&transaction, principal, &input.page_id)?.role;
     let thread_id = match &input.thread_id {
         Some(thread_id) => {
             thread_on_page(&transaction, &input.page_id, thread_id)?;
