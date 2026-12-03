@@ -334,6 +334,7 @@
   {/if}
   {#if session.member?.workspace_admin}
     <a class="menu-item" role="menuitem" href="/settings/members" onclick={event => go(event, '/settings/members')}>Members</a>
+    <a class="menu-item" role="menuitem" href="/settings/groups" onclick={event => go(event, '/settings/groups')}>Groups</a>
     <a class="menu-item" role="menuitem" href="/settings/all-connected-apps" onclick={event => go(event, '/settings/all-connected-apps')}
       >All connected apps</a
     >

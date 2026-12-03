@@ -29,6 +29,8 @@ struct Fixture {
     agent_id: String,
     /// An Attachment of the Page.
     attachment_id: String,
+    /// A Group with Ken in it, holding no Grant.
+    group_id: String,
 }
 
 /// The outcome expected from each column: "ok" or the kind of error.
@@ -97,6 +99,22 @@ fn table() -> Vec<Row> {
         ("remove_profile_picture", |f| json!({"id": f.ken_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Ken has no picture.
         ("read_profile_picture", |f| json!({"id": f.ken_id}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
+        ("list_groups", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        // A Guest sees no Group.
+        ("get_group", |f| json!({"id": f.group_id}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, HIDDEN]),
+        ("create_group", |_| json!({"name": "Design"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("rename_group", |f| json!({"id": f.group_id, "name": "Design"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("delete_group", |f| json!({"id": f.group_id}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        (
+            "add_group_member",
+            |f| json!({"group_id": f.group_id, "member_id": f.ken_id}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
+        ),
+        (
+            "remove_group_member",
+            |f| json!({"group_id": f.group_id, "member_id": f.ken_id}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
+        ),
         ("create_agent", |_| json!({"name": "Reviewer"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("list_agents", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("rename_agent", |f| json!({"id": f.agent_id, "name": "Proofreader"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
@@ -248,6 +266,13 @@ fn table() -> Vec<Row> {
     ]
 }
 
+/// The Group "Platform" with this Member in it.
+fn with_group(core: &super::Core, member_id: &str) {
+    let db = core.db();
+    db.execute("INSERT INTO groups (id, name, created_at) VALUES ('group-platform', 'Platform', 0)", []).unwrap();
+    db.execute("INSERT INTO group_members (group_id, member_id) VALUES ('group-platform', ?1)", [member_id]).unwrap();
+}
+
 /// What exists before each call, written by Grace, who is Admin of the Area,
 /// with Ken, a Member, and Gus, a Guest, given Read on it.
 fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Principal, Fixture) {
@@ -281,10 +306,12 @@ fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Pr
         },
         agent_id: "agent-archivist".into(),
         attachment_id: String::new(),
+        group_id: "group-platform".into(),
     };
     core.db()
         .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
         .unwrap();
+    with_group(core, &fixture.ken_id);
     let attached = catalogue
         .call(core, &grace, "attach_file", json!({"page_id": fixture.page_id, "name": "b.txt", "content": ""}))
         .unwrap()
@@ -395,10 +422,12 @@ fn a_personal_area_answers_to_its_member_alone() {
                 },
                 agent_id: "agent-archivist".into(),
                 attachment_id: String::new(),
+                group_id: "group-platform".into(),
             };
             core.db()
                 .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
                 .unwrap();
+            with_group(&core, &fixture.ken_id);
             let attached = catalogue
                 .call(&core, &grace, "attach_file", json!({"page_id": fixture.page_id, "name": "b.txt", "content": ""}))
                 .unwrap()

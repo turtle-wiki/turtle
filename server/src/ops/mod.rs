@@ -19,6 +19,9 @@ mod every_operation;
 #[cfg(test)]
 mod subtree_access;
 pub mod grants;
+#[cfg(test)]
+mod group_access;
+pub mod groups;
 pub mod guests;
 pub mod handover;
 pub mod import;
@@ -699,6 +702,7 @@ pub fn catalogue() -> Catalogue {
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
     grants::register(&mut catalogue);
+    groups::register(&mut catalogue);
     guests::register(&mut catalogue);
     tree::register(&mut catalogue);
     trash::register(&mut catalogue);

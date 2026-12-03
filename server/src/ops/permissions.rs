@@ -57,14 +57,17 @@ pub enum Holder {
     Agent(String),
     /// Every Member; never a standalone Agent.
     AllMembers,
+    /// Every Member in the Group, for as long as they are in it.
+    Group(String),
 }
 
 impl Holder {
-    fn stored(&self) -> String {
+    pub(super) fn stored(&self) -> String {
         match self {
             Holder::Member(id) => format!("member:{id}"),
             Holder::Agent(id) => format!("agent:{id}"),
             Holder::AllMembers => "all_members".into(),
+            Holder::Group(id) => format!("group:{id}"),
         }
     }
 
@@ -72,6 +75,7 @@ impl Holder {
         match stored.split_once(':') {
             Some(("member", id)) => Some(Holder::Member(id.to_string())),
             Some(("agent", id)) => Some(Holder::Agent(id.to_string())),
+            Some(("group", id)) => Some(Holder::Group(id.to_string())),
             None if stored == "all_members" => Some(Holder::AllMembers),
             _ => None,
         }
@@ -434,13 +438,22 @@ pub fn is_guest_account(db: &Connection, member_id: &str) -> rusqlite::Result<bo
     Ok(guest.unwrap_or(false))
 }
 
-/// The stored holders whose Grants apply to a principal: a Member's own and
-/// those to all Members, a Guest's own alone, or a standalone Agent's own alone.
+/// The stored holders whose Grants apply to a principal: a Member's own,
+/// those to all Members and those to each Group they are in now; a Guest's
+/// own alone, or a standalone Agent's own alone. Every reader that decides
+/// access asks here, so leaving a Group takes its access away at once.
 fn holders_of(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     Ok(match principal {
         Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Vec::new(),
         Principal::Member { id, .. } if is_guest(db, principal)? => vec![Holder::Member(id.clone()).stored()],
-        Principal::Member { id, .. } => vec![Holder::Member(id.clone()).stored(), Holder::AllMembers.stored()],
+        Principal::Member { id, .. } => {
+            let mut holders = vec![Holder::Member(id.clone()).stored(), Holder::AllMembers.stored()];
+            let mut statement = db.prepare_cached("SELECT group_id FROM group_members WHERE member_id = ?1")?;
+            for group in statement.query_map([id], |row| row.get::<_, String>(0))? {
+                holders.push(Holder::Group(group?).stored());
+            }
+            holders
+        }
         Principal::Agent { id, .. } => vec![Holder::Agent(id.clone()).stored()],
     })
 }

@@ -106,6 +106,7 @@ pub fn invite_guest(core: &Core, principal: &Principal, input: GuestInvite) -> O
                 role: input.role,
                 area_admin: false,
                 guest: true,
+                group_members: None,
             };
             Ok(GuestInvited { link: None, grant: Some(grant) }.into())
         }
