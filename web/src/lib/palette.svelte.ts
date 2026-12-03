@@ -69,6 +69,9 @@ function storeRecent(recent: CommandId[]) {
   }
 }
 
+/** Counts the Groups created from a palette, so a Groups screen already open loads its list again. */
+export const groupsCreated = $state({ count: 0 })
+
 /** The commands run last, shared by every palette: the sidebar's and the search screen's are on the screen at once. */
 let recent = $state.raw<CommandId[]>(storedRecent())
 
@@ -162,7 +165,8 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
     case 'create-group':
       return text(t('groups_screen.new_name_label'), async name => {
         await call('create_group', { name: name.trim() })
-        router.navigate('/settings/groups')
+        groupsCreated.count++
+        if (router.route.screen !== 'groups') router.navigate('/settings/groups')
       })
   }
   // The command was listed for a Page or Area that is no longer on the screen.

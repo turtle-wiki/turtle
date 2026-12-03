@@ -8,6 +8,7 @@
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import { appearance } from './lib/appearance.svelte'
+  import { groupsCreated } from './lib/palette.svelte'
   import { router } from './lib/router.svelte'
   import { inShell, type Route } from './lib/routes'
   import { asksForSearch } from './lib/search'
@@ -226,7 +227,9 @@
       {:else if route.screen === 'agents'}
         <AgentsScreen />
       {:else if route.screen === 'groups'}
-        <GroupsScreen />
+        {#key groupsCreated.count}
+          <GroupsScreen />
+        {/key}
       {:else if route.screen === 'pdf-styles'}
         <PdfStylesScreen />
       {:else if route.screen === 'deleted-areas'}
