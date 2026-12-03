@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
 # Runs every check before a commit. Enable once per clone with
 # `git config core.hooksPath .githooks`; skip in an emergency with --no-verify.
-exec "$(git rev-parse --show-toplevel)/scripts/check.sh"
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+"$root/scripts/check.sh"
+
+# Remembered so the Stop hook in .claude/settings.json does not run the
+# checks again on the same working tree.
+source "$root/scripts/lib/check-state.sh"
+check_state > "$(check_state_dir)/passed"
