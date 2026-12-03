@@ -1,6 +1,6 @@
 //! Search against the real server: what is written becomes findable, and its
-//! Page links show as Backlinks, within a
-//! few seconds, and a missing index is rebuilt on start.
+//! Page links show as Backlinks, within a few seconds, and a missing index is
+//! rebuilt on start.
 #![cfg(unix)]
 
 mod support;
