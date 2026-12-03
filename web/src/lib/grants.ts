@@ -1,3 +1,4 @@
+import { t, type MessageKey } from './i18n.svelte'
 import type { GrantHolder, GrantList, GuestInvited, Role } from './operations.gen'
 
 /** A holder as the value of a choice in a form. */
@@ -23,9 +24,18 @@ export function holderFromKey(key: string): GrantHolder {
 
 /** How a holder is named in the list, an Agent, a Group and a Guest always recognisable as such. */
 export function holderLabel(holder: GrantHolder, name: string, guest = false): string {
-  if (holder.kind === 'agent') return `${name} (Agent)`
-  if (holder.kind === 'group') return `${name} (Group)`
-  return guest ? `${name} (Guest)` : name
+  // The server names all Members in English; they are named in the language shown.
+  if (holder.kind === 'all_members') return t('grants.all_members')
+  if (holder.kind === 'agent') return t('grants.holder_agent', { name })
+  if (holder.kind === 'group') return t('grants.holder_group', { name })
+  return guest ? t('grants.holder_guest', { name }) : name
+}
+
+const ROLE_NAMES: Record<Role, MessageKey> = { read: 'grants.role_read', write: 'grants.role_write', admin: 'grants.role_admin' }
+
+/** A Role's name, such as Read. */
+export function roleName(role: Role): string {
+  return t(ROLE_NAMES[role])
 }
 
 /** The Roles one can give: a Guest never holds Admin. */
@@ -45,7 +55,7 @@ export function withoutGrant(list: GrantList): { key: string; label: string; gue
     guest,
   })
   const choices = [
-    choice({ kind: 'all_members' }, 'All Members'),
+    choice({ kind: 'all_members' }, ''),
     ...list.groups.map(group => choice({ kind: 'group', group_id: group.id }, group.name)),
     ...list.members.map(member => choice({ kind: 'member', member_id: member.id }, member.name, member.guest)),
     ...list.agents.map(agent => choice({ kind: 'agent', agent_id: agent.id }, agent.name)),
@@ -55,16 +65,13 @@ export function withoutGrant(list: GrantList): { key: string; label: string; gue
 
 /** Who holds a Role through a Group's Grant, as said beneath it. */
 export function groupMembersLine(names: string[]): string {
-  if (names.length === 0) return 'No active Members in it'
-  return `${names.length} ${names.length === 1 ? 'Member' : 'Members'}: ${names.join(', ')}`
+  return t('grants.group_members', { count: names.length, names: names.join(', ') })
 }
 
 /** What inviting a Guest at this address did, said to the Admin who invited them. */
 export function guestInvitedNotice(email: string, invited: GuestInvited): string {
-  if (invited.grant) return `${invited.grant.name} already is a Guest and can now open it.`
-  if (invited.link?.mailed_to) return `Turtle has mailed an invitation to ${invited.link.mailed_to}.`
-  if (invited.link?.mail_failed_to) {
-    return `Turtle could not mail the invitation to ${invited.link.mail_failed_to}. Pass this link on yourself.`
-  }
-  return `Pass this link on to ${email}.`
+  if (invited.grant) return t('grants.guest_already', { name: invited.grant.name })
+  if (invited.link?.mailed_to) return t('grants.invitation_mailed', { email: invited.link.mailed_to })
+  if (invited.link?.mail_failed_to) return t('grants.invitation_mail_failed', { email: invited.link.mail_failed_to })
+  return t('grants.pass_link_on', { email })
 }

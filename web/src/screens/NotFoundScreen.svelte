@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { router } from '../lib/router.svelte'
 
   function goHome(event: MouseEvent) {
@@ -7,14 +8,14 @@
   }
 
   $effect(() => {
-    document.title = 'Not found · Turtle'
+    document.title = t('document.title', { screen: t('not_found.title') })
   })
 </script>
 
 <main>
-  <h1>Nothing here</h1>
-  <p>This address does not lead anywhere in Turtle.</p>
-  <a href="/" onclick={goHome}>Go to the start</a>
+  <h1>{t('not_found.heading')}</h1>
+  <p>{t('not_found.text')}</p>
+  <a href="/" onclick={goHome}>{t('not_found.home')}</a>
 </main>
 
 <style>

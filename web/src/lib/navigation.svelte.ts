@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity'
+import { t } from './i18n.svelte'
 import { call, OperationError } from './ops'
 import type { Area, Entry, Tree } from './operations.gen'
 import { reportFailure } from './toasts'
@@ -46,7 +47,7 @@ export const navigation = {
     } catch (caught) {
       if (asked !== shownTo) return
       areasFailed = true
-      reportFailure(caught, 'The Areas could not be loaded. Reload the page to try again.')
+      reportFailure(caught, t('navigation.areas_not_loaded'))
     }
   },
   /** Loads the tree of an Area, again if it is known already. Fails as the operation does. */
@@ -77,7 +78,7 @@ export const navigation = {
     try {
       await Promise.all(areaIds.filter(id => trees.has(id)).map(id => this.loadTree(id)))
     } catch (caught) {
-      reportFailure(caught, 'The tree could not be loaded again. Reload the page to see the change.')
+      reportFailure(caught, t('navigation.tree_not_reloaded'))
     }
   },
   /** Loads the tree of an Area unless it is here or on its way. A failure is said in a toast. */
@@ -87,7 +88,7 @@ export const navigation = {
     try {
       await this.loadTree(areaId)
     } catch (caught) {
-      if (asked === shownTo) reportFailure(caught, 'The tree of this Area could not be loaded. Reload the page to try again.')
+      if (asked === shownTo) reportFailure(caught, t('navigation.tree_not_loaded'))
     }
   },
   /** Drops everything, so the next person to sign in starts from nothing. */

@@ -2,6 +2,7 @@
  * Exporting an Area or a Subtree: the operations return the ZIP of Markdown
  * or the PDF in base64, which is saved here as a download.
  */
+import { t } from './i18n.svelte'
 import { call, type Input } from './ops'
 import { reportFailure } from './toasts'
 
@@ -18,7 +19,7 @@ export async function exportToFile(
     const { file_name, content } = await call('export', input)
     save(file_name, fileOf(content, 'application/zip'))
   } catch (caught) {
-    reportFailure(caught, `${title} could not be exported. Try again.`)
+    reportFailure(caught, t('exporting.failed', { title }))
   }
 }
 

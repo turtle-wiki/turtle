@@ -10,10 +10,11 @@
  */
 import { toast } from 'svelte-sonner'
 import { fileSize } from './attachments'
+import { t } from './i18n.svelte'
 import type { Coverage, ImportProgress, Imported } from './operations.gen'
 import { call, OperationError, upload, type Input } from './ops'
 import { router } from './router.svelte'
-import { REPORT_LABEL } from './imports'
+import { reportLabel } from './imports'
 import { pageAddress } from './routes'
 import { session } from './session.svelte'
 
@@ -44,17 +45,16 @@ export async function importFromFile(input: Where, file: File, into: string): Pr
   if (!ended) return false
   const { problems, report_page_id: report } = ended.imported
   if (report) {
-    toast.warning(`Imported ${file.name}, but not all of it came across`, {
+    toast.warning(t('importing.partly_title', { file: file.name }), {
       id: ended.toast,
-      description: 'The report beside the import lists what did not and the Pages to check.',
+      description: t('importing.partly_description'),
       duration: 15_000,
       action: openReport(report),
     })
   } else if (problems.length === 0) {
-    toast.success(`Imported ${file.name}`, { id: ended.toast, description: `Into ${into}` })
+    toast.success(t('importing.imported', { file: file.name }), { id: ended.toast, description: t('importing.into', { place: into }) })
   } else {
-    const files = problems.length === 1 ? 'one file' : `${problems.length} files`
-    toast.warning(`Imported ${file.name}, but ${files} did not come across`, {
+    toast.warning(t('importing.files_missing_title', { file: file.name, count: problems.length }), {
       id: ended.toast,
       description: problems.map(problem => `${problem.file}: ${problem.message}`).join('\n'),
       // Long enough to read the list, which says what to look into.
@@ -71,7 +71,7 @@ export type ConfluenceSource = { file: File; confluenceUrl: string }
 export function confluenceAddressProblem(address: string): string | null {
   const given = address.trim()
   if (!given || /^https?:\/\/[^\s/?#<>"]+[^\s?#<>"]*$/i.test(given)) return null
-  return 'Enter the address of your Confluence as its web address, such as https://example.atlassian.net/wiki, or leave it empty.'
+  return t('importing.address_problem')
 }
 
 /**
@@ -88,19 +88,15 @@ export async function importConfluenceFromFile(input: Where, file: File, into: s
   if (!ended?.coverage) return false
   const { coverage, imported } = ended
   const toCheck = coverage.pages - coverage.exact_pages
-  const lines = [
-    `${coverage.exact_percent} % of the content came across exactly, ${coverage.kept_percent} % at least approximately. ` +
-      (toCheck === 0 ? 'Every Page came across exactly.' : `${toCheck} of the ${coverage.pages} Pages are to check.`),
-  ]
+  const lines = [t('importing.coverage', { exact: coverage.exact_percent, kept: coverage.kept_percent, toCheck, pages: coverage.pages })]
   const files = imported.problems.length
-  const what = toCheck === 0 ? 'them' : 'them and the Pages to check'
   lines.push(
     files === 0
-      ? `The report beside the import ${toCheck === 0 ? 'tells more' : 'lists them'}.`
-      : `${files === 1 ? 'One file' : `${files} files`} did not come across. The report beside the import lists ${what}.`,
+      ? t(toCheck === 0 ? 'importing.report_tells_more' : 'importing.report_lists_pages')
+      : t('importing.files_missing_report', { files, toCheck }),
   )
   const report = imported.report_page_id
-  toast.success(`Imported ${coverage.space} into ${into}`, {
+  toast.success(t('importing.confluence_imported', { space: coverage.space, place: into }), {
     id: ended.toast,
     description: lines.join('\n'),
     duration: 15_000,
@@ -111,14 +107,14 @@ export async function importConfluenceFromFile(input: Where, file: File, into: s
 
 /** The toast's action that leads to an import's report Page. */
 function openReport(reportPageId: string) {
-  return { label: 'Open report', onClick: () => router.navigate(pageAddress(reportPageId, REPORT_LABEL)) }
+  return { label: t('importing.open_report'), onClick: () => router.navigate(pageAddress(reportPageId, reportLabel())) }
 }
 
 /** The attachments a space holds that are larger than this Turtle accepts, in one line; empty if there are none. */
 function tooLargeLine(coverage: Coverage): string {
   if (coverage.too_large.length === 0) return ''
   const files = coverage.too_large.map(file => `${file.file} (${fileSize(file.bytes)})`).join(', ')
-  return `Left out as larger than ${fileSize(coverage.attachment_limit_bytes)}, the most this Turtle accepts for one file: ${files}. Whoever runs Turtle can raise that limit with TURTLE_MAX_ATTACHMENT_MB.`
+  return t('importing.too_large', { limit: fileSize(coverage.attachment_limit_bytes), files })
 }
 
 /** The name of the ZIP being uploaded right now, if one is. */
@@ -137,28 +133,26 @@ async function run(file: File, start: (upload_id: string) => Promise<ImportProgr
   // Turtle takes one ZIP of a person at a time, and refusing a second one
   // while it is being sent would show as a broken connection.
   if (uploading) {
-    toast.error(`${uploading} is still uploading. Wait until it is done, then import ${file.name}.`)
+    toast.error(t('importing.still_uploading', { uploading, file: file.name }))
     return null
   }
   const limit = session.limits?.import_bytes
   if (limit !== undefined && file.size > limit) {
-    toast.error(
-      `${file.name} is ${fileSize(file.size)}, larger than ${fileSize(limit)}, the most this Turtle imports at once. Import it in parts, or ask whoever runs Turtle to raise the limit with TURTLE_MAX_IMPORT_MB.`,
-    )
+    toast.error(t('importing.zip_too_large', { file: file.name, size: fileSize(file.size), limit: fileSize(limit) }))
     return null
   }
-  const title = `Importing ${file.name}`
-  const id = toast.loading(title, { description: `Uploading: 0 % of ${fileSize(file.size)}` })
+  const title = t('importing.importing', { file: file.name })
+  const id = toast.loading(title, { description: t('importing.uploading', { percent: 0, size: fileSize(file.size) }) })
   let progress: ImportProgress
   try {
     uploading = file.name
     const uploaded = await upload(file, share => {
-      toast.loading(title, { id, description: `Uploading: ${Math.floor(share * 100)} % of ${fileSize(file.size)}` })
+      toast.loading(title, { id, description: t('importing.uploading', { percent: Math.floor(share * 100), size: fileSize(file.size) }) })
     }).finally(() => (uploading = null))
-    toast.loading(title, { id, description: 'Reading the ZIP…' })
+    toast.loading(title, { id, description: t('importing.reading') })
     progress = await start(uploaded.upload_id)
   } catch (caught) {
-    toast.error(caught instanceof OperationError ? caught.message : `${file.name} could not be imported. Try again.`, { id })
+    toast.error(caught instanceof OperationError ? caught.message : t('importing.not_imported', { file: file.name }), { id })
     return null
   }
   /** Whether it got as far as creating Pages and Folders, which a failure keeps. */
@@ -171,17 +165,14 @@ async function run(file: File, start: (upload_id: string) => Promise<ImportProgr
       progress = await call('get_import_progress', { import_id: progress.import_id })
     } catch {
       // The import goes on without anyone asking.
-      toast.error(`Turtle could not be asked how far the import of ${file.name} has got. It may still be running: look where it goes in a while.`, {
-        id,
-      })
+      toast.error(t('importing.progress_lost', { file: file.name }), { id })
       return null
     }
   }
   if (progress.stage === 'failed' || !progress.imported) {
-    const failed = progress.error ?? `${file.name} could not be imported. Try again.`
+    const failed = progress.error ?? t('importing.not_imported', { file: file.name })
     // What it created before it failed is kept, and can be undone.
-    const kept = creating ? ' What it created before is kept; to undo it, choose Imports in the menu of the Area.' : ''
-    toast.error(failed + kept, { id })
+    toast.error(creating ? t('importing.failed_kept', { failure: failed }) : failed, { id })
     return null
   }
   return { toast: id, imported: progress.imported, coverage: progress.coverage ?? null }
@@ -192,16 +183,16 @@ export function stageOf(progress: ImportProgress): string {
   const lines = []
   switch (progress.stage) {
     case 'reading':
-      lines.push('Reading the ZIP…')
+      lines.push(t('importing.reading'))
       break
     case 'creating':
-      lines.push(`Creating Pages and Folders: ${progress.done} of ${progress.total}`)
+      lines.push(t('importing.creating', { done: progress.done, total: progress.total }))
       break
     case 'writing':
-      lines.push(`Writing the Pages' content: ${progress.done} of ${progress.total}`)
+      lines.push(t('importing.writing', { done: progress.done, total: progress.total }))
       break
     case 'linking':
-      lines.push(`Linking Pages imported earlier: ${progress.done} of ${progress.total}`)
+      lines.push(t('importing.linking', { done: progress.done, total: progress.total }))
       break
   }
   // What will not come across is told as soon as it is known.

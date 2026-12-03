@@ -3,6 +3,7 @@
    * The values of a PDF Style, to create or edit one. Each group of values
    * is a fieldset of its own.
    */
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import type { PdfStyleLogo } from '../lib/operations.gen'
   import type { LogoChange, PdfStyleValues } from '../lib/pdfStyles'
 
@@ -55,22 +56,25 @@
     if (logoInput) logoInput.value = ''
   }
 
-  const colors = [
-    ['text_color', 'Text'],
-    ['heading_color', 'Headings'],
-    ['accent_color', 'Accent', 'Links, rules, Callout bars and the numbers in the table of contents.'],
-  ] as const
-  const fonts = [
-    ['body_font', 'Body text'],
-    ['heading_font', 'Headings'],
-    ['code_font', 'Code'],
-  ] as const
-  const sizes = [
-    ['body_size', 'Body text', 8, 14],
-    ['h1_size', 'Chapter titles', 10, 36],
-    ['h2_size', 'Headings, level 2', 10, 36],
-    ['h3_size', 'Headings, level 3', 10, 36],
-  ] as const
+  // Labels are keys of the catalogue, translated where they are shown.
+  const colors: [key: 'text_color' | 'heading_color' | 'accent_color', label: MessageKey, hint?: MessageKey][] = [
+    ['text_color', 'pdf_style_form.text'],
+    ['heading_color', 'pdf_style_form.headings'],
+    ['accent_color', 'pdf_style_form.accent', 'pdf_style_form.accent_hint'],
+  ]
+  const fonts: [key: 'body_font' | 'heading_font' | 'code_font', label: MessageKey][] = [
+    ['body_font', 'pdf_style_form.body_text'],
+    ['heading_font', 'pdf_style_form.headings'],
+    ['code_font', 'pdf_style_form.code'],
+  ]
+  const sizes: [key: 'body_size' | 'h1_size' | 'h2_size' | 'h3_size', label: MessageKey, min: number, max: number][] = [
+    ['body_size', 'pdf_style_form.body_text', 8, 14],
+    ['h1_size', 'pdf_style_form.chapter_titles', 10, 36],
+    ['h2_size', 'pdf_style_form.headings_2', 10, 36],
+    ['h3_size', 'pdf_style_form.headings_3', 10, 36],
+  ]
+  /** The largest logo a PDF Style takes, in MB. */
+  const LOGO_MB = 2
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
@@ -81,51 +85,57 @@
 
 <form class="stack" onsubmit={submit}>
   <label class="field">
-    <span>Name</span>
+    <span>{t('pdf_style_form.name')}</span>
     <input class="input" required autocomplete="off" maxlength="200" bind:value={edited.name} />
   </label>
 
   <fieldset class="choices">
-    <legend>Logo</legend>
+    <legend>{t('pdf_style_form.logo')}</legend>
     {#if shownLogo}
-      <img class="logo" src={shownLogo} alt="The logo" />
+      <img class="logo" src={shownLogo} alt={t('pdf_style_form.logo_alt')} />
     {:else}
-      <p class="hint">No logo.</p>
+      <p class="hint">{t('pdf_style_form.no_logo')}</p>
     {/if}
     <label class="field">
-      <span>{shownLogo ? 'Replace with' : 'Add'} a PNG, JPEG or SVG of at most 2 MB</span>
+      <span>{t(shownLogo ? 'pdf_style_form.logo_replace' : 'pdf_style_form.logo_add', { megabytes: LOGO_MB })}</span>
       <input bind:this={logoInput} class="input" type="file" accept="image/png,image/jpeg,image/svg+xml" onchange={chooseLogo} />
-      <small class="hint">Shown on the cover and small in the footer of every page after it.</small>
+      <small class="hint">{t('pdf_style_form.logo_hint')}</small>
     </label>
     {#if shownLogo}
       <span class="controls">
-        <button type="button" class="btn" onclick={removeLogo}>Remove logo</button>
+        <button type="button" class="btn" onclick={removeLogo}>{t('pdf_style_form.remove_logo')}</button>
       </span>
     {/if}
   </fieldset>
 
   <fieldset class="choices">
-    <legend>Colours</legend>
+    <legend>{t('pdf_style_form.colours')}</legend>
     <div class="row">
       {#each colors as [key, label, hint] (key)}
         <label class="field">
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <span class="controls">
-            <input type="color" class="swatch" aria-label="{label} colour" bind:value={edited[key]} />
-            <input class="input hex" aria-label="{label} colour as #rrggbb" required pattern={'#[0-9a-fA-F]{6}'} bind:value={edited[key]} />
+            <input type="color" class="swatch" aria-label={t('pdf_style_form.colour', { label: t(label) })} bind:value={edited[key]} />
+            <input
+              class="input hex"
+              aria-label={t('pdf_style_form.colour_hex', { label: t(label) })}
+              required
+              pattern={'#[0-9a-fA-F]{6}'}
+              bind:value={edited[key]}
+            />
           </span>
-          {#if hint}<small class="hint">{hint}</small>{/if}
+          {#if hint}<small class="hint">{t(hint)}</small>{/if}
         </label>
       {/each}
     </div>
   </fieldset>
 
   <fieldset class="choices">
-    <legend>Fonts</legend>
+    <legend>{t('pdf_style_form.fonts')}</legend>
     <div class="row">
       {#each fonts as [key, label] (key)}
         <label class="field">
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <select class="input" bind:value={edited[key]}>
             {#each fontFamilies as family (family)}
               <option value={family}>{family}</option>
@@ -137,50 +147,50 @@
   </fieldset>
 
   <fieldset class="choices">
-    <legend>Sizes in points</legend>
+    <legend>{t('pdf_style_form.sizes')}</legend>
     <div class="row">
       {#each sizes as [key, label, min, max] (key)}
         <label class="field">
-          <span>{label}</span>
+          <span>{t(label)}</span>
           <input class="input number" type="number" required {min} {max} step="0.1" bind:value={edited[key]} />
-          <small class="hint">{min} to {max}</small>
+          <small class="hint">{t('pdf_style_form.size_range', { min, max })}</small>
         </label>
       {/each}
     </div>
   </fieldset>
 
   <fieldset class="choices">
-    <legend>Structure</legend>
-    <label class="check"><input type="checkbox" bind:checked={edited.cover} /> Cover with title and date</label>
-    <label class="check"><input type="checkbox" bind:checked={edited.toc} /> Table of contents</label>
+    <legend>{t('pdf_style_form.structure')}</legend>
+    <label class="check"><input type="checkbox" bind:checked={edited.cover} /> {t('pdf_style_form.cover')}</label>
+    <label class="check"><input type="checkbox" bind:checked={edited.toc} /> {t('pdf_style_form.toc')}</label>
     <label class="field">
-      <span>The table of contents lists</span>
+      <span>{t('pdf_style_form.toc_lists')}</span>
       <select class="input" disabled={!edited.toc} bind:value={edited.toc_depth}>
-        <option value={1}>Chapters</option>
-        <option value={2}>Chapters and their headings</option>
-        <option value={3}>Chapters and two levels of headings</option>
+        <option value={1}>{t('pdf_style_form.toc_chapters')}</option>
+        <option value={2}>{t('pdf_style_form.toc_headings')}</option>
+        <option value={3}>{t('pdf_style_form.toc_two_levels')}</option>
       </select>
     </label>
   </fieldset>
 
   <fieldset class="choices">
-    <legend>Footer and language</legend>
+    <legend>{t('pdf_style_form.footer_and_language')}</legend>
     <label class="field">
-      <span>Footer text <span class="hint">(optional, one line)</span></span>
+      <span>{t('pdf_style_form.footer_text')} <span class="hint">{t('pdf_style_form.footer_text_hint')}</span></span>
       <input class="input" autocomplete="off" maxlength="200" bind:value={edited.footer_text} />
     </label>
     <label class="field">
-      <span>Language of the PDF's own words and date</span>
+      <span>{t('pdf_style_form.pdf_language')}</span>
       <select class="input" bind:value={edited.language}>
-        <option value="en">English: Contents, As of 23 November 2026</option>
-        <option value="de">German: Inhalt, Stand 23. November 2026</option>
+        <option value="en">{t('pdf_style_form.pdf_language_en')}</option>
+        <option value="de">{t('pdf_style_form.pdf_language_de')}</option>
       </select>
     </label>
   </fieldset>
 
   <div class="controls">
     <button type="submit" class="btn primary" disabled={busy}>{action}</button>
-    <button type="button" class="btn" onclick={oncancel}>Cancel</button>
+    <button type="button" class="btn" onclick={oncancel}>{t('common.cancel')}</button>
   </div>
 </form>
 

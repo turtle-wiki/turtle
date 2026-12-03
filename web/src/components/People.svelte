@@ -6,6 +6,7 @@
    * a person; it lights up while its change is marked in the text.
    */
   import type { Awareness } from 'y-protocols/awareness'
+  import { t } from '../lib/i18n.svelte'
   import { call } from '../lib/ops'
   import type { Profile } from '../lib/operations.gen'
   import { personColor, pictureOf, presenceLabel, type Present } from '../lib/person'
@@ -51,7 +52,7 @@
 
 </script>
 
-<ul class="people" aria-label="On this Page now">
+<ul class="people" aria-label={t('people.on_this_page')}>
   {#each people as [client, present] (client)}
     {#if 'agent' in present}
       {@const label = presenceLabel(present)}

@@ -12,6 +12,7 @@
   import { canManageAccess, copyLink, entryMenuItems, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { exportToFile } from '../lib/exporting'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { menuKeys, openMenu } from '../lib/menu'
   import { navigation } from '../lib/navigation.svelte'
@@ -29,19 +30,19 @@
   import PdfExportDialog from './PdfExportDialog.svelte'
   import ShareDialog from './ShareDialog.svelte'
 
-  const LABELS: Record<EntryMenuItem, string> = {
-    'new-page': 'New Page beneath…',
-    'new-folder': 'New Folder beneath…',
-    rename: 'Rename…',
-    move: 'Move…',
-    access: 'Access…',
-    'import-markdown': 'Import Markdown…',
-    'import-confluence': 'Import from Confluence…',
-    'copy-link': 'Copy link',
-    share: 'Share…',
-    'export-pdf': 'Export as PDF…',
-    'export-markdown': 'Export as Markdown',
-    trash: 'Move to Trash',
+  const LABELS: Record<EntryMenuItem, MessageKey> = {
+    'new-page': 'entry_menu.new_page',
+    'new-folder': 'entry_menu.new_folder',
+    rename: 'entry_menu.rename',
+    move: 'entry_menu.move',
+    access: 'entry_menu.access',
+    'import-markdown': 'entry_menu.import_markdown',
+    'import-confluence': 'entry_menu.import_confluence',
+    'copy-link': 'entry_menu.copy_link',
+    share: 'entry_menu.share',
+    'export-pdf': 'entry_menu.export_pdf',
+    'export-markdown': 'entry_menu.export_markdown',
+    trash: 'entry_menu.trash',
   }
 
   const { onclose }: { /** Called when the menu closes, however it closes. */ onclose?: () => void } = $props()
@@ -56,11 +57,11 @@
   let pdfDialog: PdfExportDialog
   let confluenceDialog: ConfluenceImportDialog
   type DialogPurpose = Exclude<EntryMenuItem, 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
-  /** What the dialog asks for, what its button says, and what it creates. */
-  const DIALOGS: Record<DialogPurpose, { label: (title: string) => string; action: string; kind?: Kind }> = {
-    'new-page': { label: title => `Title of the new Page beneath ${title}`, action: 'Create Page', kind: 'page' },
-    'new-folder': { label: title => `Title of the new Folder beneath ${title}`, action: 'Create Folder', kind: 'folder' },
-    rename: { label: title => `New title of ${title}`, action: 'Rename' },
+  /** What the dialog asks for (its value is the Entry's title), what its button says, and what it creates. */
+  const DIALOGS: Record<DialogPurpose, { label: MessageKey; action: MessageKey; kind?: Kind }> = {
+    'new-page': { label: 'entry_menu.new_page_label', action: 'entry_menu.create_page', kind: 'page' },
+    'new-folder': { label: 'entry_menu.new_folder_label', action: 'entry_menu.create_folder', kind: 'folder' },
+    rename: { label: 'entry_menu.rename_label', action: 'common.rename' },
   }
   let dialogPurpose = $state<DialogPurpose>('new-page')
   const shownDialog = $derived(DIALOGS[dialogPurpose])
@@ -131,7 +132,7 @@
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {
-      reportFailure(caught, 'The change was saved, but the tree could not be loaded again. Reload the page to see it.')
+      reportFailure(caught, t('common.tree_not_reloaded'))
     }
     if (created?.kind === 'page') router.navigate(pageAddress(created.id, created.title))
   }
@@ -152,7 +153,7 @@
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {
-      reportFailure(caught, 'The import was saved, but the tree could not be loaded again. Reload the page to see it.')
+      reportFailure(caught, t('entry_menu.import_tree_not_reloaded'))
     }
   }
 
@@ -165,11 +166,11 @@
         try {
           await navigation.loadTree(area.id)
         } catch (caught) {
-          reportFailure(caught, 'The tree of this Area could not be loaded again. Reload the page to see the change.')
+          reportFailure(caught, t('entry_menu.area_tree_not_reloaded'))
         }
       })
     } catch (caught) {
-      reportFailure(caught, `${entry.title} could not be moved to the Trash. Try again.`)
+      reportFailure(caught, t('entry_menu.not_trashed', { title: entry.title }))
       return
     }
     if (onScreen) router.navigate(areaAddress(area.id, area.name))
@@ -180,7 +181,7 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={target ? `Actions for ${target.entry.title}` : 'Actions'}
+  aria-label={target ? t('entry_menu.actions_for', { title: target.entry.title }) : t('entry_menu.actions')}
   popover
   bind:this={menu}
   onkeydown={menuKeys}
@@ -190,7 +191,7 @@
     {#if index > 0 && groupOf(item) !== groupOf(items[index - 1])}
       <hr />
     {/if}
-    <button type="button" class="menu-item" role="menuitem" onclick={() => choose(item)}>{LABELS[item]}</button>
+    <button type="button" class="menu-item" role="menuitem" onclick={() => choose(item)}>{t(LABELS[item])}</button>
   {/each}
 </div>
 
@@ -204,7 +205,7 @@
 
 <ConfluenceImportDialog bind:this={confluenceDialog} />
 
-<NameDialog bind:this={dialog} label={shownDialog.label(target?.entry.title ?? '')} action={shownDialog.action} onsubmit={submit} />
+<NameDialog bind:this={dialog} label={t(shownDialog.label, { title: target?.entry.title ?? '' })} action={t(shownDialog.action)} onsubmit={submit} />
 
 <style>
   .menu {

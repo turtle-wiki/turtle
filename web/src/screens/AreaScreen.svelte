@@ -31,17 +31,17 @@
   import { exportToFile } from '../lib/exporting'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { reportFailure } from '../lib/toasts'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { UNDO_DURATION } from '../lib/trash'
   import { createEntry } from '../lib/tree'
   import { collapsed, ui } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
-  const ROLE_SENTENCES: Record<Role, string> = {
-    read: 'Your Role here is Read: you can read this Area.',
-    write: 'Your Role here is Write: you can read and change this Area.',
-    admin: 'Your Role here is Admin: you can change this Area and its Grants.',
+  const ROLE_SENTENCES: Record<Role, MessageKey> = {
+    read: 'area_screen.role_read',
+    write: 'area_screen.role_write',
+    admin: 'area_screen.role_admin',
   }
-  const PARTIAL_SENTENCE = 'You have access to some Pages and Folders of this Area: those listed here.'
 
   // The screen is created anew for every Area, so the ID never changes underneath it.
   const props: { id: string } = $props()
@@ -76,7 +76,7 @@
     } catch (caught) {
       // Access may have been lost in the meantime; that looks like any other missing Area.
       if (caught instanceof OperationError && caught.kind === 'not_found') missing = true
-      else toast.error('The change was saved, but the tree could not be loaded again. Reload the page to see it.')
+      else toast.error(t('common.tree_not_reloaded'))
     }
   }
 
@@ -86,7 +86,7 @@
   }
 
   $effect(() => {
-    if (area) document.title = `${area.name} · Turtle`
+    if (area) document.title = t('document.title', { screen: area.name })
   })
 
   $effect(() => {
@@ -121,31 +121,31 @@
     if (!area) return
     const { name } = area
     const yes = await ask({
-      title: `Delete ${name}?`,
-      message: `${name} and everything in it leave the sidebar of everyone. A Workspace Admin can restore it for 30 days, then it is gone for good.`,
-      action: 'Delete Area',
+      title: t('area_screen.delete_title', { name }),
+      message: t('area_screen.delete_message', { name }),
+      action: t('area_screen.delete_action'),
       destructive: true,
     })
     if (!yes) return
     try {
       await call('delete_area', { id })
     } catch (caught) {
-      reportFailure(caught, `${name} could not be deleted. Try again.`)
+      reportFailure(caught, t('area_screen.delete_failed', { name }))
       return
     }
     await navigation.refreshAreas()
     router.navigate('/')
-    toast(`Deleted ${name}`, {
+    toast(t('area_screen.deleted', { name }), {
       duration: UNDO_DURATION,
       action: {
-        label: 'Undo',
+        label: t('area_screen.undo'),
         onClick: async () => {
           try {
             const restored = await call('restore_area', { id })
             await navigation.refreshAreas()
             router.navigate(areaAddress(restored.id, restored.name))
           } catch (caught) {
-            reportFailure(caught, `${name} could not be restored. A Workspace Admin can restore it from the settings.`)
+            reportFailure(caught, t('area_screen.restore_failed', { name }))
           }
         },
       },
@@ -199,7 +199,7 @@
 {:else}
   <main>
     {#if loadFailed}
-      <p class="sub">This Area could not be loaded. Reload the page to try again.</p>
+      <p class="sub">{t('area_screen.load_failed')}</p>
     {:else if area}
       <div class="head">
         <div class="name">
@@ -209,58 +209,58 @@
         <div class="actions">
           {#if writable}
             <button type="button" class="btn primary" onclick={() => newPageDialog?.open()}>
-              <Icon name="plus" size={14} /> New Page
+              <Icon name="plus" size={14} /> {t('area_screen.new_page')}
             </button>
           {/if}
           <button
             type="button"
             class="btn icon-only"
-            title="More"
-            aria-label="More for {area.name}"
+            title={t('area_screen.more')}
+            aria-label={t('area_screen.more_for', { name: area.name })}
             aria-haspopup="menu"
             onclick={event => openMenu(moreMenu, event.currentTarget)}
           >
             <Icon name="more" size={16} />
           </button>
-          <div class="menu" role="menu" tabindex="-1" aria-label="More for {area.name}" popover bind:this={moreMenu} onkeydown={menuKeys}>
+          <div class="menu" role="menu" tabindex="-1" aria-label={t('area_screen.more_for', { name: area.name })} popover bind:this={moreMenu} onkeydown={menuKeys}>
             <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && pdfDialog?.open(id, undefined, area.name))}>
-              Export as PDF
+              {t('area_screen.export_pdf')}
             </button>
             {#if !session.reader}
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && exportToFile({ area_id: id }, area.name))}>
-                Export as Markdown
+                {t('area_screen.export_markdown')}
               </button>
             {/if}
             {#if writable}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importIntoArea)}>Import Markdown</button>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importIntoArea)}>{t('area_screen.import_markdown')}</button>
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(importConfluenceIntoArea)}>
-                Import from Confluence…
+                {t('area_screen.import_confluence')}
               </button>
             {/if}
             {#if !session.reader}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>Imports</button>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>{t('area_screen.imports')}</button>
             {/if}
             {#if shares}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && shareDialog?.open(area))}>Share…</button>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && shareDialog?.open(area))}>{t('area_screen.share')}</button>
             {/if}
             {#if area.role === 'admin' && !area.personal}
               <hr />
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>Rename</button>
-              <button type="button" class="menu-item destructive" role="menuitem" onclick={() => fromMenu(deleteArea)}>Delete Area…</button>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>{t('common.rename')}</button>
+              <button type="button" class="menu-item destructive" role="menuitem" onclick={() => fromMenu(deleteArea)}>{t('area_screen.delete_menu')}</button>
             {/if}
           </div>
         </div>
       </div>
       {#if area.personal}
-        <p class="sub">Only you can see this Area. To share Pages, create them in another Area.</p>
+        <p class="sub">{t('area_screen.personal')}</p>
       {:else if session.reader}
-        <p class="sub">Anyone can read this Area. Sign in to change it.</p>
+        <p class="sub">{t('area_screen.reader')}</p>
       {:else}
-        <p class="sub">{area.partial ? PARTIAL_SENTENCE : ROLE_SENTENCES[area.role]}</p>
+        <p class="sub">{t(area.partial ? 'area_screen.partial' : ROLE_SENTENCES[area.role])}</p>
       {/if}
 
       {#if entries && entries.length > 0}
-        <ul class="entries" aria-label="Pages and Folders at the top of {area.name}">
+        <ul class="entries" aria-label={t('area_screen.entries_label', { name: area.name })}>
           {#each entries as entry (entry.id)}
             <li class:menu-open={menuFor === entry.id} oncontextmenu={event => openFromRow(event, trigger => showMenu(entry, trigger))}>
               {#if entry.kind === 'page'}
@@ -281,10 +281,10 @@
         </ul>
       {:else if entries}
         <div class="empty">
-          <p>This Area has no Pages yet.</p>
+          <p>{t('area_screen.empty')}</p>
           {#if writable}
             <button type="button" class="btn primary" onclick={() => newPageDialog?.open()}>
-              <Icon name="plus" size={14} /> Create the first Page
+              <Icon name="plus" size={14} /> {t('area_screen.create_first')}
             </button>
           {/if}
         </div>
@@ -307,11 +307,11 @@
   <ShareDialog bind:this={shareDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
   <ConfluenceImportDialog bind:this={confluenceDialog} />
-  <NameDialog bind:this={renameDialog} label="Name of the Area" action="Rename" onsubmit={rename} />
+  <NameDialog bind:this={renameDialog} label={t('area_screen.name_label')} action={t('common.rename')} onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}
-    label={entries?.length ? `Title of the new Page in ${area?.name}` : 'Title of the first Page'}
-    action="Create Page"
+    label={entries?.length ? t('area_screen.new_page_title', { name: area?.name ?? '' }) : t('area_screen.first_page_title')}
+    action={t('area_screen.create_page')}
     onsubmit={createPage}
   />
 {/if}

@@ -2,6 +2,7 @@
   /* Every result for a query. The query lives in the address, so a search can be shared. */
   import SearchField from '../components/SearchField.svelte'
   import SearchResults from '../components/SearchResults.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { liveSearch } from '../lib/liveSearch.svelte'
   import { router } from '../lib/router.svelte'
   import { searchAddress } from '../lib/routes'
@@ -28,7 +29,7 @@
   const search = liveSearch(() => ({ query, limit: MOST }))
 
   $effect(() => {
-    document.title = 'Search · Turtle'
+    document.title = t('document.title', { screen: t('search_screen.title') })
   })
 </script>
 
@@ -47,11 +48,11 @@
     {@const results = search.results}
     <p class="count" role="status">
       {#if results.length === 0}
-        Nothing matches “{search.answered}”.
+        {t('search_screen.nothing_matches', { query: search.answered })}
       {:else if search.more}
-        The {results.length} best results for “{search.answered}”. Make the query more specific to find the rest.
+        {t('search_screen.best_results', { count: results.length, query: search.answered })}
       {:else}
-        {results.length} {results.length === 1 ? 'result' : 'results'} for “{search.answered}”
+        {t('search_screen.result_count', { count: results.length, query: search.answered })}
       {/if}
     </p>
     <SearchResults {results} />

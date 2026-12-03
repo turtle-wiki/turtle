@@ -36,6 +36,11 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add("sign_out", "Ends the caller's session.", sign_out)
         .browser_only = true;
+    catalogue.add(
+        "set_language",
+        "Sets the language the web app shows the caller, a Member or Guest, in every browser they sign in with; null follows the browser again. Content such as Page titles is never translated.",
+        set_language,
+    );
 }
 
 /// Input of operations that need none.
@@ -63,6 +68,10 @@ pub struct Session {
     pub sends_mail: bool,
     /// The signed-in Member, if anyone is signed in.
     pub member: Option<Member>,
+    /// The language the signed-in Member chose for the web app; null when
+    /// nobody is signed in or they follow their browser.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<InterfaceLanguage>,
     /// The standalone Agent calling through one of its Tokens, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<CallingAgent>,
@@ -83,6 +92,39 @@ pub struct Session {
     /// can refuse a larger one before sending it. Told only to those signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<Limits>,
+}
+
+/// A language the web app can be shown in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InterfaceLanguage {
+    /// English, the language the web app is written in.
+    En,
+    /// German.
+    De,
+}
+
+impl InterfaceLanguage {
+    fn code(self) -> &'static str {
+        match self {
+            InterfaceLanguage::En => "en",
+            InterfaceLanguage::De => "de",
+        }
+    }
+
+    fn from_code(code: &str) -> Option<InterfaceLanguage> {
+        match code {
+            "en" => Some(InterfaceLanguage::En),
+            "de" => Some(InterfaceLanguage::De),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct LanguageChoice {
+    /// The language to show; null to follow the browser.
+    pub language: Option<InterfaceLanguage>,
 }
 
 /// The largest files this Turtle accepts, which whoever runs it sets.
@@ -157,10 +199,15 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
             )?,
         ),
     };
+    let language = match principal {
+        Principal::Member { id, .. } => chosen_language(&db, id)?,
+        _ => None,
+    };
     Ok(Session {
         setup_required: !any_member_exists(&db)?,
         sends_mail: core.mailer().is_some(),
         member,
+        language,
         agent,
         demo: core.demo().map(|settings| demo_for_everyone(core, &db, settings)).transpose()?,
         public: core.is_public(),
@@ -170,6 +217,20 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
             .then(|| Limits { attachment_bytes: core.attachment_limit(), import_bytes: core.import_limit() }),
     }
     .into())
+}
+
+fn chosen_language(db: &Connection, member_id: &str) -> rusqlite::Result<Option<InterfaceLanguage>> {
+    let code: Option<String> = db.query_row("SELECT language FROM members WHERE id = ?1", [member_id], |row| row.get(0))?;
+    Ok(code.as_deref().and_then(InterfaceLanguage::from_code))
+}
+
+pub fn set_language(core: &Core, principal: &Principal, input: LanguageChoice) -> OpResult<Session> {
+    let id = super::areas::signed_in_member(principal, "An Agent has no language of its own to choose.")?;
+    core.db().execute(
+        "UPDATE members SET language = ?2 WHERE id = ?1",
+        rusqlite::params![id, input.language.map(InterfaceLanguage::code)],
+    )?;
+    get_session(core, principal, Nothing {})
 }
 
 /// What a Demo says. The demo Member's email and password are shown only
@@ -462,6 +523,7 @@ mod tests {
                 setup_required: true,
                 sends_mail: false,
                 member: None,
+                language: None,
                 agent: None,
                 demo: None,
                 public: false,
@@ -482,6 +544,33 @@ mod tests {
         assert_eq!(after.member, Some(created.output));
         assert_eq!(after.agent, None);
         assert_eq!(after.demo, None);
+    }
+
+    #[test]
+    fn a_member_chooses_a_language_that_follows_them_and_can_follow_the_browser_again() {
+        let core = fresh();
+        let created = create_first_account(&core, &Principal::Anonymous, ada()).unwrap();
+        let ada = signed_in(&core, &created);
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.language, None);
+
+        let chosen = set_language(&core, &ada, LanguageChoice { language: Some(InterfaceLanguage::De) }).unwrap();
+        assert_eq!(chosen.output.language, Some(InterfaceLanguage::De));
+
+        // Another browser signs in to a new session and finds the choice.
+        let credentials = Credentials { email: "ada@example.org".into(), password: "correct horse battery".into() };
+        let elsewhere = signed_in(&core, &sign_in(&core, &Principal::Anonymous, None, credentials).unwrap());
+        assert_eq!(get_session(&core, &elsewhere, Nothing {}).unwrap().output.language, Some(InterfaceLanguage::De));
+        assert_eq!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.language, None);
+
+        set_language(&core, &elsewhere, LanguageChoice { language: None }).unwrap();
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.language, None);
+    }
+
+    #[test]
+    fn someone_not_signed_in_has_no_language_to_choose() {
+        let core = fresh();
+        let refused = set_language(&core, &Principal::Anonymous, LanguageChoice { language: Some(InterfaceLanguage::De) }).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
     }
 
     #[test]

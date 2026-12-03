@@ -3,6 +3,7 @@
  * a toast that offers to undo it.
  */
 import { toast } from 'svelte-sonner'
+import { t } from './i18n.svelte'
 import { call } from './ops'
 import type { Area, Author, Entry, TrashEntry } from './operations.gen'
 import { authorName } from './versions'
@@ -12,12 +13,12 @@ export const UNDO_DURATION = 10_000
 
 /** How many days are left before something is removed for good. */
 export function daysLeft(days: number): string {
-  return days <= 1 ? 'Last day' : `${days} days left`
+  return days <= 1 ? t('trash.last_day') : t('trash.days_left', { days })
 }
 
 /** Who deleted something; Turtle no longer names them once they are gone. */
 export function deletedBy(author: Author | null | undefined): string {
-  return `Deleted by ${author ? authorName(author) : 'someone no longer here'}`
+  return author ? t('trash.deleted_by', { name: authorName(author) }) : t('trash.deleted_by_someone')
 }
 
 /** Whether the days left are few enough to be marked. */
@@ -27,9 +28,9 @@ export function endsSoon(days: number): boolean {
 
 /** Where a deleted Entry was, and where restoring puts it when that place is gone too. */
 export function whereItWas(entry: Pick<TrashEntry, 'was_beneath' | 'restores_to_top'>, areaName: string): string {
-  if (entry.was_beneath.length === 0) return `Was at the top of ${areaName}`
-  const was = `Was in ${entry.was_beneath.join(' / ')}`
-  return entry.restores_to_top ? `${was}, which is in the Trash too. Restores to the top of ${areaName}.` : was
+  if (entry.was_beneath.length === 0) return t('trash.was_at_top', { area: areaName })
+  const path = entry.was_beneath.join(' / ')
+  return entry.restores_to_top ? t('trash.was_in_trashed', { path, area: areaName }) : t('trash.was_in', { path })
 }
 
 /**
@@ -40,17 +41,17 @@ export function whereItWas(entry: Pick<TrashEntry, 'was_beneath' | 'restores_to_
 export async function moveToTrash(entry: Entry, area: Area, changed: () => void | Promise<void>) {
   await call('move_to_trash', { id: entry.id })
   await changed()
-  toast(`Moved ${entry.title} to the Trash`, {
-    description: entry.children.length > 0 ? 'With everything beneath it.' : undefined,
+  toast(t('trash.moved', { title: entry.title }), {
+    description: entry.children.length > 0 ? t('trash.with_everything_beneath') : undefined,
     duration: UNDO_DURATION,
     action: {
-      label: 'Undo',
+      label: t('trash.undo'),
       onClick: async () => {
         try {
           await call('restore_from_trash', { id: entry.id })
           await changed()
         } catch {
-          toast.error(`${entry.title} could not be restored here. Restore it from the Trash of ${area.name}.`)
+          toast.error(t('trash.not_restored_here', { title: entry.title, area: area.name }))
         }
       },
     },

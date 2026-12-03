@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import Field from '../components/Field.svelte'
   import { call } from '../lib/ops'
@@ -10,7 +11,7 @@
   let password = $state('')
 
   $effect(() => {
-    document.title = 'Set up · Turtle'
+    document.title = t('document.title', { screen: t('setup.title') })
   })
 
   async function createAccount() {
@@ -20,18 +21,18 @@
 </script>
 
 <AccountForm
-  heading="Welcome to Turtle"
-  intro="Create the first account. It becomes the Workspace Admin, who invites everyone else."
-  submitLabel="Create account"
+  heading={t('setup.heading')}
+  intro={t('setup.intro')}
+  submitLabel={t('account.create')}
   onsubmit={createAccount}
 >
-  <Field label="Name" autocomplete="name" bind:value={name} />
-  <Field label="Email address" type="email" autocomplete="email" bind:value={email} />
+  <Field label={t('account.name')} autocomplete="name" bind:value={name} />
+  <Field label={t('account.email')} type="email" autocomplete="email" bind:value={email} />
   <Field
-    label="Password"
+    label={t('account.password')}
     type="password"
     autocomplete="new-password"
-    hint="At least 10 characters."
+    hint={t('account.password_hint')}
     bind:value={password}
   />
 </AccountForm>

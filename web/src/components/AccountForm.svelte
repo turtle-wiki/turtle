@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { Attempt } from '../lib/attempt.svelte'
+  import BrowserLanguageChoice from './BrowserLanguageChoice.svelte'
   import Logo from './Logo.svelte'
 
   const {
@@ -47,5 +48,6 @@
       {/if}
       <button type="submit" class="btn" class:primary={!quietSubmit} disabled={attempt.busy}>{submitLabel}</button>
     </form>
+    <BrowserLanguageChoice />
   </div>
 </main>

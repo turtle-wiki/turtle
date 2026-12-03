@@ -1,6 +1,7 @@
 <script lang="ts">
   import TokenManager from '../components/TokenManager.svelte'
   import { ask } from '../lib/confirm.svelte'
+  import { locale, t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { AgentEntry } from '../lib/operations.gen'
 
@@ -19,12 +20,12 @@
     .catch(caught => {
       loadError =
         caught instanceof OperationError && caught.kind === 'not_permitted'
-          ? 'Only a Workspace Admin can manage Agents.'
-          : 'The Agents could not be loaded. Reload the page to try again.'
+          ? t('agents_screen.not_permitted')
+          : t('agents_screen.load_failed')
     })
 
   $effect(() => {
-    document.title = 'Agents · Turtle'
+    document.title = t('document.title', { screen: t('agents_screen.title') })
   })
 
   /** Runs an operation, showing what went wrong if it fails. */
@@ -34,7 +35,7 @@
     try {
       await run()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -43,7 +44,7 @@
   /** Puts a new or changed Agent into the list, kept in order of name. */
   function changed(entry: AgentEntry) {
     const others = (agents ?? []).filter(known => known.id !== entry.id)
-    agents = [...others, entry].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+    agents = [...others, entry].sort((a, b) => a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }))
   }
 
   function create(event: SubmitEvent) {
@@ -68,9 +69,9 @@
 
   async function deactivate(agent: AgentEntry) {
     const sure = await ask({
-      title: `Deactivate ${agent.name}?`,
-      message: 'Its Tokens stop working at once.',
-      action: 'Deactivate',
+      title: t('agents_screen.deactivate_title', { name: agent.name }),
+      message: t('agents_screen.deactivate_message'),
+      action: t('agents_screen.deactivate'),
       destructive: true,
     })
     if (!sure) return
@@ -82,17 +83,17 @@
 </script>
 
 <main class="screen">
-  <h1>Agents</h1>
+  <h1>{t('agents_screen.title')}</h1>
   <p class="lede">
-    A standalone Agent acts with its own name and Tokens, not as any person. Admins of an Area give it a Role there like a Member;
-    a Role given to all Members does not include it.
+    {t('agents_screen.lede')}
   </p>
   {#if loadError}
     <p class="muted">{loadError}</p>
   {:else if agents !== null}
     <form class="controls" onsubmit={create}>
-      <input class="input grow" aria-label="Name of the new Agent" placeholder="Name, e.g. Release notes writer" required autocomplete="off" bind:value={name} />
-      <button type="submit" class="btn primary" disabled={busy}>Create Agent</button>
+      <input class="input grow" aria-label={t('agents_screen.new_name_label')}
+        placeholder={t('agents_screen.new_name_placeholder')} required autocomplete="off" bind:value={name} />
+      <button type="submit" class="btn primary" disabled={busy}>{t('agents_screen.create')}</button>
     </form>
 
     {#if error}
@@ -100,21 +101,21 @@
     {/if}
 
     {#if agents.length === 0}
-      <p class="muted section">There are no Agents yet.</p>
+      <p class="muted section">{t('agents_screen.none_yet')}</p>
     {:else}
       <ul class="list section">
         {#each agents as agent (agent.id)}
           <li class:inactive={!agent.active}>
             {#if renaming?.id === agent.id}
               <form class="controls" onsubmit={rename}>
-                <input class="input grow" aria-label="New name of {agent.name}" required autocomplete="off" bind:value={renaming.name} />
-                <button type="submit" class="btn primary" disabled={busy}>Save</button>
-                <button type="button" class="btn" onclick={() => (renaming = null)}>Cancel</button>
+                <input class="input grow" aria-label={t('agents_screen.rename_label', { name: agent.name })} required autocomplete="off" bind:value={renaming.name} />
+                <button type="submit" class="btn primary" disabled={busy}>{t('common.save')}</button>
+                <button type="button" class="btn" onclick={() => (renaming = null)}>{t('common.cancel')}</button>
               </form>
             {:else}
               <div class="item">
                 <span class="item-name">{agent.name}</span>
-                <small class="hint">{agent.active ? 'Agent' : 'Agent · Deactivated'}</small>
+                <small class="hint">{t(agent.active ? 'agents_screen.agent' : 'agents_screen.agent_deactivated')}</small>
               </div>
               {#if agent.active}
                 <div class="controls">
@@ -124,10 +125,10 @@
                     aria-expanded={openTokens === agent.id}
                     onclick={() => (openTokens = openTokens === agent.id ? null : agent.id)}
                   >
-                    Tokens
+                    {t('agents_screen.tokens')}
                   </button>
-                  <button type="button" class="btn" disabled={busy} onclick={() => (renaming = { id: agent.id, name: agent.name })}>Rename</button>
-                  <button type="button" class="btn" disabled={busy} onclick={() => deactivate(agent)}>Deactivate</button>
+                  <button type="button" class="btn" disabled={busy} onclick={() => (renaming = { id: agent.id, name: agent.name })}>{t('common.rename')}</button>
+                  <button type="button" class="btn" disabled={busy} onclick={() => deactivate(agent)}>{t('agents_screen.deactivate')}</button>
                 </div>
               {/if}
             {/if}

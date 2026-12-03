@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte'
+
 /**
  * How a person appears to the others on a Page: their name, and which of the
  * colours people are told apart by is theirs, from 1 to PERSON_COLORS. The
@@ -19,7 +21,7 @@ export type Present = Person | { name: string; agent: true; member?: string }
  * Agent as one.
  */
 export function presenceLabel(present: { name: string; agent: true; member?: string }): string {
-  return present.member ? `${present.member} via ${present.name}` : `${present.name} (Agent)`
+  return present.member ? t('person.via', { member: present.member, agent: present.name }) : t('person.agent', { name: present.name })
 }
 
 /** How many --color-person-* tokens there are. */

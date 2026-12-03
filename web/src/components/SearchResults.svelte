@@ -1,6 +1,7 @@
 <script lang="ts">
   /* Search results: the title, where the Page sits, and the Snippet with the words that matched. */
   import { cubicOut } from 'svelte/easing'
+  import { t } from '../lib/i18n.svelte'
   import { dur } from '../lib/motion'
   import type { SearchResult } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
@@ -49,7 +50,7 @@
   }
 </script>
 
-<ul class:compact id={listbox} role={listbox ? 'listbox' : undefined} aria-label="Search results">
+<ul class:compact id={listbox} role={listbox ? 'listbox' : undefined} aria-label={t('search_results.label')}>
   {#each results as result, index (result.page_id)}
     {@const address = pageAddress(result.page_id, result.title)}
     <li

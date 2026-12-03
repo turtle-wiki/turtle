@@ -6,10 +6,12 @@
 import type { Editor } from '@tiptap/core'
 import type { IconName } from '../components/Icon.svelte'
 import { CALLOUT_KINDS, CALLOUT_LABELS } from './callout'
+import { t } from './i18n.svelte'
 
 export type Format = {
   id: string
-  label: string
+  /** In the language shown: a getter, so it follows a change of language. */
+  readonly label: string
   icon: IconName
   /** Shown with the label in the tooltip. */
   shortcut?: string
@@ -26,11 +28,18 @@ export function shortcut(combo: string): string {
   return combo.replace('Mod', '⌘').replace('Alt', '⌥').replace('Shift', '⇧').replaceAll('+', '')
 }
 
+/*
+ * The labels are getters: the lists are made once, and a getter takes the
+ * text from the catalogue each time it is shown.
+ */
+
 /** The kind of paragraph the cursor is in; exactly one applies at a time. */
 export const STYLES: Format[] = [
   {
     id: 'text',
-    label: 'Text',
+    get label() {
+      return t('format.text')
+    },
     icon: 'text',
     shortcut: shortcut('Mod+Alt+0'),
     active: e => e.isActive('paragraph'),
@@ -38,7 +47,9 @@ export const STYLES: Format[] = [
   },
   ...([1, 2, 3] as const).map(level => ({
     id: `h${level}`,
-    label: `Heading ${level}`,
+    get label() {
+      return t('format.heading', { level })
+    },
     icon: `h${level}` as IconName,
     shortcut: shortcut(`Mod+Alt+${level}`),
     active: (e: Editor) => e.isActive('heading', { level }),
@@ -50,7 +61,9 @@ export const STYLES: Format[] = [
 export const MARKS: Format[] = [
   {
     id: 'bold',
-    label: 'Bold',
+    get label() {
+      return t('format.bold')
+    },
     icon: 'bold',
     shortcut: shortcut('Mod+B'),
     active: e => e.isActive('bold'),
@@ -58,7 +71,9 @@ export const MARKS: Format[] = [
   },
   {
     id: 'italic',
-    label: 'Italic',
+    get label() {
+      return t('format.italic')
+    },
     icon: 'italic',
     shortcut: shortcut('Mod+I'),
     active: e => e.isActive('italic'),
@@ -66,7 +81,9 @@ export const MARKS: Format[] = [
   },
   {
     id: 'strike',
-    label: 'Strikethrough',
+    get label() {
+      return t('format.strike')
+    },
     icon: 'strike',
     shortcut: shortcut('Mod+Shift+S'),
     active: e => e.isActive('strike'),
@@ -74,7 +91,9 @@ export const MARKS: Format[] = [
   },
   {
     id: 'code',
-    label: 'Code',
+    get label() {
+      return t('format.code')
+    },
     icon: 'code',
     shortcut: shortcut('Mod+E'),
     active: e => e.isActive('code'),
@@ -85,7 +104,9 @@ export const MARKS: Format[] = [
 export const LISTS: Format[] = [
   {
     id: 'bullets',
-    label: 'Bulleted list',
+    get label() {
+      return t('format.bulleted_list')
+    },
     icon: 'bullets',
     shortcut: shortcut('Mod+Shift+8'),
     active: e => e.isActive('bulletList'),
@@ -93,7 +114,9 @@ export const LISTS: Format[] = [
   },
   {
     id: 'numbers',
-    label: 'Numbered list',
+    get label() {
+      return t('format.numbered_list')
+    },
     icon: 'numbers',
     shortcut: shortcut('Mod+Shift+7'),
     active: e => e.isActive('orderedList'),
@@ -101,7 +124,9 @@ export const LISTS: Format[] = [
   },
   {
     id: 'tasks',
-    label: 'Task list',
+    get label() {
+      return t('format.task_list')
+    },
     icon: 'tasks',
     shortcut: shortcut('Mod+Shift+9'),
     active: e => e.isActive('taskList'),
@@ -112,7 +137,9 @@ export const LISTS: Format[] = [
 /** The kinds of callout; the one the cursor is in applies, and choosing it again takes the callout away. */
 export const CALLOUTS: Format[] = CALLOUT_KINDS.map(kind => ({
   id: `callout-${kind}`,
-  label: CALLOUT_LABELS[kind],
+  get label() {
+    return t(CALLOUT_LABELS[kind])
+  },
   icon: 'callout',
   active: (e: Editor) => e.isActive('callout', { kind }),
   run: (e: Editor) => e.chain().focus().toggleCallout(kind).run(),
@@ -121,7 +148,9 @@ export const CALLOUTS: Format[] = CALLOUT_KINDS.map(kind => ({
 export const BLOCKS: Format[] = [
   {
     id: 'quote',
-    label: 'Quote',
+    get label() {
+      return t('format.quote')
+    },
     icon: 'quote',
     shortcut: shortcut('Mod+Shift+B'),
     active: e => e.isActive('blockquote'),
@@ -129,7 +158,9 @@ export const BLOCKS: Format[] = [
   },
   {
     id: 'codeblock',
-    label: 'Code block',
+    get label() {
+      return t('format.code_block')
+    },
     icon: 'codeblock',
     shortcut: shortcut('Mod+Alt+C'),
     active: e => e.isActive('codeBlock'),
@@ -137,7 +168,9 @@ export const BLOCKS: Format[] = [
   },
   {
     id: 'rule',
-    label: 'Divider',
+    get label() {
+      return t('format.divider')
+    },
     icon: 'rule',
     run: e => e.chain().focus().setHorizontalRule().run(),
   },

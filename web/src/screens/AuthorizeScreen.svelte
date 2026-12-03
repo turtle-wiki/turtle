@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import Logo from '../components/Logo.svelte'
-  import { connectionRequest } from '../lib/connect'
+  import { connectionRequest, pieces } from '../lib/connect'
+  import { t } from '../lib/i18n.svelte'
   import type { Area, ConnectionRequest } from '../lib/operations.gen'
   import { call, OperationError } from '../lib/ops'
   import { session } from '../lib/session.svelte'
@@ -26,13 +27,13 @@
   /** The limits chosen, in a few words, so they show while "Limit access" is closed. */
   const limits = $derived(
     [
-      asking?.asks_to_change && onlyReading ? 'only reading' : null,
-      limitAreas ? `${chosenAreas.length} ${chosenAreas.length === 1 ? 'Area' : 'Areas'}` : null,
+      asking?.asks_to_change && onlyReading ? t('authorize_screen.limit_only_reading') : null,
+      limitAreas ? t('authorize_screen.limit_areas', { count: chosenAreas.length }) : null,
     ].filter(Boolean),
   )
 
   $effect(() => {
-    document.title = 'Connect an app · Turtle'
+    document.title = t('document.title', { screen: t('authorize_screen.title') })
   })
 
   Promise.all([
@@ -43,7 +44,7 @@
       asking = found
       areas = areaList.areas
     })
-    .catch(caught => (error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'))
+    .catch(caught => (error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')))
 
   /** Sends the browser back to the app with the answer, which ends this page. */
   async function answer(allow: boolean) {
@@ -57,7 +58,7 @@
       })
       location.assign(redirect_to)
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
       busy = false
     }
   }
@@ -68,17 +69,16 @@
     <div>
       <strong class="wordmark"><Logo size="var(--size-mark)" />Turtle</strong>
       {#if asking}
-        <h1>{asking.app_name} wants to act as {session.member?.name} in Turtle</h1>
+        <h1>{t('authorize_screen.heading', { app: asking.app_name, member: session.member?.name ?? '' })}</h1>
         <p class="muted">
           {#if changes}
-            It can read and change everything you can{limitAreas ? ' in the Areas you chose' : ''}, and what it changes shows
-            as yours through {asking.app_name}.
+            {t(limitAreas ? 'authorize_screen.can_change_in_chosen' : 'authorize_screen.can_change', { app: asking.app_name })}
           {:else}
-            It can read everything you can{limitAreas ? ' in the Areas you chose' : ''}, and change nothing.
+            {t(limitAreas ? 'authorize_screen.can_read_in_chosen' : 'authorize_screen.can_read')}
           {/if}
         </p>
       {:else}
-        <h1>Connect an app</h1>
+        <h1>{t('authorize_screen.title')}</h1>
       {/if}
     </div>
     {#if error}
@@ -86,29 +86,33 @@
     {/if}
     {#if asking}
       <div class="notice">
-        <p>Your answer goes to <strong class="domain">{asking.redirect_domain}</strong>. Allow only if that is the app you are connecting.</p>
+        <p>
+          {#each pieces('authorize_screen.answer_goes_to', { domain: asking.redirect_domain }) as piece, index (index)}{#if piece.name}<strong
+                class="domain">{piece.text}</strong
+              >{:else}{piece.text}{/if}{/each}
+        </p>
       </div>
       <details class="limit">
         <summary>
-          Limit access
+          {t('authorize_screen.limit_access')}
           {#if limits.length > 0}<small class="hint">· {limits.join(', ')}</small>{/if}
         </summary>
         <div class="stack">
           {#if asking.asks_to_change}
             <label class="check">
               <input type="checkbox" bind:checked={onlyReading} />
-              Only reading: it can read but change nothing
+              {t('authorize_screen.only_reading')}
             </label>
           {:else}
-            <p class="hint">It asks only to read, so it can change nothing.</p>
+            <p class="hint">{t('authorize_screen.asks_only_to_read')}</p>
           {/if}
           <label class="check">
             <input type="checkbox" bind:checked={limitAreas} disabled={areas.length === 0} />
-            Only chosen Areas
+            {t('authorize_screen.only_chosen_areas')}
           </label>
           {#if limitAreas}
             <fieldset class="choices">
-              <legend>Areas it can reach</legend>
+              <legend>{t('authorize_screen.areas_it_can_reach')}</legend>
               {#each areas as area (area.id)}
                 <label class="check">
                   <input type="checkbox" value={area.id} bind:group={chosenAreas} />
@@ -120,12 +124,12 @@
         </div>
       </details>
       <div class="answer">
-        <button type="button" class="btn" disabled={busy} onclick={() => answer(false)}>Deny</button>
+        <button type="button" class="btn" disabled={busy} onclick={() => answer(false)}>{t('authorize_screen.deny')}</button>
         <button
           type="button"
           class="btn primary"
           disabled={busy || (limitAreas && chosenAreas.length === 0)}
-          onclick={() => answer(true)}>Allow</button
+          onclick={() => answer(true)}>{t('authorize_screen.allow')}</button
         >
       </div>
     {/if}

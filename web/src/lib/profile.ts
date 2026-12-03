@@ -1,3 +1,5 @@
+import { t } from './i18n.svelte'
+
 /**
  * The mark that stands in for a person's picture: the first letters of the
  * first and last word of their name. Letters are taken whole, so accented
@@ -24,8 +26,8 @@ export function pictureChanges(
 }
 
 /** What a Profile says about someone's standing: Guest, Workspace Admin, or nothing for a plain Member. */
-export function standing(profile: { guest: boolean; workspace_admin: boolean }): 'Guest' | 'Workspace Admin' | null {
-  if (profile.guest) return 'Guest'
-  if (profile.workspace_admin) return 'Workspace Admin'
+export function standing(profile: { guest: boolean; workspace_admin: boolean }): string | null {
+  if (profile.guest) return t('profile.guest')
+  if (profile.workspace_admin) return t('profile.workspace_admin')
   return null
 }

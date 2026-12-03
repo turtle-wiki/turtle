@@ -6,6 +6,7 @@
    * Admin of a Page or Folder with Grants of its own changes them.
    */
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { isAdminOfArea } from '../lib/entryMenu'
   import { call, OperationError } from '../lib/ops'
@@ -37,7 +38,7 @@
     try {
       await navigation.loadTree(target.area.id)
     } catch (caught) {
-      reportFailure(caught, 'The change was saved, but the tree could not be loaded again. Reload the page to see it.')
+      reportFailure(caught, t('common.tree_not_reloaded'))
     }
   }
 
@@ -50,7 +51,7 @@
       shown += 1
       await treeChanged()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -66,9 +67,9 @@
     if (!target) return
     const { entry, area } = target
     const yes = await ask({
-      title: `Restore the Inheritance of ${entry.title}?`,
-      message: `Its own Grants are removed. It and what is beneath it take the Grants of what is above it in ${area.name} again.`,
-      action: 'Restore Inheritance',
+      title: t('access_dialog.restore_title', { title: entry.title }),
+      message: t('access_dialog.restore_message', { area: area.name }),
+      action: t('access_dialog.restore'),
     })
     if (yes) await run(() => call('restore_inheritance', { entry_id: entry.id }), false)
   }
@@ -80,32 +81,28 @@
   }
 </script>
 
-<dialog bind:this={dialog} closedby="any" aria-label={target ? `Access to ${target.entry.title}` : 'Access'}>
+<dialog bind:this={dialog} closedby="any" aria-label={target ? t('access_dialog.heading', { title: target.entry.title }) : t('access_dialog.label')}>
   {#if target}
     <div class="dialog-body">
-      <p class="heading">Access to {target.entry.title}</p>
+      <p class="heading">{t('access_dialog.heading', { title: target.entry.title })}</p>
       {#if own}
-        <p class="muted">
-          It has Grants of its own: only those listed here can open it and what is beneath it. Admins of {target.area.name} always can.
-        </p>
+        <p class="muted">{t('access_dialog.own', { area: target.area.name })}</p>
         {#key shown}
           <Grants areaId={target.area.id} entryId={target.entry.id} onrolechange={lostAdmin} />
         {/key}
       {:else}
-        <p class="muted">
-          It inherits the Grants of what is above it in {target.area.name}. Breaking its Inheritance gives it Grants of its own, starting as a copy of those.
-        </p>
+        <p class="muted">{t('access_dialog.inherits', { area: target.area.name })}</p>
       {/if}
       {#if error}
         <p class="error" role="alert">{error}</p>
       {/if}
       <div class="dialog-actions">
         {#if adminOfArea && own}
-          <button type="button" class="btn" disabled={busy} onclick={restoreInheritance}>Restore Inheritance</button>
+          <button type="button" class="btn" disabled={busy} onclick={restoreInheritance}>{t('access_dialog.restore')}</button>
         {:else if adminOfArea}
-          <button type="button" class="btn" disabled={busy} onclick={breakInheritance}>Break Inheritance</button>
+          <button type="button" class="btn" disabled={busy} onclick={breakInheritance}>{t('access_dialog.break')}</button>
         {/if}
-        <button type="button" class="btn primary" onclick={() => dialog.close()}>Done</button>
+        <button type="button" class="btn primary" onclick={() => dialog.close()}>{t('common.done')}</button>
       </div>
     </div>
   {/if}

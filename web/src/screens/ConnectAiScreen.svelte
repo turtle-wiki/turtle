@@ -2,13 +2,15 @@
   import { tick } from 'svelte'
   import { toast } from 'svelte-sonner'
   import { ask } from '../lib/confirm.svelte'
+  import { pieces } from '../lib/connect'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import type { Connecting } from '../lib/operations.gen'
   import { call, OperationError } from '../lib/ops'
   import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
 
   $effect(() => {
-    document.title = 'Connect AI · Turtle'
+    document.title = t('document.title', { screen: t('connect_ai_screen.title') })
   })
 
   let connecting = $state<Connecting | null>(null)
@@ -24,10 +26,9 @@
   async function setConnectingAi(on: boolean) {
     if (!on) {
       const sure = await ask({
-        title: 'Turn off connecting AI?',
-        message:
-          'No AI client can connect to Turtle, and connected apps stop working for everyone until it is on again. Tokens made by hand keep working.',
-        action: 'Turn off',
+        title: t('connect_ai_screen.turn_off_title'),
+        message: t('connect_ai_screen.turn_off_message'),
+        action: t('connect_ai_screen.turn_off'),
         destructive: true,
       })
       if (!sure) return
@@ -38,17 +39,17 @@
       await call('set_connecting_ai', { on })
       connecting = await call('describe_connecting', {})
     } catch (caught) {
-      switchError = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      switchError = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       switching = false
     }
   }
 
-  const CLIENTS = [
-    { id: 'claude', label: 'Claude' },
-    { id: 'claude-code', label: 'Claude Code' },
-    { id: 'other', label: 'Other' },
-  ] as const
+  const CLIENTS: readonly { id: 'claude' | 'claude-code' | 'other'; label: MessageKey }[] = [
+    { id: 'claude', label: 'connect_ai_screen.client_claude' },
+    { id: 'claude-code', label: 'connect_ai_screen.client_claude_code' },
+    { id: 'other', label: 'connect_ai_screen.client_other' },
+  ]
   type Client = (typeof CLIENTS)[number]['id']
 
   let chosen = $state<Client>('claude')
@@ -82,47 +83,56 @@
   async function copy(address: string) {
     try {
       await navigator.clipboard.writeText(address)
-      toast('Address copied')
+      toast(t('connect_ai_screen.address_copied'))
       return
     } catch {
       // Tried again below, through the field.
     }
     addressField?.select()
-    if (document.execCommand('copy')) toast('Address copied')
-    else toast('The address could not be copied. Copy it from the field by hand.')
+    if (document.execCommand('copy')) toast(t('connect_ai_screen.address_copied'))
+    else toast(t('connect_ai_screen.address_not_copied'))
   }
 </script>
 
+<!-- A step of the instructions: the names in `marked` show in bold, those also in `code` as code. -->
+{#snippet step(key: MessageKey, marked: Record<string, string>, code: string[] = [])}
+  {#each pieces(key, marked) as piece, index (index)}{#if piece.name && code.includes(piece.name)}<code>{piece.text}</code
+    >{:else if piece.name}<strong>{piece.text}</strong>{:else}{piece.text}{/if}{/each}
+{/snippet}
+
 <main class="screen">
-  <h1>Connect AI</h1>
+  <h1>{t('connect_ai_screen.title')}</h1>
   <p class="lede">
-    Let an AI client such as Claude read and write in Turtle as you. It never has more access than you, and what it changes shows as
-    yours through the app.
+    {t('connect_ai_screen.lede')}
   </p>
 
   <!-- Notices about connecting, such as why it may not work from here, go first, above the steps. -->
   {#if failed}
-    <p class="error" role="alert">How to connect could not be loaded. Reload the page to try again.</p>
+    <p class="error" role="alert">{t('connect_ai_screen.load_failed')}</p>
   {:else if connecting?.turned_off}
     <section class="notice">
-      <strong>A Workspace Admin has turned off connecting AI</strong>
-      <p>No AI client can connect to Turtle for now, and apps already connected do not work until it is turned on again.</p>
+      <strong>{t('connect_ai_screen.turned_off_heading')}</strong>
+      <p>{t('connect_ai_screen.turned_off_text')}</p>
       {#if session.member?.workspace_admin}
-        <p>Turn it on again below when you are ready.</p>
+        <p>{t('connect_ai_screen.turned_off_admin')}</p>
       {:else}
-        <p>Ask a Workspace Admin if you need it.</p>
+        <p>{t('connect_ai_screen.turned_off_ask')}</p>
       {/if}
     </section>
   {:else if connecting && !connecting.mcp_address}
     <section class="notice">
-      <strong>Connecting an AI client is not available yet</strong>
-      <p>This Turtle does not know the address people open it at, so an AI client could not sign in to it.</p>
+      <strong>{t('connect_ai_screen.no_address_heading')}</strong>
+      <p>{t('connect_ai_screen.no_address_text')}</p>
       {#if session.member?.workspace_admin}
         <p>
-          Set <code>TURTLE_PUBLIC_URL</code> to that address, such as <code>https://turtle.example.org</code>, and restart Turtle.
+          {@render step(
+            'connect_ai_screen.no_address_admin',
+            { variable: 'TURTLE_PUBLIC_URL', example: 'https://turtle.example.org' },
+            ['variable', 'example'],
+          )}
         </p>
       {:else}
-        <p>Ask a Workspace Admin to set Turtle’s public address.</p>
+        <p>{t('connect_ai_screen.no_address_ask')}</p>
       {/if}
     </section>
   {/if}
@@ -130,18 +140,18 @@
   <!-- While connecting AI is off, nothing else about connecting applies. -->
   {#if connecting?.intranet_only && !connecting.turned_off}
     <section class="notice">
-      <strong>claude.ai probably cannot reach this Turtle</strong>
+      <strong>{t('connect_ai_screen.intranet_heading')}</strong>
       <p>
-        Turtle looks like it runs only inside your network, and claude.ai connects from the internet. Claude Code, or a local bridge on
-        your computer, can still connect with a Token.
+        {t('connect_ai_screen.intranet_text')}
       </p>
       {#if connecting.mcp_address}
-        <p><a href="#token-way" onclick={showTokenWay}>Connect with a Token</a></p>
+        <p><a href="#token-way" onclick={showTokenWay}>{t('connect_ai_screen.connect_with_token')}</a></p>
       {:else}
         <p>
-          <a href="/settings/connected-apps#for-developers" onclick={event => router.follow(event, '/settings/connected-apps#for-developers')}
-            >Create a Token</a
-          > for it under Connected apps.
+          {#each pieces('connect_ai_screen.create_token', { link: t('connect_ai_screen.create_token_link') }) as piece, index (index)}{#if piece.name}<a
+              href="/settings/connected-apps#for-developers"
+              onclick={event => router.follow(event, '/settings/connected-apps#for-developers')}>{piece.text}</a
+            >{:else}{piece.text}{/if}{/each}
         </p>
       {/if}
     </section>
@@ -151,7 +161,7 @@
     {@const address = connecting.mcp_address}
     <section class="section">
       <div class="field">
-        <span id="mcp-address">Turtle’s MCP address</span>
+        <span id="mcp-address">{t('connect_ai_screen.mcp_address')}</span>
         <div class="controls">
           <input
             class="input grow"
@@ -161,13 +171,13 @@
             bind:this={addressField}
             onfocus={event => event.currentTarget.select()}
           />
-          <button type="button" class="btn" onclick={() => copy(address)}>Copy</button>
+          <button type="button" class="btn" onclick={() => copy(address)}>{t('connect_ai_screen.copy')}</button>
         </div>
       </div>
     </section>
 
     <section class="section">
-      <div class="tabs" role="tablist" aria-label="AI client">
+      <div class="tabs" role="tablist" aria-label={t('connect_ai_screen.ai_client')}>
         {#each CLIENTS as client, index (client.id)}
           <button
             type="button"
@@ -180,39 +190,47 @@
             onclick={() => (chosen = client.id)}
             onkeydown={event => tabKeys(event, index)}
           >
-            {client.label}
+            {t(client.label)}
           </button>
         {/each}
       </div>
 
       <div class="steps" role="tabpanel" id="steps-{chosen}" aria-labelledby="tab-{chosen}">
         {#if chosen === 'claude'}
-          <p class="muted">For Claude on the web and the Claude Desktop app.</p>
+          <p class="muted">{t('connect_ai_screen.claude_intro')}</p>
           <ol>
-            <li>In Claude, open <strong>Settings</strong>, then <strong>Connectors</strong>.</li>
-            <li>Choose <strong>Add custom connector</strong>.</li>
-            <li>Name it <strong>Turtle</strong> and paste the address above. Choose <strong>Add</strong>.</li>
-            <li>Choose <strong>Connect</strong> next to Turtle. Turtle opens in your browser.</li>
-            <li>Sign in to Turtle if it asks, then choose <strong>Allow</strong>.</li>
+            <li>
+              {@render step('connect_ai_screen.claude_step_settings', {
+                settings: t('connect_ai_screen.claude_settings'),
+                connectors: t('connect_ai_screen.claude_connectors'),
+              })}
+            </li>
+            <li>{@render step('connect_ai_screen.claude_step_add_connector', { label: t('connect_ai_screen.claude_add_connector') })}</li>
+            <li>{@render step('connect_ai_screen.claude_step_name', { name: 'Turtle', add: t('connect_ai_screen.claude_add') })}</li>
+            <li>{@render step('connect_ai_screen.claude_step_connect', { connect: t('connect_ai_screen.claude_connect') })}</li>
+            <li>{@render step('connect_ai_screen.claude_step_allow', { allow: t('authorize_screen.allow') })}</li>
           </ol>
         {:else if chosen === 'claude-code'}
           <ol>
-            <li>In a terminal, run:<pre><code>claude mcp add --transport http turtle {address}</code></pre></li>
-            <li>Start Claude Code and type <code>/mcp</code>. Choose <strong>turtle</strong>, then <strong>Authenticate</strong>.</li>
-            <li>Turtle opens in your browser. Sign in if it asks, then choose <strong>Allow</strong>.</li>
+            <li>{t('connect_ai_screen.code_step_run')}<pre><code>{`claude mcp add --transport http turtle ${address}`}</code></pre></li>
+            <li>
+              {@render step('connect_ai_screen.code_step_mcp', { command: '/mcp', server: 'turtle', authenticate: 'Authenticate' }, ['command'])}
+            </li>
+            <li>{@render step('connect_ai_screen.code_step_allow', { allow: t('authorize_screen.allow') })}</li>
           </ol>
-          <p class="muted">You sign in once; Claude Code stays connected after that.</p>
+          <p class="muted">{t('connect_ai_screen.code_once')}</p>
         {:else}
           <ol>
-            <li>Any AI client that speaks MCP and signs in with OAuth can connect. Add an MCP server in it and paste the address above.</li>
-            <li>When it opens Turtle in your browser, sign in if it asks, then choose <strong>Allow</strong>.</li>
+            <li>{t('connect_ai_screen.other_step_add')}</li>
+            <li>{@render step('connect_ai_screen.other_step_allow', { allow: t('authorize_screen.allow') })}</li>
           </ol>
           <p class="muted" id="token-way">
-            A client that cannot sign in that way can use a Token instead. Create one under
-            <a href="/settings/connected-apps#for-developers" onclick={event => router.follow(event, '/settings/connected-apps#for-developers')}
-              >Connected apps</a
-            >, and give the client the
-            address above with the Token as <code>Authorization: Bearer …</code>
+            {#each pieces('connect_ai_screen.token_way', { link: t('connect_ai_screen.token_way_link'), header: t('token_form.bearer_header') }) as piece, index (index)}{#if piece.name === 'header'}<code
+              >{piece.text}</code
+            >{:else if piece.name}<a
+              href="/settings/connected-apps#for-developers"
+              onclick={event => router.follow(event, '/settings/connected-apps#for-developers')}>{piece.text}</a
+            >{:else}{piece.text}{/if}{/each}
           </p>
         {/if}
       </div>
@@ -221,19 +239,18 @@
 
   {#if connecting && session.member?.workspace_admin}
     <section class="section stack">
-      <h2 class="section-title">For Workspace Admins</h2>
+      <h2 class="section-title">{t('connect_ai_screen.for_admins')}</h2>
       {#if connecting.turned_off}
-        <p class="muted">Connecting AI is off for the whole Workspace. Turned on again, connected apps work as before.</p>
+        <p class="muted">{t('connect_ai_screen.off_text')}</p>
         <div class="controls">
-          <button type="button" class="btn primary" disabled={switching} onclick={() => setConnectingAi(true)}>Turn on connecting AI</button>
+          <button type="button" class="btn primary" disabled={switching} onclick={() => setConnectingAi(true)}>{t('connect_ai_screen.turn_on_button')}</button>
         </div>
       {:else}
         <p class="muted">
-          You can turn connecting AI off for the whole Workspace, for example while a policy is being decided. Connected apps stop working
-          until it is on again; Tokens made by hand keep working.
+          {t('connect_ai_screen.on_text')}
         </p>
         <div class="controls">
-          <button type="button" class="btn" disabled={switching} onclick={() => setConnectingAi(false)}>Turn off connecting AI</button>
+          <button type="button" class="btn" disabled={switching} onclick={() => setConnectingAi(false)}>{t('connect_ai_screen.turn_off_button')}</button>
         </div>
       {/if}
       {#if switchError}

@@ -478,6 +478,9 @@ const MIGRATIONS: &[&str] = &[
     // One provider group fills one Group only.
     "ALTER TABLE groups ADD COLUMN provider_group TEXT;
      CREATE UNIQUE INDEX groups_by_provider_group ON groups (provider_group) WHERE provider_group IS NOT NULL;",
+    // The language a Member or Guest chose for the web app, as its code
+    // ('en', 'de'); NULL follows their browser.
+    "ALTER TABLE members ADD COLUMN language TEXT;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

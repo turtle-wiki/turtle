@@ -27,7 +27,7 @@ test('a Token with an expiry says until when it works, or that it expired', () =
 })
 
 test("a Member's app reaching every Area reaches all of the Member's, as a Workspace Admin reads it", () => {
-  expect(access(entry({}), NOW, 'All their Areas')).toBe('Read and write · All their Areas')
+  expect(access(entry({}), NOW, 'all_connected_apps_screen.all_their_areas')).toBe('Read and write · All their Areas')
 })
 
 test("every Member's apps are grouped under the Member, in the order given", () => {

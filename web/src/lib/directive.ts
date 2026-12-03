@@ -1,4 +1,5 @@
 import { Node } from '@tiptap/core'
+import { t } from './i18n.svelte'
 
 /**
  * The name of the directive a source starts with, after its colons, as the
@@ -11,7 +12,7 @@ export function directiveName(source: string): string {
 
 /** What the placeholder for a directive Turtle does not know says. */
 export function placeholderText(source: string): string {
-  return `Unknown element: ${directiveName(source)}`
+  return t('directive.unknown_element', { name: directiveName(source) })
 }
 
 /** The group of blocks that stand only at the top of a Page, where Markdown can hold them. */

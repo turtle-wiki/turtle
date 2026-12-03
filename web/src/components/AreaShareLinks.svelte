@@ -7,6 +7,7 @@
    */
   import { untrack } from 'svelte'
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { ShareLinks } from '../lib/operations.gen'
   import { session } from '../lib/session.svelte'
@@ -31,9 +32,9 @@
   async function setShareLinks(on: boolean) {
     if (!on) {
       const sure = await ask({
-        title: 'Turn off Share Links?',
-        message: 'No Share Link of any Area works until they are turned on again. They are kept, and then work as before.',
-        action: 'Turn off',
+        title: t('area_share_links.turn_off_title'),
+        message: t('area_share_links.turn_off_message'),
+        action: t('area_share_links.turn_off'),
         destructive: true,
       })
       if (!sure) return
@@ -44,7 +45,7 @@
       await call('set_share_links', { on })
       sharing.changed()
     } catch (caught) {
-      switchError = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      switchError = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       switching = false
     }
@@ -52,15 +53,15 @@
 </script>
 
 <section class="section stack" aria-labelledby="share-links-title">
-  <h2 class="section-title" id="share-links-title">Share Links</h2>
+  <h2 class="section-title" id="share-links-title">{t('area_share_links.heading')}</h2>
   {#if loadFailed}
-    <p class="muted">The Share Links could not be loaded. Reload the page to try again.</p>
+    <p class="muted">{t('area_share_links.load_failed')}</p>
   {:else if list}
     {#if list.turned_off}
-      <p class="notice" role="status">A Workspace Admin has turned off Share Links. None of them works until they are turned on again.</p>
+      <p class="notice" role="status">{t('share_links.turned_off')}</p>
     {/if}
     {#if list.links.length === 0}
-      <p class="muted">No Share Links yet. Share the Area, or a Page or Folder from its menu, to give people outside Turtle something to read.</p>
+      <p class="muted">{t('area_share_links.empty')}</p>
     {:else}
       <ul class="links">
         {#each list.links as link (link.id)}
@@ -71,9 +72,9 @@
     {#if session.member?.workspace_admin}
       <div class="controls">
         {#if list.turned_off}
-          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(true)}>Turn on Share Links</button>
+          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(true)}>{t('area_share_links.turn_on')}</button>
         {:else}
-          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(false)}>Turn off Share Links for the Workspace</button>
+          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(false)}>{t('area_share_links.turn_off_workspace')}</button>
         {/if}
       </div>
       {#if switchError}<p class="error" role="alert">{switchError}</p>{/if}

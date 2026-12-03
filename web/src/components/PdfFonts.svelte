@@ -5,6 +5,7 @@
    * uploads TTF and OTF files here and deletes uploaded ones.
    */
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { uploadFonts } from '../lib/fonts'
   import { call, OperationError } from '../lib/ops'
   import type { FontFamily, FontStyle } from '../lib/operations.gen'
@@ -16,12 +17,15 @@
     onchange: () => void
   } = $props()
 
+  /** The largest font file Turtle takes, in MB. */
+  const FONT_MB = 10
+
   let families = $state.raw<FontFamily[] | null>(null)
   let busy = $state(false)
   let errors = $state<string[]>([])
   let picker = $state<HTMLInputElement>()
 
-  load().catch(() => (errors = ['The fonts could not be loaded. Reload the page to try again.']))
+  load().catch(() => (errors = [t('pdf_fonts.not_loaded')]))
 
   async function load() {
     families = (await call('list_fonts', {})).families
@@ -47,9 +51,9 @@
     const fontId = style.font_id
     if (!fontId) return
     const sure = await ask({
-      title: `Delete ${family.name} ${style.style}?`,
-      message: 'PDFs exported from now on cannot use this file.',
-      action: 'Delete',
+      title: t('pdf_fonts.delete_title', { family: family.name, style: style.style }),
+      message: t('pdf_fonts.delete_message'),
+      action: t('common.delete'),
       destructive: true,
     })
     if (!sure) return
@@ -60,7 +64,7 @@
       await load()
       onchange()
     } catch (caught) {
-      errors = [caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.']
+      errors = [caught instanceof OperationError ? caught.message : t('common.something_went_wrong')]
     } finally {
       busy = false
     }
@@ -69,14 +73,11 @@
 
 <section class="section stack" aria-labelledby="fonts-title">
   <div class="controls spread">
-    <h2 class="section-title" id="fonts-title">Fonts</h2>
-    <button type="button" class="btn" disabled={busy} onclick={() => picker?.click()}>Upload fonts</button>
+    <h2 class="section-title" id="fonts-title">{t('pdf_fonts.title')}</h2>
+    <button type="button" class="btn" disabled={busy} onclick={() => picker?.click()}>{t('pdf_fonts.upload')}</button>
     <input class="visually-hidden" type="file" accept=".ttf,.otf" multiple tabindex="-1" bind:this={picker} onchange={chosen} />
   </div>
-  <p class="hint">
-    Upload a font as TTF or OTF files of at most 10 MB, one for each style: regular, bold, italic and bold italic. Variable fonts, WOFF and
-    WOFF2 cannot be used.
-  </p>
+  <p class="hint">{t('pdf_fonts.hint', { megabytes: FONT_MB })}</p>
   {#each errors as error (error)}
     <p class="error" role="alert">{error}</p>
   {/each}
@@ -86,7 +87,7 @@
         <li>
           <div class="item">
             <span class="item-name">{family.name}</span>
-            {#if family.bundled}<small class="hint">Built into Turtle</small>{/if}
+            {#if family.bundled}<small class="hint">{t('pdf_fonts.bundled')}</small>{/if}
           </div>
           {#if family.bundled}
             <span class="hint">{family.styles.map(style => style.style).join(', ')}</span>
@@ -95,7 +96,7 @@
               {#each family.styles as style (style.font_id)}
                 <li class="controls">
                   <span class="grow">{style.style} <small class="hint">{style.file_name}</small></span>
-                  <button type="button" class="btn" disabled={busy} onclick={() => remove(family, style)}>Delete</button>
+                  <button type="button" class="btn" disabled={busy} onclick={() => remove(family, style)}>{t('common.delete')}</button>
                 </li>
               {/each}
             </ul>

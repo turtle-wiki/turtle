@@ -7,6 +7,7 @@
   import type * as Y from 'yjs'
   import { AgentChanges } from '../lib/agent-changes'
   import { contentExtensions } from '../lib/extensions'
+  import { t } from '../lib/i18n.svelte'
   import type { ImageOptions } from '../lib/image'
   import { personColor, type Person } from '../lib/person'
 
@@ -16,7 +17,7 @@
     person,
     editable = true,
     autofocus = editable,
-    label = 'Page content',
+    label = t('editor.page_content'),
     compact = false,
     placeholder = '',
     attach,

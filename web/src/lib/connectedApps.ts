@@ -1,4 +1,5 @@
 import { ask, type Question } from './confirm.svelte'
+import { t, type MessageKey } from './i18n.svelte'
 import type { MembersToken, TokenOwner, TokenSummary } from './operations.gen'
 import { OperationError } from './ops'
 import { exactTime } from './time'
@@ -19,12 +20,19 @@ export function byMember(entries: MembersToken[]): MembersApps[] {
 
 /**
  * What an app or Token may do, in a few words: "Read-only · Only Handbook".
- * `everywhere` says what reaching every Area means for its owner.
+ * `everywhere` is the key of what reaching every Area means for its owner.
  */
-export function access(token: TokenSummary, now: number, everywhere = 'All your Areas'): string {
-  const reach = token.areas ? `Only ${token.areas.map(area => area.name).join(', ') || 'Areas you can no longer read'}` : everywhere
-  const parts = [token.read_only ? 'Read-only' : 'Read and write', reach]
-  if (token.expires_at) parts.push(token.expires_at < now ? `Expired ${exactTime(token.expires_at)}` : `Until ${exactTime(token.expires_at)}`)
+export function access(token: TokenSummary, now: number, everywhere: MessageKey = 'connected_apps.all_your_areas'): string {
+  const reach = token.areas
+    ? t('connected_apps.only_areas', {
+        areas: token.areas.map(area => area.name).join(', ') || t('connected_apps.areas_no_longer_readable'),
+      })
+    : t(everywhere)
+  const parts = [t(token.read_only ? 'connected_apps.read_only' : 'connected_apps.read_and_write'), reach]
+  if (token.expires_at) {
+    const time = exactTime(token.expires_at)
+    parts.push(token.expires_at < now ? t('connected_apps.expired', { time }) : t('connected_apps.until', { time }))
+  }
   return parts.join(' · ')
 }
 
@@ -43,7 +51,7 @@ export async function revokeOnceSure(revoking: Revoking, question: Question, rev
     await revoke()
     return true
   } catch (caught) {
-    revoking.error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+    revoking.error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     return false
   } finally {
     revoking.busy = false

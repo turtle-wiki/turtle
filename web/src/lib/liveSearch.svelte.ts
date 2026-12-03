@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { SearchResult } from './operations.gen'
 import { call, OperationError } from './ops'
 import { latestOnly } from './search'
@@ -43,7 +44,7 @@ export function liveSearch(asked: () => { query: string; areaId?: string; limit?
       } catch (caught) {
         // A late failure must not cover the results of what was asked since.
         if (left) return
-        error = caught instanceof OperationError ? caught.message : 'Searching failed. Try again.'
+        error = caught instanceof OperationError ? caught.message : t('live_search.failed')
       }
     }, PAUSE)
     return () => {

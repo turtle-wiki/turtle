@@ -4,6 +4,8 @@
    * each is, what it may do and when it was last used, and a way to
    * disconnect any of them, say when a laptop is lost or someone leaves.
    */
+  import { pieces } from '../lib/connect'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { router } from '../lib/router.svelte'
   import { access, byMember, revokeOnceSure, type Revoking } from '../lib/connectedApps'
   import { call, OperationError } from '../lib/ops'
@@ -19,21 +21,21 @@
     .catch(caught => {
       loadError =
         caught instanceof OperationError && caught.kind === 'not_permitted'
-          ? 'Only a Workspace Admin can see the connected apps of every Member.'
-          : 'The connected apps could not be loaded. Reload the page to try again.'
+          ? t('all_connected_apps_screen.not_permitted')
+          : t('all_connected_apps_screen.load_failed')
     })
 
   $effect(() => {
-    document.title = 'All connected apps · Turtle'
+    document.title = t('document.title', { screen: t('all_connected_apps_screen.title') })
   })
 
   const members = $derived(entries ? byMember(entries) : [])
 
   async function disconnect({ member, token }: MembersToken) {
     const question = {
-      title: `Disconnect ${token.name} of ${member.name}?`,
-      message: `It stops working at once. ${member.name} can connect it again.`,
-      action: 'Disconnect',
+      title: t('all_connected_apps_screen.disconnect_title', { name: token.name, member: member.name }),
+      message: t('all_connected_apps_screen.disconnect_message', { member: member.name }),
+      action: t('connected_apps.disconnect'),
       destructive: true,
     }
     if (await revokeOnceSure(revoking, question, () => call('revoke_token', { id: token.id, member_id: member.id }))) {
@@ -42,12 +44,18 @@
   }
 </script>
 
+{#snippet when(key: MessageKey, at: number)}
+  {#each pieces(key, { time: relativeTime(at, now()) }) as piece, index (index)}{#if piece.name}<time title={exactTime(at)}
+        >{piece.text}</time
+      >{:else}{piece.text}{/if}{/each}
+{/snippet}
+
 <main class="screen">
-  <h1>All connected apps</h1>
+  <h1>{t('all_connected_apps_screen.title')}</h1>
   <p class="lede">
-    Everything that can act as a Member: apps they connected and Tokens they created. Disconnecting one stops it at once. To end
-    everything of someone who leaves, deactivate them under
-    <a href="/settings/members" onclick={event => router.follow(event, '/settings/members')}>Members</a>.
+    {#each pieces('all_connected_apps_screen.lede', { link: t('all_connected_apps_screen.lede_link') }) as piece, index (index)}{#if piece.name}<a
+        href="/settings/members" onclick={event => router.follow(event, '/settings/members')}>{piece.text}</a
+      >{:else}{piece.text}{/if}{/each}
   </p>
 
   {#if loadError}
@@ -58,7 +66,7 @@
     {/if}
 
     {#if members.length === 0}
-      <p class="muted section">No Member has connected anything yet.</p>
+      <p class="muted section">{t('all_connected_apps_screen.none_yet')}</p>
     {/if}
 
     {#each members as { member, apps } (member.id)}
@@ -69,23 +77,23 @@
             <li>
               <div class="item">
                 <span class="item-name">{app.name}</span>
-                <small class="hint">{access(app, now(), 'All their Areas')}</small>
+                <small class="hint">{access(app, now(), 'all_connected_apps_screen.all_their_areas')}</small>
                 <small class="hint">
                   {#if app.last_used_at}
-                    Last used <time title={exactTime(app.last_used_at)}>{relativeTime(app.last_used_at, now())}</time>
+                    {@render when('connected_apps.last_used', app.last_used_at)}
                   {:else}
-                    Never used
+                    {t('connected_apps.never_used')}
                   {/if}
-                  · {app.connected ? 'Connected' : 'Token created'}
-                  <time title={exactTime(app.created_at)}>{relativeTime(app.created_at, now())}</time>
+                  ·
+                  {@render when(app.connected ? 'connected_apps.connected' : 'connected_apps.token_created', app.created_at)}
                 </small>
               </div>
               <button
                 type="button"
                 class="btn"
                 disabled={revoking.busy}
-                aria-label={`Disconnect ${app.name} of ${member.name}`}
-                onclick={() => disconnect({ member, token: app })}>Disconnect</button
+                aria-label={t('all_connected_apps_screen.disconnect_label', { name: app.name, member: member.name })}
+                onclick={() => disconnect({ member, token: app })}>{t('connected_apps.disconnect')}</button
               >
             </li>
           {/each}

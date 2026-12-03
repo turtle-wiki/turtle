@@ -8,6 +8,7 @@ import type { Editor, Extensions } from '@tiptap/core'
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import type { EditorState } from '@tiptap/pm/state'
 import { isInTable, selectedRect } from '@tiptap/pm/tables'
+import { t, type MessageKey } from './i18n.svelte'
 
 /** Whatever a pasted cell says about spans, widths or alignment, it is one plain cell. */
 const plainCell = {
@@ -44,20 +45,33 @@ export function insertTable(editor: Editor, rows: number, columns: number) {
 
 export type TableEdit = {
   id: string
-  label: string
+  /** In the language shown: a getter, so it follows a change of language. */
+  readonly label: string
   /** Whether it takes something away. */
   danger?: boolean
   run: (editor: Editor) => void
 }
 
+/** A table edit whose label is taken from the catalogue each time it is shown. */
+function edit(id: string, key: MessageKey, run: (editor: Editor) => void, danger = false): TableEdit {
+  return {
+    id,
+    get label() {
+      return t(key)
+    },
+    danger,
+    run,
+  }
+}
+
 export const TABLE_EDITS: TableEdit[] = [
-  { id: 'row-above', label: 'Add row above', run: e => e.chain().focus().addRowBefore().run() },
-  { id: 'row-below', label: 'Add row below', run: e => e.chain().focus().addRowAfter().run() },
-  { id: 'column-before', label: 'Add column before', run: e => e.chain().focus().addColumnBefore().run() },
-  { id: 'column-after', label: 'Add column after', run: e => e.chain().focus().addColumnAfter().run() },
-  { id: 'delete-row', label: 'Delete row', danger: true, run: e => e.chain().focus().deleteRow().run() },
-  { id: 'delete-column', label: 'Delete column', danger: true, run: e => e.chain().focus().deleteColumn().run() },
-  { id: 'delete-table', label: 'Delete table', danger: true, run: e => e.chain().focus().deleteTable().run() },
+  edit('row-above', 'table.add_row_above', e => e.chain().focus().addRowBefore().run()),
+  edit('row-below', 'table.add_row_below', e => e.chain().focus().addRowAfter().run()),
+  edit('column-before', 'table.add_column_before', e => e.chain().focus().addColumnBefore().run()),
+  edit('column-after', 'table.add_column_after', e => e.chain().focus().addColumnAfter().run()),
+  edit('delete-row', 'table.delete_row', e => e.chain().focus().deleteRow().run(), true),
+  edit('delete-column', 'table.delete_column', e => e.chain().focus().deleteColumn().run(), true),
+  edit('delete-table', 'table.delete_table', e => e.chain().focus().deleteTable().run(), true),
 ]
 
 /**

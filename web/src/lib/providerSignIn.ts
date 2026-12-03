@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { OfferedProvider } from './operations.gen'
 
 /** Where the browser goes to sign in through the Identity Provider, landing on `returnTo` afterwards. */
@@ -13,21 +14,21 @@ export function providerStartAddress(provider: OfferedProvider, returnTo: string
 export function providerProblem(code: string | null, providerName: string): string | null {
   switch (code) {
     case 'again':
-      return 'Signing in did not finish. Try again.'
+      return t('provider_sign_in.problem_again')
     case 'cancelled':
-      return `Signing in with ${providerName} was cancelled. Try again, or sign in another way.`
+      return t('provider_sign_in.problem_cancelled', { provider: providerName })
     case 'unreachable':
-      return `Turtle cannot reach ${providerName} right now. Try again in a few minutes.`
+      return t('provider_sign_in.problem_unreachable', { provider: providerName })
     case 'failed':
-      return `Signing in with ${providerName} did not work. Try again, and if it keeps failing, tell a Workspace Admin.`
+      return t('provider_sign_in.problem_failed', { provider: providerName })
     case 'no_account':
-      return 'There is no account for you here yet. Ask a Workspace Admin for an invitation.'
+      return t('provider_sign_in.problem_no_account')
     case 'unverified_email':
-      return `${providerName} has not confirmed your email address, so Turtle cannot tell which account is yours. Ask a Workspace Admin for help.`
+      return t('provider_sign_in.problem_unverified_email', { provider: providerName })
     case 'deactivated':
-      return 'Your account has been deactivated. Ask a Workspace Admin if you need it again.'
+      return t('provider_sign_in.problem_deactivated')
     case 'address_taken':
-      return `Your email address belongs to an account already linked to someone else at ${providerName}. Ask a Workspace Admin for help.`
+      return t('provider_sign_in.problem_address_taken', { provider: providerName })
     default:
       return null
   }

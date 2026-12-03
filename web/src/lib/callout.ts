@@ -1,14 +1,16 @@
 import { mergeAttributes, Node } from '@tiptap/core'
+import { t, type MessageKey } from './i18n.svelte'
 
 /** The kinds of callout, as the editor stores them; in capitals each is its Markdown marker, such as `[!NOTE]`. */
 export const CALLOUT_KINDS = ['note', 'tip', 'warning', 'danger'] as const
 export type CalloutKind = (typeof CALLOUT_KINDS)[number]
 
-export const CALLOUT_LABELS: Record<CalloutKind, string> = {
-  note: 'Note',
-  tip: 'Tip',
-  warning: 'Warning',
-  danger: 'Danger',
+/** The name of each kind as people read it, by its key in the catalogue; the stored kind is never translated. */
+export const CALLOUT_LABELS: Record<CalloutKind, MessageKey> = {
+  note: 'callout.note',
+  tip: 'callout.tip',
+  warning: 'callout.warning',
+  danger: 'callout.danger',
 }
 
 /** The kind a stored name stands for; one this version does not know is a note, as the server reads it. */
@@ -51,7 +53,7 @@ export const Callout = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const label = CALLOUT_LABELS[calloutKind(node.attrs.kind)]
+    const label = t(CALLOUT_LABELS[calloutKind(node.attrs.kind)])
     return ['div', mergeAttributes(HTMLAttributes, { class: 'callout', role: 'note', 'aria-label': label }), 0]
   },
 

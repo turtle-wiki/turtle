@@ -5,6 +5,7 @@
  * operation: it reads that address, or passes it on.
  */
 import { toast } from 'svelte-sonner'
+import { t } from './i18n.svelte'
 import { pageAddress } from './routes'
 
 export type CopyPageItem = 'copy-markdown' | 'copy-address' | 'view-markdown' | 'open-chatgpt' | 'open-claude'
@@ -30,7 +31,7 @@ export function copyPageItems(readableWithoutAccount: boolean): CopyPageItem[] {
 
 /** Where a chat with an assistant starts, asked to read a Page's Markdown. */
 export function assistantAddress(assistant: Assistant, markdown: string): string {
-  const prompt = encodeURIComponent(`Read ${markdown} so I can ask questions about it.`)
+  const prompt = encodeURIComponent(t('copy_page.prompt', { address: markdown }))
   return assistant === 'chatgpt' ? `https://chatgpt.com/?q=${prompt}` : `https://claude.ai/new?q=${prompt}`
 }
 
@@ -46,10 +47,10 @@ export async function copyMarkdown(
   clipboard: Clip = navigator.clipboard,
   read: (address: string) => Promise<Response> = address => fetch(address),
 ) {
-  const failed = () => toast('The Markdown could not be copied. Try again.')
+  const failed = () => toast(t('copy_page.copy_failed'))
   if (!clipboard) return failed()
   const markdown = read(markdownAddress(page, origin)).then(response => {
-    if (!response.ok) throw new Error(`The Markdown was answered with ${response.status}.`)
+    if (!response.ok) throw new Error(String(response.status))
     return response.text()
   })
   try {
@@ -59,7 +60,7 @@ export async function copyMarkdown(
     } else {
       await clipboard.writeText(await markdown)
     }
-    toast('Markdown copied', { description: page.title })
+    toast(t('copy_page.copied'), { description: page.title })
   } catch {
     failed()
   }
@@ -72,11 +73,11 @@ export async function copyMarkdown(
  */
 export async function copyMarkdownAddress(page: { id: string; title: string }, origin: string = location.origin, clipboard: Clip = navigator.clipboard) {
   const address = markdownAddress(page, origin)
-  const failed = () => toast('The address could not be copied. Copy it from here.', { description: address })
+  const failed = () => toast(t('copy_page.address_failed'), { description: address })
   if (!clipboard) return failed()
   try {
     await clipboard.writeText(address)
-    toast('Markdown address copied', { description: page.title })
+    toast(t('copy_page.address_copied'), { description: page.title })
   } catch {
     failed()
   }

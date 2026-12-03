@@ -1,13 +1,10 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   /** Tells everyone in a Demo that what they change does not last. It cannot be dismissed. */
   let { resetsEveryHours }: { resetsEveryHours: number | null } = $props()
 
   const text = $derived(
-    resetsEveryHours === null
-      ? 'This is a demo. Everything you change will be reset.'
-      : resetsEveryHours === 1
-        ? 'This is a demo. Everything is reset every hour.'
-        : `This is a demo. Everything is reset every ${resetsEveryHours} hours.`,
+    resetsEveryHours === null ? t('demo_notice.reset') : t('demo_notice.reset_every', { hours: resetsEveryHours }),
   )
 </script>
 

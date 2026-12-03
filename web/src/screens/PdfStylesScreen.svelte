@@ -2,6 +2,7 @@
   import PdfFonts from '../components/PdfFonts.svelte'
   import PdfStyleForm from '../components/PdfStyleForm.svelte'
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { PdfStyle } from '../lib/operations.gen'
   import { changeLogo, newPdfStyleValues, valuesOf, type LogoChange, type PdfStyleValues } from '../lib/pdfStyles'
@@ -16,13 +17,13 @@
   let editing = $state<'new' | string | null>(null)
 
   if (!session.member?.workspace_admin) {
-    loadError = 'Only a Workspace Admin can manage PDF Styles.'
+    loadError = t('pdf_styles_screen.only_admins')
   } else {
-    load().catch(() => (loadError = 'The PDF Styles could not be loaded. Reload the page to try again.'))
+    load().catch(() => (loadError = t('pdf_styles_screen.not_loaded')))
   }
 
   $effect(() => {
-    document.title = 'PDF Styles · Turtle'
+    document.title = t('document.title', { screen: t('pdf_styles_screen.title') })
   })
 
   async function load() {
@@ -39,7 +40,7 @@
       await run()
       await load()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -64,9 +65,9 @@
 
   async function remove(style: PdfStyle) {
     const sure = await ask({
-      title: `Delete ${style.name}?`,
-      message: 'PDFs exported from now on cannot use it.',
-      action: 'Delete',
+      title: t('pdf_styles_screen.delete_title', { name: style.name }),
+      message: t('pdf_styles_screen.delete_message'),
+      action: t('common.delete'),
       destructive: true,
     })
     if (!sure) return
@@ -75,23 +76,20 @@
 </script>
 
 <main class="screen">
-  <h1>PDF Styles</h1>
-  <p class="lede">
-    A PDF Style sets how an exported PDF looks: its logo, colours, fonts and sizes, whether it has a cover and a table of contents, and the
-    language of its own words. Whoever exports a PDF chooses one; the default is chosen for them.
-  </p>
+  <h1>{t('pdf_styles_screen.title')}</h1>
+  <p class="lede">{t('pdf_styles_screen.lede')}</p>
   {#if loadError}
     <p class="muted">{loadError}</p>
   {:else if styles !== null}
     {#if editing === 'new'}
       <section class="section">
-        <h2 class="section-title">New PDF Style</h2>
+        <h2 class="section-title">{t('pdf_styles_screen.new')}</h2>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
-        <PdfStyleForm values={newPdfStyleValues(styles)} {fontFamilies} action="Create PDF Style" {busy} onsave={save} oncancel={() => (editing = null)} />
+        <PdfStyleForm values={newPdfStyleValues(styles)} {fontFamilies} action={t('pdf_styles_screen.create')} {busy} onsave={save} oncancel={() => (editing = null)} />
       </section>
     {:else}
       <div class="controls">
-        <button type="button" class="btn primary" onclick={() => open('new')}>New PDF Style</button>
+        <button type="button" class="btn primary" onclick={() => open('new')}>{t('pdf_styles_screen.new')}</button>
       </div>
       {#if error && editing === null}
         <p class="error section" role="alert">{error}</p>
@@ -104,22 +102,22 @@
           {#if editing === style.id}
             <div class="detail">
               {#if error}<p class="error" role="alert">{error}</p>{/if}
-              <PdfStyleForm values={valuesOf(style)} logo={style.logo} {fontFamilies} action="Save" {busy} onsave={save} oncancel={() => (editing = null)} />
+              <PdfStyleForm values={valuesOf(style)} logo={style.logo} {fontFamilies} action={t('common.save')} {busy} onsave={save} oncancel={() => (editing = null)} />
             </div>
           {:else}
             <div class="item">
               <span class="item-name">{style.name}</span>
-              <small class="hint">{style.is_default ? 'Default' : ''}</small>
+              <small class="hint">{style.is_default ? t('pdf_styles_screen.default') : ''}</small>
             </div>
             <div class="controls">
               {#if !style.is_default}
                 <button type="button" class="btn" disabled={busy} onclick={() => attempt(() => call('set_default_pdf_style', { id: style.id }).then(() => undefined))}>
-                  Set as default
+                  {t('pdf_styles_screen.set_default')}
                 </button>
               {/if}
-              <button type="button" class="btn" disabled={busy} onclick={() => open(style.id)}>Edit</button>
+              <button type="button" class="btn" disabled={busy} onclick={() => open(style.id)}>{t('pdf_styles_screen.edit')}</button>
               {#if !style.is_default}
-                <button type="button" class="btn" disabled={busy} onclick={() => remove(style)}>Delete</button>
+                <button type="button" class="btn" disabled={busy} onclick={() => remove(style)}>{t('common.delete')}</button>
               {/if}
             </div>
           {/if}

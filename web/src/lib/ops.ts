@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { Operations } from './operations.gen'
 
 export type OperationName = keyof Operations
@@ -63,7 +64,7 @@ export function upload(file: Blob, uploaded: (share: number) => void): Promise<U
         reject(
           new OperationError(
             'invalid_input',
-            'What stands in front of this Turtle, such as a reverse proxy, takes no file this large. Ask whoever runs Turtle to raise its limit.',
+            t('ops.too_large_for_proxy'),
           ),
         )
         return
@@ -88,9 +89,9 @@ function answer<N extends OperationName>(status: number, body: unknown): Output<
 function answered<T>(status: number, body: unknown): T {
   if (status >= 200 && status < 300) return body as T
   const error = (body as { error?: { kind?: ErrorKind; message?: string } } | null)?.error
-  throw new OperationError(error?.kind ?? 'internal', error?.message ?? `The server answered ${status}.`)
+  throw new OperationError(error?.kind ?? 'internal', error?.message ?? t('ops.server_answered', { status: String(status) }))
 }
 
 function unreachable(): OperationError {
-  return new OperationError('internal', 'Turtle cannot be reached. Check your connection and try again.')
+  return new OperationError('internal', t('ops.unreachable'))
 }

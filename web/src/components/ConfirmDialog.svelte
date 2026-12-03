@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { answer, confirmation } from '../lib/confirm.svelte'
 
   /** Shows the question ask() put up, once, for the whole app. */
@@ -19,7 +20,7 @@
       <p class="muted">{question.message}</p>
       <div class="dialog-actions">
         <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" class="btn" autofocus onclick={() => dialog.close()}>Cancel</button>
+        <button type="button" class="btn" autofocus onclick={() => dialog.close()}>{t('common.cancel')}</button>
         <button type="button" class="btn {question.destructive ? 'danger' : 'primary'}" onclick={() => answer(true)}>
           {question.action}
         </button>

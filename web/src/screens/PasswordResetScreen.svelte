@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import Field from '../components/Field.svelte'
   import { call } from '../lib/ops'
@@ -10,7 +11,7 @@
   let password = $state('')
 
   $effect(() => {
-    document.title = 'New password · Turtle'
+    document.title = t('document.title', { screen: t('password_reset.title') })
   })
 
   async function reset() {
@@ -20,10 +21,10 @@
 </script>
 
 <AccountForm
-  heading="Choose a new password"
-  intro="Setting a new password signs you out everywhere else."
-  submitLabel="Set password"
+  heading={t('password_reset.heading')}
+  intro={t('password_reset.intro')}
+  submitLabel={t('password_reset.submit')}
   onsubmit={reset}
 >
-  <Field label="New password" type="password" autocomplete="new-password" hint="At least 10 characters." bind:value={password} />
+  <Field label={t('password_reset.new_password')} type="password" autocomplete="new-password" hint={t('account.password_hint')} bind:value={password} />
 </AccountForm>

@@ -457,6 +457,8 @@ change all that it created. */
   undone_at?: number | null
 }
 
+export type InterfaceLanguage = "en" | "de"
+
 export type Kind = "page" | "folder"
 
 export type Language = "en" | "de"
@@ -832,6 +834,9 @@ export type Session = {
   demo?: Demo | null
   /** The Identity Provider people may sign in through, when one is set up. */
   identity_provider?: OfferedProvider | null
+  /** The language the signed-in Member chose for the web app; null when
+nobody is signed in or they follow their browser. */
+  language?: InterfaceLanguage | null
   /** The largest file and the largest ZIP this Turtle accepts, so a client
 can refuse a larger one before sending it. Told only to those signed in. */
   limits?: Limits | null
@@ -1104,6 +1109,14 @@ export type Operations = {
   sign_out: {
     input: Record<string, never>
     output: null
+  }
+  /** Sets the language the web app shows the caller, a Member or Guest, in every browser they sign in with; null follows the browser again. Content such as Page titles is never translated. */
+  set_language: {
+    input: {
+      /** The language to show; null to follow the browser. */
+      language?: InterfaceLanguage | null
+    }
+    output: Session
   }
   /** Creates a standalone Agent: a non-human participant with its own name and Tokens, which Area Admins give Roles like a Member. A Grant to all Members does not include it. Only for a Workspace Admin. */
   create_agent: {

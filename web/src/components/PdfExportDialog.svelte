@@ -5,6 +5,7 @@
    */
   import { tick } from 'svelte'
   import { exportPdfToFile } from '../lib/exporting'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { PdfStyle } from '../lib/operations.gen'
   import { defaultPdfStyleId } from '../lib/pdfStyles'
@@ -52,26 +53,26 @@
       })
       dialog.close()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
   }
 </script>
 
-<dialog bind:this={dialog} closedby="any" aria-label={target ? `Export ${target.title} as PDF` : 'Export as PDF'}>
+<dialog bind:this={dialog} closedby="any" aria-label={target ? t('pdf_export_dialog.heading', { title: target.title }) : t('pdf_export_dialog.label')}>
   <form class="dialog-body" onsubmit={submit}>
-    <p class="heading">Export {target?.title} as PDF</p>
+    <p class="heading">{t('pdf_export_dialog.heading', { title: target?.title ?? '' })}</p>
     <label>
-      <span>Subtitle on the cover <span class="muted">(optional)</span></span>
+      <span>{t('pdf_export_dialog.subtitle')} <span class="muted">{t('pdf_export_dialog.optional')}</span></span>
       <input bind:this={input} bind:value={subtitle} autocomplete="off" />
     </label>
     {#if styles.length > 0}
       <label>
-        <span>PDF Style</span>
+        <span>{t('pdf_export_dialog.pdf_style')}</span>
         <select bind:value={styleId}>
           {#each styles as style (style.id)}
-            <option value={style.id}>{style.is_default ? `${style.name} (default)` : style.name}</option>
+            <option value={style.id}>{style.is_default ? t('pdf_export_dialog.default_style', { name: style.name }) : style.name}</option>
           {/each}
         </select>
       </label>
@@ -80,8 +81,8 @@
       <p class="error" role="alert">{error}</p>
     {/if}
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={() => dialog.close()}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={busy}>{busy ? 'Exporting…' : 'Export'}</button>
+      <button type="button" class="btn" onclick={() => dialog.close()}>{t('common.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={busy}>{busy ? t('pdf_export_dialog.exporting') : t('pdf_export_dialog.export')}</button>
     </div>
   </form>
 </dialog>

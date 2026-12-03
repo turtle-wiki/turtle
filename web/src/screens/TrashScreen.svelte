@@ -9,6 +9,7 @@
   import { toast } from 'svelte-sonner'
   import Icon from '../components/Icon.svelte'
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Area, Entry, TrashEntry } from '../lib/operations.gen'
@@ -52,7 +53,7 @@
   void load()
 
   $effect(() => {
-    if (area) document.title = `Trash of ${area.name} · Turtle`
+    if (area) document.title = t('document.title', { screen: t('trash_screen.title', { area: area.name }) })
   })
 
   $effect(() => {
@@ -76,11 +77,13 @@
     try {
       const restored = await call('restore_from_trash', { id: entry.id })
       await changed()
-      const where = restored.to_top ? `to the top of ${area?.name}` : 'to where it was'
+      const said = restored.to_top
+        ? t('trash_screen.restored_to_top', { title: restored.title, area: area?.name ?? '' })
+        : t('trash_screen.restored', { title: restored.title })
       const address = restored.kind === 'page' ? pageAddress(restored.id, restored.title) : null
-      toast(`Restored ${restored.title} ${where}`, address ? { action: { label: 'Open', onClick: () => router.navigate(address) } } : undefined)
+      toast(said, address ? { action: { label: t('trash_screen.open'), onClick: () => router.navigate(address) } } : undefined)
     } catch (caught) {
-      reportFailure(caught, `${entry.title} could not be restored. Try again.`)
+      reportFailure(caught, t('trash_screen.not_restored', { title: entry.title }))
     } finally {
       busy = false
     }
@@ -89,12 +92,12 @@
   async function deleteForGood(entry: TrashEntry) {
     const beneath = entry.entries_beneath
     const yes = await ask({
-      title: `Delete ${entry.title} for good?`,
+      title: t('trash_screen.delete_question', { title: entry.title }),
       message:
         beneath > 0
-          ? `${entry.title} and the ${beneath} ${beneath === 1 ? 'Page or Folder' : 'Pages and Folders'} beneath it are gone for good, with their Versions. This cannot be undone.`
-          : `${entry.title} is gone for good, with its Versions. This cannot be undone.`,
-      action: 'Delete for good',
+          ? t('trash_screen.delete_with_beneath', { title: entry.title, count: beneath })
+          : t('trash_screen.delete_alone', { title: entry.title }),
+      action: t('trash_screen.delete_for_good'),
       destructive: true,
     })
     if (!yes) return
@@ -103,7 +106,7 @@
       await call('delete_from_trash', { id: entry.id })
       await changed()
     } catch (caught) {
-      reportFailure(caught, `${entry.title} could not be deleted. Try again.`)
+      reportFailure(caught, t('trash_screen.not_deleted', { title: entry.title }))
     } finally {
       busy = false
     }
@@ -131,17 +134,15 @@
     {#if refusal}
       <p class="sub">{refusal}</p>
     {:else if loadFailed}
-      <p class="sub">This Trash could not be loaded. Reload the page to try again.</p>
+      <p class="sub">{t('trash_screen.not_loaded')}</p>
     {:else if area}
       {@const toArea = areaAddress(area.id, area.name)}
       <a class="crumb" href={toArea} onclick={event => router.follow(event, toArea)}>{area.name}</a>
-      <h1>Trash</h1>
-      <p class="sub">
-        What is deleted from {area.name} stays here for 30 days. Restoring puts it back where it was, with everything beneath it.
-      </p>
+      <h1>{t('trash_screen.heading')}</h1>
+      <p class="sub">{t('trash_screen.intro', { area: area.name })}</p>
 
       {#if entries.length > 0}
-        <ul class="entries" aria-label="Deleted from {area.name}">
+        <ul class="entries" aria-label={t('trash_screen.deleted_from', { area: area.name })}>
           {#each entries as entry (entry.id)}
             {@const open = unfolded.has(entry.id)}
             {@const count = entry.entries_beneath}
@@ -152,7 +153,7 @@
                   class="fold"
                   class:open
                   disabled={count === 0}
-                  aria-label={open ? `Hide what was deleted with ${entry.title}` : `Show what was deleted with ${entry.title}`}
+                  aria-label={t(open ? 'trash_screen.hide_with' : 'trash_screen.show_with', { title: entry.title })}
                   aria-expanded={count > 0 ? open : undefined}
                   onclick={() => toggle(entry.id)}
                 >
@@ -165,16 +166,16 @@
                     {whereItWas(entry, area.name)}
                     · {deletedBy(entry.deleted_by)},
                     <time datetime={new Date(entry.deleted_at * 1000).toISOString()} title={exactTime(entry.deleted_at)}>{relativeTime(entry.deleted_at, now)}</time>
-                    {#if count > 0}· {count} beneath{/if}
+                    {#if count > 0}· {t('trash_screen.beneath', { count })}{/if}
                   </span>
                 </span>
                 <span class="left" class:soon={endsSoon(entry.days_left)}>{daysLeft(entry.days_left)}</span>
-                <button type="button" class="btn" disabled={busy} onclick={() => restore(entry)}>Restore</button>
+                <button type="button" class="btn" disabled={busy} onclick={() => restore(entry)}>{t('trash_screen.restore')}</button>
                 <button
                   type="button"
                   class="icon-btn"
-                  title="Delete for good"
-                  aria-label="Delete {entry.title} for good"
+                  title={t('trash_screen.delete_for_good')}
+                  aria-label={t('trash_screen.delete_entry', { title: entry.title })}
                   disabled={busy}
                   onclick={() => deleteForGood(entry)}
                 >
@@ -186,7 +187,7 @@
           {/each}
         </ul>
       {:else}
-        <div class="empty"><p>The Trash of {area.name} is empty.</p></div>
+        <div class="empty"><p>{t('trash_screen.empty', { area: area.name })}</p></div>
       {/if}
     {/if}
   </main>

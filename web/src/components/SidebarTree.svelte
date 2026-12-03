@@ -9,6 +9,7 @@
    */
   import { untrack } from 'svelte'
   import { entryMenuItems } from '../lib/entryMenu'
+  import { t } from '../lib/i18n.svelte'
   import { dropPlace, moveEntry, type DropZone } from '../lib/move'
   import { navigation } from '../lib/navigation.svelte'
   import type { Area, Entry } from '../lib/operations.gen'
@@ -94,7 +95,7 @@
     try {
       await moveEntry(entry, { area_id: area.id, ...place }, areaIds => navigation.reloadTrees(areaIds))
     } catch (caught) {
-      reportFailure(caught, `${entry.title} could not be moved. Try again.`)
+      reportFailure(caught, t('sidebar_tree.not_moved', { title: entry.title }))
     }
   }
 
@@ -109,7 +110,7 @@
   }
 </script>
 
-<ul aria-label="Pages and Folders in {area.name}">
+<ul aria-label={t('sidebar_tree.label', { area: area.name })}>
   {#each rows as { entry, depth, open } (entry.id)}
     {@const address = pageAddress(entry.id, entry.title)}
     <li
@@ -134,7 +135,7 @@
           class="chevron"
           class:open
           aria-expanded={open}
-          aria-label={open ? `Collapse ${entry.title}` : `Expand ${entry.title}`}
+          aria-label={t(open ? 'sidebar_tree.collapse' : 'sidebar_tree.expand', { title: entry.title })}
           onclick={() => toggle(entry.id)}
         >
           <Icon name="chevron" size={14} />

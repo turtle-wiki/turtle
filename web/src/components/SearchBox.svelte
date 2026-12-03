@@ -4,6 +4,7 @@
    * or one of its Pages, it searches that Area first; the switch above the
    * results widens it to every Area. ⌘K or / brings the focus here.
    */
+  import { t } from '../lib/i18n.svelte'
   import { liveSearch } from '../lib/liveSearch.svelte'
   import type { Area } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
@@ -74,8 +75,8 @@
     <Icon name="search" size={14} />
     <input
       type="search"
-      placeholder={inArea ? `Search ${area?.name}` : 'Search'}
-      aria-label={inArea ? `Search ${area?.name}` : 'Search every Area'}
+      placeholder={inArea ? t('search_box.search_area', { area: area?.name ?? '' }) : t('search_box.placeholder')}
+      aria-label={inArea ? t('search_box.search_area', { area: area?.name ?? '' }) : t('search_box.search_every_area')}
       autocomplete="off"
       role="combobox"
       aria-expanded={open}
@@ -87,7 +88,7 @@
       {onkeydown}
     />
     {#if !focused && !query}
-      <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl K'}</kbd>
+      <kbd aria-hidden="true">{mac ? '⌘K' : 'Ctrl+K'}</kbd>
     {/if}
   </div>
   {#if open}
@@ -95,23 +96,23 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="results" onmousedown={event => event.preventDefault()}>
       {#if area}
-        <div class="scope" role="group" aria-label="Where to search">
+        <div class="scope" role="group" aria-label={t('search_box.scope_label')}>
           <button type="button" aria-pressed={!everywhere} onclick={() => widen(false)}>
             <span class="scope-name">{area.name}</span>
           </button>
-          <button type="button" aria-pressed={everywhere} onclick={() => widen(true)}>Every Area</button>
+          <button type="button" aria-pressed={everywhere} onclick={() => widen(true)}>{t('search_box.every_area')}</button>
         </div>
       {/if}
       {#if search.error}
         <p class="message" role="alert">{search.error}</p>
       {:else if results.length === 0}
-        <p class="message" role="status">Nothing matches “{search.answered}”.</p>
+        <p class="message" role="status">{t('search_box.nothing_matches', { query: search.answered })}</p>
       {:else}
         <SearchResults {results} compact listbox={LIST} {marked} onpick={picked} />
       {/if}
       {#if !search.error}
         <a class="all" href={everything} onclick={event => (router.follow(event, everything), picked())}>
-          {inArea ? `Search every Area for “${text}”` : `All results for “${text}”`}
+          {inArea ? t('search_box.search_every_area_for', { query: text }) : t('search_box.all_results_for', { query: text })}
         </a>
       {/if}
     </div>

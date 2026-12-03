@@ -4,6 +4,10 @@
  */
 import type { Area, ShareLink, SharedRoot } from './operations.gen'
 import { isAdminOfArea } from './entryMenu'
+import { locale, t } from './i18n.svelte'
+
+/** The fewest characters a Share Link's password has, as the server asks. */
+export const MIN_PASSWORD = 10
 
 /** The address to give out. Without Turtle's public address the server gives a path, which goes after the address this page is open at. */
 export function fullAddress(link: Pick<ShareLink, 'address'>, origin: string = location.origin): string {
@@ -12,13 +16,13 @@ export function fullAddress(link: Pick<ShareLink, 'address'>, origin: string = l
 
 /** A day as the app writes dates, such as 24 Dec 2026. */
 function day(at: number): string {
-  return new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return new Date(at * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
 /** Whether and when a link stops working. */
 export function expiryNote(link: Pick<ShareLink, 'expires_at' | 'expired'>): string {
-  if (link.expires_at == null) return 'Never expires'
-  return `${link.expired ? 'Expired' : 'Expires'} ${day(link.expires_at)}`
+  if (link.expires_at == null) return t('share_links.never_expires')
+  return t(link.expired ? 'share_links.expired' : 'share_links.expires', { day: day(link.expires_at) })
 }
 
 /** The end of the day a date field holds (YYYY-MM-DD) in the reader's time zone, in seconds; null for no date. */
@@ -39,7 +43,7 @@ export function expiryDate(expiresAt: number | null | undefined): string {
 
 /** What a link shows, as the Area's list names it. */
 export function rootLabel(root: SharedRoot): string {
-  return root.kind === 'area' ? 'The whole Area' : root.title
+  return root.kind === 'area' ? t('share_links.whole_area') : root.title
 }
 
 /** Whether someone may share an Area or what is in it: Admin of the whole Area, not Personal, and not in a Demo. */

@@ -4,186 +4,232 @@ Turtle is an open-source, self-hosted knowledge base where humans and agents wri
 
 ## Language
 
+Each term names its German term beside it, which the German interface uses for it and for nothing else. An _Avoid_ list holds for English texts and for code; in German texts the German term is the one to use, even where it is in that list.
+
 ### Structure
 
 **Workspace**:
 The single organisation an installation serves; everything else lives inside it.
 _Avoid_: Tenant, Mandant, organisation, instance
+_German_: Workspace
 
 **Demo**:
 A Turtle its settings declare a demo: every screen says so and how often the hosting resets it. Its demo Member is a Member without Workspace Admin whose email address and password the settings name and Turtle shows to everyone, so anyone can sign in as them.
 _Avoid_: Sandbox, trial, playground
+_German_: Demo
 
 **Public Turtle**:
 A Turtle its settings declare public: anyone can read every Area but the Personal Areas without an account, and search engines may find it, while writing still needs signing in. It also offers an index of its Pages to LLMs as `llms.txt`. Every screen tells signed-in people so. Whether something is public is decided by which Turtle it is in, never Area by Area.
 _Avoid_: Published wiki, open Turtle, public mode
+_German_: Öffentliches Turtle
 
 **Area**:
 A top-level container in the Workspace that holds one tree of Pages and Folders and is the unit permissions are granted on.
 _Avoid_: Space, Bereich, project, wiki
+_German_: Bereich
 
 **Personal Area**:
 The Area that belongs to one Member alone: only that Member sees it, and nothing in it can be granted or shared; to share something, the Member moves it to another Area. Once the Member is deactivated, a Workspace Admin can hand it over: everything in it, as a whole and unseen, moves into a new Folder named after the Member in an Area the Workspace Admin chooses, and the Personal Area is left empty.
 _Avoid_: Private space, inbox, drafts, home
+_German_: Persönlicher Bereich
 
 **Page**:
 A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it. Whoever may read a Page can also read it as a Markdown file, at its address with `.md` appended, to hand it to an LLM.
 _Avoid_: Site, Seite, document, article
+_German_: Seite
 
 **Quick Note**:
 A Page a Member writes straight from the start screen, without first finding a place for it; it lands at the top of their Personal Area unless they pick another Area they may write in, can be moved afterwards, and stays known as that Member's Quick Note wherever it sits.
 _Avoid_: Note, draft, scratch, memo
+_German_: Schnellnotiz
 
 **Folder**:
 A container in the tree of an Area that groups Pages and other Folders and has no content of its own.
 _Avoid_: Ordner, directory
+_German_: Ordner
 
 **Entry**:
 A Page or Folder as it sits in the tree of an Area, among its siblings.
 _Avoid_: Node, item, element
+_German_: Eintrag
 
 **Subtree**:
 A Page or Folder together with everything beneath it in the tree.
 _Avoid_: Subsite, Subbereich, sub-area, branch
+_German_: Teilbaum
 
 **Section**:
 A heading of a Page with everything after it up to the next heading of the same or a higher level.
 _Avoid_: Chapter, block, Abschnitt
+_German_: Abschnitt
 
 **Task list**:
 A list in a Page's content whose items each have a checkbox that anyone who can write the Page checks or unchecks. In Markdown its items start with `[ ]` or `[x]`.
 _Avoid_: Checklist, to-do list, todo
+_German_: Aufgabenliste
 
 **Callout**:
 A highlighted passage in a Page's content of one of four kinds: note, tip, warning or danger. In Markdown it is a quote whose first line is the kind's marker alone, such as `[!NOTE]`.
 _Avoid_: Admonition, alert, info box, panel
+_German_: Hinweisbox (Hinweis, Tipp, Warnung, Gefahr)
 
 **Directive**:
 A piece of a Page's content written in Markdown as `:name[text]{key=value}` in running text or as a block from `:::name{key=value}` to `:::`. Turtle's own have bare names, such as `status`; anyone else's carry a namespace, such as `acme.board`. One Turtle does not know is kept exactly as written and shown as a locked placeholder, "Unknown element: <name>", that can be moved and deleted but not edited.
 _Avoid_: Shortcode, macro, extension
+_German_: Direktive
 
 **Status**:
 A short coloured marker in the running text of a Page's content, holding any text in one of six colours: grey, blue, green, yellow, red or purple.
 _Avoid_: Chip, badge, lozenge, label
+_German_: Status
 
 **Table**:
 Rows of cells in a Page's content, the first row being the header; a cell holds text with formatting and links but no other blocks, and cells are never merged. In Markdown it is a table as GitHub writes them, with a `|` inside a cell written `\|`.
 _Avoid_: Grid, spreadsheet, matrix
+_German_: Tabelle
 
 **Attachment**:
 An image or file that belongs to a Page.
 _Avoid_: Upload (that is a ZIP sent ahead of an import), asset, media
+_German_: Anhang
 
 **Export**:
 An Area or Subtree as a ZIP of Markdown files that is readable without Turtle: directories mirror the tree, every Page and Folder is a file named after its title with what an import needs as frontmatter, a Page's Attachments sit in its directory apart from its Pages, and Page links between its files are relative paths.
 _Avoid_: Backup, download, dump
+_German_: Export
 
 **Import**:
 Pages, Folders and Attachments brought into an Area, or beneath a Page or Folder, from a ZIP: an Export, any folder of Markdown files, whose relative links become Page links, or a Confluence space exported as CSV or XML. What cannot come across is reported file by file, and the rest comes in. An import from Confluence also reports how much of the space came across: each kind of Confluence content found, whether it comes across exactly, approximately, as a placeholder naming it or not at all, and what the space holds that is not imported, such as comments and page history; this report can be had before importing, without importing. A file larger than the Turtle accepts is reported, before anything is created when the import is from Confluence. The ZIP is sent with the import, in base64, or as an Upload ahead of it, which the web app always does. An import can also be started and then followed while it runs, as it reads the ZIP, creates the Pages and Folders, writes their content and, from Confluence, links earlier imports to it, by whoever started it. Turtle keeps each import with the Pages and Folders it created, so it can be looked at later and undone: undoing an import moves what it created to the Trash, from where each can be restored. An import from Confluence writes its report as a Page beside what it imported, the Import report, listing the Pages to check; an import from Markdown writes one too when something did not come across, listing the files that did not, the files in the ZIP it left out, and the Pages with links that lead nowhere or HTML kept as text. The report stays when the import is undone, marked as undone. An import from Confluence also remembers which space and page each Page came from, for as long as the Page exists. A link to a page that was imported before becomes a Page link. A link to a page that was not imported leads to it in Confluence, if whoever imports gave the address of their Confluence, and otherwise keeps only its text. A later import from Confluence links earlier imports to itself: in the Pages that earlier imports from Confluence created and whoever imports may change, it turns each link to Confluence that names a page it brought in into a Page link, one Version per Page, and its Import report says how many. So spaces that link to each other end up linked both ways, whichever is imported first.
 _Avoid_: Upload (that is a ZIP sent ahead of an import), ingest
+_German_: Import
 
 **Upload**:
 A ZIP sent to Turtle as a file ahead of the import that reads it, so that a large one is read from disk and never held in memory. It belongs to whoever sent it: only they can import it. Each person has one at a time, and a newer one takes the place of the last. An import uses it up, a report had before importing leaves it, and one nobody imports is removed after an hour.
 _Avoid_: Staged file, pending import
+_German_: Upload
 
 **PDF Export**:
 An Area, Subtree or Page typeset as one PDF for reading and handing on: a cover, a table of contents with page numbers, the Pages as chapters in tree order and the Folders as groups, laid out by a PDF Style. Unlike an Export it is not read back by an import.
 _Avoid_: Print, PDF download, report
+_German_: PDF-Export
 
 **PDF Style**:
 A named look for PDF Exports, shared across the Workspace and managed by Workspace Admins: a logo, colours, fonts, sizes, whether there is a cover and a table of contents, a footer text and the language of the PDF's fixed labels. It fills in fixed fields of one layout and holds no code; exactly one PDF Style is the default.
 _Avoid_: Template, theme, layout, Vorlage
+_German_: PDF-Stil
 
 **Uploaded font**:
 A TTF or OTF file holding one style of one font family, such as a corporate font's bold, that a Workspace Admin uploads so every PDF Style can use the family besides those built into Turtle. It belongs to the Workspace, not to a PDF Style; the last file of a family a PDF Style uses cannot be deleted.
 _Avoid_: Custom font, Schriftart
+_German_: Hochgeladene Schrift
 
 **Version**:
 A recorded state of a Page with its authors, the people whose changes arrived since the previous Version; it can be compared with other Versions and restored.
 _Avoid_: Revision, snapshot, history entry
+_German_: Version
 
 **Release**:
 A numbered, published state of Turtle itself, such as 0.2.0, with its release notes.
 _Avoid_: Version (that is a Page's), build
+_German_: Release
 
 **Trash**:
 Where deleted Pages, Folders and Areas are kept for 30 days so they can be brought back. Every Area has its own Trash for its Pages and Folders; a deleted Area is out of reach of its own Admins, so only a Workspace Admin brings it back.
 _Avoid_: Recycle bin, archive, Papierkorb
+_German_: Papierkorb
 
 **Tag**:
 A free-form label on a Page, shared across the whole Workspace; it ignores upper and lower case and exists as long as one Page carries it.
 _Avoid_: Label, category, keyword
+_German_: Tag
 
 **Page link**:
 A link in a Page's content to another Page by its ID, shown with that Page's current title so renaming or moving it never breaks the link, and shown without title to someone who may not read it. In Markdown it is a link to the address `turtle:` followed by the Page's ID.
 _Avoid_: Internal link, wiki link, reference
+_German_: Seitenlink
 
 **Mention**:
 A reference in a Page's content to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. Mentioning someone does not notify them.
 _Avoid_: User tag, user badge, @-link
+_German_: Erwähnung
 
 ### People and agents
 
 **Member**:
 A person who belongs to the organisation and has an account in the Workspace, and with it a Personal Area.
 _Avoid_: User, account, Nutzer
+_German_: Mitglied
 
 **Guest**:
 An outside person with an account who is invited to specific Areas or Subtrees, can hold Read or Write but never Admin, and is not counted among "all Members". An Admin of the Area or Subtree invites them by email address; they have no Personal Area and cannot create Areas. A Workspace Admin can turn a Guest into a Member, never the other way round.
 _Avoid_: External user, collaborator, visitor
+_German_: Gast
 
 **Identity Provider**:
 The organisation's own sign-in service, such as Microsoft Entra ID, Google, Keycloak or Authentik, that people may sign in to Turtle through over OpenID Connect once whoever runs Turtle has set it up; a Workspace has at most one. It only answers who someone is: Turtle keeps its own accounts, sessions and Tokens, links an account to the provider's identifier for the person rather than to an email address, and lets someone new in only with an invitation or an address in an email domain a Workspace Admin allowed. A Workspace Admin can then turn off password sign-in for Members, so they sign in only through it, while Guests keep their passwords. A Demo offers none.
 _Avoid_: SSO provider, IdP, login provider, identity server
+_German_: Identitätsanbieter
 
 **Profile**:
 What Turtle shows others about a Member or Guest: their picture, name and email, and whether they are a Guest or a Workspace Admin. Only the person sets their picture, and a Workspace Admin may remove it; without one, their initials stand in. A Member sees everyone's Profile, a Guest only the Profiles of people who can reach an Area or Subtree the Guest can reach.
 _Avoid_: Account page, user page, About me
+_German_: Profil
 
 **Workspace Admin**:
 A Member who manages the other Members and the Guests and can see every Area except the Personal Areas of other Members, deactivated ones included; a deactivated Member's Personal Area they can only hand over. A Guest is never one.
 _Avoid_: Superuser, owner, root
+_German_: Workspace-Admin
 
 **Agent**:
 A non-human participant that reads and writes through the same permissions as a person and is always recognisable as non-human. It is either a standalone Agent or an Agent acting for a person.
 _Avoid_: Bot, service account, integration
+_German_: Agent
 
 **Standalone Agent**:
 An Agent with its own name and Tokens, created by a Workspace Admin, that holds only the Roles given to it by name; a Grant to all Members does not include it.
 _Avoid_: Service account, bot user
+_German_: Eigenständiger Agent
 
 **Agent acting for a person**:
 An Agent that acts as a Member or Guest through one of their Tokens, with no identity of its own, and is named after that Token.
 _Avoid_: Personal agent, delegate
+_German_: Agent im Auftrag einer Person
 
 **Token**:
 A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
+_German_: Token
 
 ### Permissions
 
 **Grant**:
 The assignment of a Role on an Area or a Subtree to a Member, a Guest, an Agent, a Group, or all Members at once.
 _Avoid_: Permission entry, ACL entry, share
+_German_: Zugriffsrecht
 
 **Group**:
 Members put together under a name that is unique in the Workspace, ignoring upper and lower case, so that a Grant can name them all and access follows teams; its Members hold the Role it is given for as long as they are in it. Only a Workspace Admin creates, renames and deletes one and sets who is in it, and every Member sees them all. A Workspace Admin can instead tie a Group to a group at the Identity Provider: who is in it then comes from the provider each time someone signs in through it, and nobody changes it by hand until it is untied. Guests and standalone Agents are never in a Group, a Group holds no Group, and a Group does not count as the Admin an Area must keep.
 _Avoid_: User group, role group, security group
+_German_: Gruppe
 
 **Inheritance**:
 The rule that a Page or Folder takes its Grants from what is above it; breaking it gives that Subtree its own Grants, which start as a copy and then change independently. Only Admins of the Area break or restore it, and restoring drops the Subtree's own Grants. Admins of the Area keep the Admin Role on every Subtree whatever its own Grants say. A Subtree moved to another Area drops its own Grants; one moved within its Area keeps them. Someone with access to only some Subtrees of an Area sees the Area by name with those Subtrees at the top of its tree, and nothing else of it, titles included.
 _Avoid_: Cascading, propagation, Vererbung
+_German_: Vererbung
 
 **Share Link**:
 A public, unguessable address that lets anyone read an Area or Subtree as it is now, without an account, shown either as a navigable site or as one continuous document with a table of contents, between which the reader switches. It shows whatever lies beneath its root at the time except Subtrees with their own Grants, which only a Share Link made on or inside them shows. It follows its root within the Area, and is revoked when its root leaves the Area. Only Admins of the Area make or revoke one; it may carry a label, a password and an expiry date, and search engines never index it. A Workspace Admin can turn Share Links off for the whole Workspace, which keeps them for when they are turned on again. A Personal Area and a Demo have none.
 _Avoid_: Public link, external share, publish
+_German_: Freigabelink
 
 **Role**:
 The level of access someone holds on an Area or Subtree: Read, Write, or Admin, each including the one before it.
 _Avoid_: Permission level, access level, Berechtigung
+_German_: Rolle (Lesen, Schreiben, Admin)
 
 ### Search
 
 **Snippet**:
 The passage of a Page's content shown with a search result, with the words that matched highlighted. When only the file name of one of the Page's Attachments matched, that file name.
 _Avoid_: Excerpt, preview, summary
+_German_: Textausschnitt

@@ -10,6 +10,18 @@ Pull requests for issues labelled [`good first issue`](https://github.com/turtle
 
 Anything larger starts with an issue, so we can agree on it before you build something that will not be merged. Questions go to [GitHub Discussions](https://github.com/turtle-wiki/turtle/discussions).
 
+## Translate
+
+The web app shows every text from a catalogue, one JSON file per language in [`web/src/i18n`](web/src/i18n): `en.json` is the source, in English, and every other file translates it, such as `de.json`. Translations come in by pull request, like any change.
+
+- **Translate a text**: change its value in the language's file. A key missing there shows in English, so a translation can be finished bit by bit.
+- **Add a text**: add its key to `en.json`, named after the file that uses it (`sign_in.forgot` for `SignInScreen.svelte`), and call `t('sign_in.forgot')` in the component, never writing the text into it. Add the translation to the other files if you can; otherwise English shows there until someone does.
+- **Add a language**: add `<code>.json` beside `en.json`, then its code and its name in itself to `LANGUAGES` and `LANGUAGE_NAMES` in `web/src/lib/language.ts`, and the catalogue to `CATALOGUES` in `web/src/lib/i18n.svelte.ts`. The language's terms for the glossary go beside each entry of [GLOSSARY.md](GLOSSARY.md), and the server learns the code in `InterfaceLanguage` in `server/src/ops/accounts.rs`.
+
+Texts are written in ICU MessageFormat, which translation tools understand: `{name}` is filled in, and `{count, plural, one {# Page} other {# Pages}}` takes the form the language uses for the number. Keep each `{…}` name as English has it. German uses the German term `GLOSSARY.md` gives for each glossary term and nothing else, and addresses the reader with "Sie", preferring wording that needs no address at all ("Titel eingeben"). Content is never translated: titles, names, Tags.
+
+`npm --prefix web test` checks the catalogues: a translation has no key that English lacks and fills in the same values, every key the code uses exists, and no component writes a text of its own.
+
 ## How long it takes
 
 Turtle is maintained in a few hours a week, so a review can take a few days.

@@ -2,6 +2,7 @@ import { Node } from '@tiptap/core'
 import { Plugin } from '@tiptap/pm/state'
 import { mount, unmount } from 'svelte'
 import ProfilePicture from '../components/ProfilePicture.svelte'
+import { t } from './i18n.svelte'
 import { Lookup } from './lookup'
 import { idAfter } from './pageLink'
 import type { MentionedPerson, Profile } from './operations.gen'
@@ -190,10 +191,10 @@ export const Mention = Node.create<MentionOptions, MentionStorage>({
         element.classList.toggle('deactivated', appearance.state === 'profile' && !appearance.active)
         showMark(appearance.state === 'profile' ? { name: appearance.name, picture: appearance.picture } : null)
         name.textContent = appearance.state === 'profile' || appearance.state === 'name' ? appearance.name : '@?'
-        if (appearance.state === 'unknown') element.title = 'This person is not known in this Workspace.'
+        if (appearance.state === 'unknown') element.title = t('mention.unknown')
         else if (appearance.state === 'failed')
-          element.title = 'The name could not be loaded. Check your connection; it is tried again when you come back to this window.'
-        else if (appearance.state === 'profile' && !appearance.active) element.title = 'Deactivated'
+          element.title = t('mention.name_failed')
+        else if (appearance.state === 'profile' && !appearance.active) element.title = t('mention.deactivated')
         else element.removeAttribute('title')
       })
       return {

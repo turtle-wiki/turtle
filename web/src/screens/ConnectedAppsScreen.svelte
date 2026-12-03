@@ -5,6 +5,8 @@
    * underneath; disconnecting revokes it, and an app's access ends with it.
    */
   import TokenForm from '../components/TokenForm.svelte'
+  import { pieces } from '../lib/connect'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { router } from '../lib/router.svelte'
   import { access, revokeOnceSure, type Revoking } from '../lib/connectedApps'
   import { call } from '../lib/ops'
@@ -20,7 +22,7 @@
     .catch(() => (loadFailed = true))
 
   $effect(() => {
-    document.title = 'Connected apps · Turtle'
+    document.title = t('document.title', { screen: t('connected_apps_screen.title') })
   })
 
   let forDevelopers = $state<HTMLElement | null>(null)
@@ -34,9 +36,9 @@
 
   async function disconnect(app: TokenSummary) {
     const question = {
-      title: `Disconnect ${app.name}?`,
-      message: 'It stops working at once. To use it again, connect it again.',
-      action: 'Disconnect',
+      title: t('connected_apps_screen.disconnect_title', { name: app.name }),
+      message: t('connected_apps_screen.disconnect_message'),
+      action: t('connected_apps.disconnect'),
       destructive: true,
     }
     if (await revokeOnceSure(revoking, question, () => call('revoke_token', { id: app.id }))) {
@@ -45,23 +47,29 @@
   }
 </script>
 
+{#snippet when(key: MessageKey, at: number)}
+  {#each pieces(key, { time: relativeTime(at, now()) }) as piece, index (index)}{#if piece.name}<time title={exactTime(at)}
+        >{piece.text}</time
+      >{:else}{piece.text}{/if}{/each}
+{/snippet}
+
 <main class="screen">
-  <h1>Connected apps</h1>
+  <h1>{t('connected_apps_screen.title')}</h1>
   <p class="lede">
-    These can act as you. None of them ever has more access than you, and each stops working the moment you disconnect it. To
-    connect Claude or another AI client, see
-    <a href="/settings/connect-ai" onclick={event => router.follow(event, '/settings/connect-ai')}>Connect AI</a>.
+    {#each pieces('connected_apps_screen.lede', { link: t('connected_apps_screen.lede_link') }) as piece, index (index)}{#if piece.name}<a
+        href="/settings/connect-ai" onclick={event => router.follow(event, '/settings/connect-ai')}>{piece.text}</a
+      >{:else}{piece.text}{/if}{/each}
   </p>
 
   {#if loadFailed}
-    <p class="muted section">The connected apps could not be loaded. Reload the page to try again.</p>
+    <p class="muted section">{t('connected_apps_screen.load_failed')}</p>
   {:else if apps !== null}
     {#if revoking.error}
       <p class="error section" role="alert">{revoking.error}</p>
     {/if}
 
     {#if apps.length === 0}
-      <p class="muted section">Nothing is connected yet.</p>
+      <p class="muted section">{t('connected_apps_screen.none_yet')}</p>
     {:else}
       <ul class="list section">
         {#each apps as app (app.id)}
@@ -71,28 +79,29 @@
               <small class="hint">{access(app, now())}</small>
               <small class="hint">
                 {#if app.last_used_at}
-                  Last used <time title={exactTime(app.last_used_at)}>{relativeTime(app.last_used_at, now())}</time>
+                  {@render when('connected_apps.last_used', app.last_used_at)}
                 {:else}
-                  Never used
+                  {t('connected_apps.never_used')}
                 {/if}
-                · {app.connected ? 'Connected' : 'Token created'}
-                <time title={exactTime(app.created_at)}>{relativeTime(app.created_at, now())}</time>
+                ·
+                {@render when(app.connected ? 'connected_apps.connected' : 'connected_apps.token_created', app.created_at)}
               </small>
             </div>
-            <button type="button" class="btn" disabled={revoking.busy} onclick={() => disconnect(app)}>Disconnect</button>
+            <button type="button" class="btn" disabled={revoking.busy} onclick={() => disconnect(app)}>{t('connected_apps.disconnect')}</button>
           </li>
         {/each}
       </ul>
     {/if}
 
     <section class="section" id="for-developers" bind:this={forDevelopers}>
-      <h2 class="section-title">For developers</h2>
+      <h2 class="section-title">{t('connected_apps_screen.for_developers')}</h2>
       <p class="muted">
-        For a script, or a client that cannot connect through OAuth: create a Token and send it to MCP at <code>{mcpAddress}</code> or
-        to the HTTP API. It appears in the list above.
+        {#each pieces('connected_apps_screen.for_developers_text', { address: mcpAddress }) as piece, index (index)}{#if piece.name}<code
+              >{piece.text}</code
+            >{:else}{piece.text}{/if}{/each}
       </p>
       <div class="section">
-        <TokenForm placeholder="What uses it, e.g. Backup script" oncreated={token => (apps = [token, ...(apps ?? [])])} />
+        <TokenForm placeholder={t('connected_apps_screen.name_placeholder')} oncreated={token => (apps = [token, ...(apps ?? [])])} />
       </div>
     </section>
   {/if}

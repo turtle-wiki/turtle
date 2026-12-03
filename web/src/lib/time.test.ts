@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest'
+import { chooseBrowserLanguage } from './i18n.svelte'
 import { relativeTime } from './time'
 
 // Seconds since the Unix epoch, as Turtle reports them: 14 Nov 2023, 22:13 UTC.
@@ -23,4 +24,16 @@ test('within the week it counts days', () => {
 test('anything older is a date', () => {
   // Midday of 15 Oct in UTC, so it is that day wherever the test runs.
   expect(relativeTime(NOW - 30 * 24 * 3600 - 10 * 3600, NOW)).toBe('15 Oct')
+})
+
+test('in German it says it as German does', () => {
+  chooseBrowserLanguage('de')
+  try {
+    expect(relativeTime(NOW, NOW)).toBe('gerade eben')
+    expect(relativeTime(NOW - 4 * 60, NOW)).toBe('vor 4 Minuten')
+    expect(relativeTime(NOW - 24 * 3600, NOW)).toBe('gestern')
+    expect(relativeTime(NOW - 30 * 24 * 3600 - 10 * 3600, NOW)).toBe('15. Okt.')
+  } finally {
+    chooseBrowserLanguage(null)
+  }
 })

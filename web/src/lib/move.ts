@@ -3,6 +3,7 @@
  * dialog offers, and moving it with a toast that offers to move it back.
  */
 import { toast } from 'svelte-sonner'
+import { t } from './i18n.svelte'
 import { call } from './ops'
 import type { Area, Entry, MovedEntry, PathEntry, Place } from './operations.gen'
 import { above, findEntry } from './tree'
@@ -63,14 +64,14 @@ export function writableAreas(areas: Area[]): Area[] {
 
 /** What a move did to who can read an Entry, in words; `undefined` when nothing changed. */
 export function accessAfterMove(moved: Pick<MovedEntry, 'area' | 'dropped_own_grants' | 'readers'>): string | undefined {
-  const dropped = moved.dropped_own_grants ? `Grants of its own in what was moved were dropped: it inherits those of ${moved.area.name}.` : ''
-  const readers = moved.readers ? `Who can read it now: ${moved.readers.join(', ')}.` : ''
+  const dropped = moved.dropped_own_grants ? t('move.dropped_grants', { area: moved.area.name }) : ''
+  const readers = moved.readers ? t('move.readers', { readers: moved.readers.join(', ') }) : ''
   return [dropped, readers].filter(Boolean).join(' ') || undefined
 }
 
 /** The place an Entry was moved to, in words: its Area and what it is beneath. */
 export function newPlace(moved: { area: Area; path: PathEntry[] }): string {
-  if (moved.path.length === 0) return `the top of ${moved.area.name}`
+  if (moved.path.length === 0) return t('move.top_of', { area: moved.area.name })
   return [moved.area.name, ...moved.path.map(step => step.title)].join(' / ')
 }
 
@@ -88,11 +89,11 @@ export async function moveEntry(
   const moved: MovedEntry = await call('move_entry', { id: entry.id, ...to })
   const areas = [...new Set([moved.was.area_id, moved.area.id])]
   await changed(areas)
-  toast(`Moved ${entry.title} to ${newPlace(moved)}`, {
+  toast(t('move.moved', { title: entry.title, place: newPlace(moved) }), {
     description: accessAfterMove(moved),
     duration: UNDO_DURATION,
     action: {
-      label: 'Undo',
+      label: t('move.undo'),
       onClick: async () => {
         try {
           await call('move_entry', { id: entry.id, ...moved.was }).catch(() =>
@@ -100,7 +101,7 @@ export async function moveEntry(
           )
           await changed(areas)
         } catch {
-          toast.error(`${entry.title} could not be moved back. Move it from its menu.`)
+          toast.error(t('move.not_moved_back', { title: entry.title }))
         }
       },
     },

@@ -5,6 +5,7 @@
    * they sign in through it, and whether Members may still use a password.
    */
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { SignInSettings } from '../lib/operations.gen'
   import { session } from '../lib/session.svelte'
@@ -32,7 +33,7 @@
     try {
       await run()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -50,9 +51,9 @@
   async function setPasswords(on: boolean) {
     if (!on) {
       const sure = await ask({
-        title: 'Turn off password sign-in for Members?',
-        message: `Members then sign in only with ${settings?.identity_provider}. Guests keep their passwords. Members’ passwords are kept, so turning it on again works as before.`,
-        action: 'Turn off',
+        title: t('sign_in_settings.turn_off_title'),
+        message: t('sign_in_settings.turn_off_message', { provider: settings?.identity_provider ?? '' }),
+        action: t('sign_in_settings.turn_off_action'),
         destructive: true,
       })
       if (!sure) return
@@ -65,42 +66,39 @@
 </script>
 
 <section class="section stack" aria-labelledby="sign-in-title">
-  <h2 class="section-title" id="sign-in-title">Signing in</h2>
+  <h2 class="section-title" id="sign-in-title">{t('sign_in_settings.heading')}</h2>
   {#if loadFailed}
-    <p class="muted">How people sign in could not be loaded. Reload the page to try again.</p>
+    <p class="muted">{t('sign_in_settings.load_failed')}</p>
   {:else if settings?.identity_provider}
     {@const name = settings.identity_provider}
-    <p class="muted">People can sign in with {name}. Whoever runs Turtle sets up the connection to it.</p>
+    <p class="muted">{t('sign_in_settings.intro', { provider: name })}</p>
     <form class="stack" onsubmit={saveDomains}>
       <label class="stack" for="allowed-domains">
-        <strong>Email domains that may join</strong>
-        <small class="hint">
-          Someone whose {name} address is in one of these domains becomes a Member the first time they sign in. Leave it
-          empty to let in only people you invite.
-        </small>
+        <strong>{t('sign_in_settings.domains_label')}</strong>
+        <small class="hint">{t('sign_in_settings.domains_hint', { provider: name })}</small>
       </label>
       <div class="controls">
-        <input id="allowed-domains" class="input grow" placeholder="example.org" autocomplete="off" bind:value={domains} />
-        <button type="submit" class="btn" disabled={busy}>Save</button>
+        <input id="allowed-domains" class="input grow" placeholder={t('sign_in_settings.domains_placeholder')} autocomplete="off" bind:value={domains} />
+        <button type="submit" class="btn" disabled={busy}>{t('common.save')}</button>
       </div>
-      {#if saved}<small class="hint" role="status">Saved.</small>{/if}
+      {#if saved}<small class="hint" role="status">{t('sign_in_settings.saved')}</small>{/if}
     </form>
     <div class="stack">
-      <strong>Password sign-in for Members</strong>
+      <strong>{t('sign_in_settings.passwords_label')}</strong>
       {#if settings.member_password_sign_in}
-        <small class="hint">On: Members can sign in with {name} or with a password.</small>
+        <small class="hint">{t('sign_in_settings.passwords_on', { provider: name })}</small>
         <div class="controls">
           <button type="button" class="btn" disabled={busy || !settings.signed_in_through_provider} onclick={() => setPasswords(false)}>
-            Turn off password sign-in for Members
+            {t('sign_in_settings.turn_off')}
           </button>
         </div>
         {#if !settings.signed_in_through_provider}
-          <small class="hint">To turn it off, sign out and sign in with {name} first. That shows it works, so nobody is locked out.</small>
+          <small class="hint">{t('sign_in_settings.sign_in_first', { provider: name })}</small>
         {/if}
       {:else}
-        <small class="hint">Off: Members sign in only with {name}. Guests sign in with their passwords.</small>
+        <small class="hint">{t('sign_in_settings.passwords_off', { provider: name })}</small>
         <div class="controls">
-          <button type="button" class="btn" disabled={busy} onclick={() => setPasswords(true)}>Turn on password sign-in for Members</button>
+          <button type="button" class="btn" disabled={busy} onclick={() => setPasswords(true)}>{t('sign_in_settings.turn_on')}</button>
         </div>
       {/if}
     </div>
