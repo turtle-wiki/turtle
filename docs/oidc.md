@@ -47,7 +47,7 @@ Steps 2 to 4 rely on the email address, so Turtle uses it only when the provider
 
 An account created through the provider has no password; a password reset gives it one.
 
-Once signing in through the provider works, a Workspace Admin can turn off **password sign-in for Members** under **Settings › Members › Signing in**. Members then sign in only through the provider: their passwords are refused like wrong ones, and password resets do nothing for them. Guests keep signing in with their passwords, since they are outside the organisation and its provider usually does not know them. A Guest the provider does know may use either. Members' passwords are kept, so turning it on again works as before.
+Once signing in through the provider works, a Workspace Admin can turn off **password sign-in for Members** under **Settings › Members › Signing in**. Members then sign in only through the provider: their passwords are refused like wrong ones, and password resets do nothing for them. Guests keep signing in with their passwords, since they are outside the organisation and its provider usually does not know them. A Guest the provider does know may use either. Members' passwords are kept, so turning it on again works as before. Sessions Members already started with a password are not ended by turning it off.
 
 It can be turned off only in a session that was itself started through the provider, which shows that it works.
 
@@ -59,7 +59,7 @@ Tokens and connected apps belong to the account, however its owner signs in. The
 
 ## When someone leaves the organisation
 
-The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in to Turtle again, but a session they already have lasts up to 7 days, and their Tokens and connected apps keep working. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
+The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in through it again, nor with a password while password sign-in for Members is off. A session they already have keeps going: up to 7 days if they started it through the provider, up to 30 if they started it with a password. Their Tokens and connected apps keep working. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
 
 ## Getting back in without the provider
 
