@@ -137,7 +137,7 @@ What Turtle shows others about a Member or Guest: their picture, name and email,
 _Avoid_: Account page, user page, About me
 
 **Workspace Admin**:
-A Member who manages the other Members and the Guests and can see every Area except the Personal Areas of other active Members. A Guest is never one.
+A Member who manages the other Members and the Guests and can see every Area except the Personal Areas of other Members, deactivated ones included; a deactivated Member's Personal Area they can only hand over. A Guest is never one.
 _Avoid_: Superuser, owner, root
 
 **Agent**:
