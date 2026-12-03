@@ -80,7 +80,9 @@ impl Texts {
         let english = catalogue(english)?;
         let mut fixed = HashMap::new();
         let mut templates = Vec::new();
-        for (key, parts) in &english {
+        // Only refusals are looked up by their sentence; a mail's text is
+        // never one, and a refusal must not be taken for a piece of a mail.
+        for (key, parts) in english.iter().filter(|(key, _)| key.starts_with("error.")) {
             if parts.iter().any(|part| matches!(part, Part::Value(_))) {
                 templates.push((key.clone(), parts.clone()));
             } else {
@@ -369,6 +371,15 @@ mod tests {
             r#"{"error.none": "Kein Abschnitt heißt \u201e{heading}\u201c."}"#,
         );
         assert_eq!(texts.refusal(De, "No Section is headed \u{201c}\u{201d}."), "Kein Abschnitt heißt \u{201e}\u{201c}.");
+    }
+
+    #[test]
+    fn a_refusal_is_never_taken_for_a_mail_text() {
+        let texts = texts(
+            r#"{"mail.place.area": "the Area {area}"}"#,
+            r#"{"mail.place.area": "Bereich {area}"}"#,
+        );
+        assert_eq!(texts.refusal(De, "the Area Engineering"), "the Area Engineering");
     }
 
     #[test]
