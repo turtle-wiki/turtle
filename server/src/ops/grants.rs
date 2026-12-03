@@ -439,16 +439,28 @@ fn grant_list(db: &Connection, principal: &Principal, target: Target, now: i64) 
 
 /// The names of whoever holds a Grant that lets them read a Page or Folder:
 /// where it takes its Grants from, with the Admins of the Area. A
-/// deactivated Member or Agent reads nothing, so is left out.
-pub(super) fn readers_of(db: &Connection, node_id: &str) -> Result<Vec<String>, OpError> {
+/// deactivated Member or Agent reads nothing, so is left out, and so is a
+/// Group with no active Member in it. A Group is named as one to a principal
+/// who sees Groups; to anyone else its active Members are named instead, so
+/// a Guest or standalone Agent who moves something learns no Group.
+pub(super) fn readers_of(db: &Connection, principal: &Principal, node_id: &str) -> Result<Vec<String>, OpError> {
     let governing = permissions::governing_node(db, node_id)?.ok_or_else(|| anyhow::anyhow!("node {node_id} is in no Area"))?;
     let entry = permissions::has_own_grants(db, &governing)?;
+    let sees_groups = super::groups::sees_groups(db, principal)?;
     let mut readers = Vec::new();
     for grant in grants_named(db, &governing, entry)? {
-        if holder_of(db, &grant.holder).is_ok() {
-            readers.push(grant.name);
+        if holder_of(db, &grant.holder).is_err() {
+            continue;
+        }
+        match grant.group_members {
+            Some(members) if members.is_empty() => {}
+            Some(_) if sees_groups => readers.push(format!("{} (Group)", grant.name)),
+            Some(members) => readers.extend(members),
+            None => readers.push(grant.name),
         }
     }
+    let mut seen = std::collections::HashSet::new();
+    readers.retain(|name| seen.insert(name.clone()));
     Ok(readers)
 }
 

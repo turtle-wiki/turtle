@@ -281,3 +281,25 @@ fn a_group_can_be_given_a_role_only_if_it_exists() {
     };
     assert_eq!(set_grant(&f.core, &f.grace, input).unwrap_err().kind(), "not_found");
 }
+
+#[test]
+fn moving_into_a_groups_subtree_names_the_group_to_a_member_and_its_members_to_a_guest() {
+    use super::moves::{move_entry, MoveEntry, Place};
+    let f = fixture();
+    let gus = guest(&f.core, "Gus");
+    f.give(None, by_name(&gus), Role::Write);
+    let entry = NewEntry { area_id: f.area_id.clone(), parent_id: None, title: "Handbook".into() };
+    let handbook = create_folder(&f.core, &f.grace, entry).unwrap().output.id;
+    break_inheritance(&f.core, &f.grace, InheritanceOf { entry_id: handbook.clone() }).unwrap();
+    f.give(Some(&handbook), to_group(&f.platform), Role::Read);
+    let empty = create_group(&f.core, &f.ada, NewGroup { name: "Nobody yet".into() }).unwrap().output;
+    f.give(Some(&handbook), to_group(&empty), Role::Read);
+    let to = |parent_id: Option<&str>| Place { area_id: f.area_id.clone(), parent_id: parent_id.map(Into::into), before_id: None };
+
+    let by_guest = move_entry(&f.core, &gus, MoveEntry { id: f.runbook.clone(), to: to(Some(&handbook)) }).unwrap().output;
+    assert_eq!(by_guest.readers, Some(vec!["Grace".to_string(), "Gus".to_string(), "Ken".to_string(), "Lin".to_string()]));
+
+    move_entry(&f.core, &f.grace, MoveEntry { id: f.runbook.clone(), to: to(None) }).unwrap();
+    let by_member = move_entry(&f.core, &f.grace, MoveEntry { id: f.runbook.clone(), to: to(Some(&handbook)) }).unwrap().output;
+    assert_eq!(by_member.readers, Some(vec!["Grace".to_string(), "Gus".to_string(), "Platform (Group)".to_string()]));
+}

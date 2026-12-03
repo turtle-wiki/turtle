@@ -127,7 +127,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
     // not travel to another.
     let dropped_own_grants = other_area && permissions::drop_own_grants(&db, nodes.iter().map(|(node, _)| node))?;
     let access_moved = other_area || permissions::governing_node(&db, &input.id)? != governed_by;
-    let readers = if access_moved { Some(super::grants::readers_of(&db, &input.id)?) } else { None };
+    let readers = if access_moved { Some(super::grants::readers_of(&db, principal, &input.id)?) } else { None };
     let path = tree::path_to(&db, principal, &input.id)?;
     db.commit()?;
     // Search keeps each Page's Area and place; access follows the Grants of
