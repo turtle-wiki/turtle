@@ -144,23 +144,22 @@ fn section(
     let chosen = match (matching.len(), occurrence) {
         (0, _) => {
             let known: Vec<String> = headings.iter().map(|(_, _, text)| format!("\u{201c}{text}\u{201d}")).collect();
-            let listed = if known.is_empty() {
-                "This Page has no headings.".to_string()
+            // Whole sentences, so each can be translated as one.
+            return Err(OpError::InvalidInput(if known.is_empty() {
+                format!("No Section is headed \u{201c}{heading}\u{201d}. This Page has no headings.")
             } else {
-                format!("The headings are: {}.", known.join(", "))
-            };
-            return Err(OpError::InvalidInput(format!("No Section is headed \u{201c}{heading}\u{201d}. {listed}")));
+                let headings = known.join(", ");
+                format!("No Section is headed \u{201c}{heading}\u{201d}. The headings are: {headings}.")
+            }));
         }
         (1, None) => matching[0],
         (count, Some(position)) if (1..=count).contains(&(position as usize)) => matching[position as usize - 1],
         (count, _) => {
-            let advice = if count == 1 {
-                "Leave out the occurrence, or give 1.".to_string()
+            return Err(OpError::InvalidInput(if count == 1 {
+                format!("1 Section is headed \u{201c}{heading}\u{201d}. Leave out the occurrence, or give 1.")
             } else {
-                format!("Say which with an occurrence from 1 to {count}.")
-            };
-            let headed = if count == 1 { "1 Section is".to_string() } else { format!("{count} Sections are") };
-            return Err(OpError::InvalidInput(format!("{headed} headed \u{201c}{heading}\u{201d}. {advice}")));
+                format!("{count} Sections are headed \u{201c}{heading}\u{201d}. Say which with an occurrence from 1 to {count}.")
+            }));
         }
     };
     let (start, level, _) = *chosen;

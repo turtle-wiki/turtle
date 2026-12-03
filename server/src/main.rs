@@ -4,6 +4,7 @@ mod demo;
 mod diff;
 mod directive;
 mod http_api;
+mod i18n;
 mod live;
 mod mail;
 mod markdown;

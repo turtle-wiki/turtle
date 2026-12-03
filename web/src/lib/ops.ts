@@ -1,4 +1,4 @@
-import { t } from './i18n.svelte'
+import { language, t } from './i18n.svelte'
 import type { Operations } from './operations.gen'
 
 export type OperationName = keyof Operations
@@ -18,13 +18,17 @@ export class OperationError extends Error {
   }
 }
 
-/** Calls an operation of the catalogue (ADR-0005). The session cookie goes along by itself. */
+/**
+ * Calls an operation of the catalogue (ADR-0005). The session cookie goes
+ * along by itself; the language shown goes along so that a refusal, which
+ * the server writes, reads in it too.
+ */
 export async function call<N extends OperationName>(name: N, input: Input<N>): Promise<Output<N>> {
   let response: Response
   try {
     response = await fetch(`/api/${name}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'accept-language': language.current },
       body: JSON.stringify(input),
     })
   } catch {
@@ -49,6 +53,7 @@ export function upload(file: Blob, uploaded: (share: number) => void): Promise<U
     const request = new XMLHttpRequest()
     request.open('POST', '/api/uploads')
     request.setRequestHeader('content-type', 'application/zip')
+    request.setRequestHeader('accept-language', language.current)
     request.upload.addEventListener('progress', event => {
       if (event.lengthComputable && event.total > 0) uploaded(event.loaded / event.total)
     })

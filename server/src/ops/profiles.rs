@@ -299,10 +299,8 @@ pub fn set_profile_picture(core: &Core, principal: &Principal, input: NewProfile
     };
     let content = decode_content(&input.content)?;
     if content.len() > MAX_UPLOAD_SIZE {
-        return Err(OpError::InvalidInput(format!(
-            "This file is larger than {}, the most a picture may be. Choose a smaller file.",
-            size_in_words(MAX_UPLOAD_SIZE as u64)
-        )));
+        let size = size_in_words(MAX_UPLOAD_SIZE as u64);
+        return Err(OpError::InvalidInput(format!("This file is larger than {size}, the most a picture may be. Choose a smaller file.")));
     }
     let picture = square_picture(&content)?;
     // Made and written before the database is taken, so an upload holds up

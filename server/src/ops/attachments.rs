@@ -115,9 +115,9 @@ pub(super) fn attach(core: &Core, principal: &Principal, page_id: String, name: 
     let name = valid_name(name)?;
     let limit = core.attachment_limit();
     if content.len() as u64 > limit {
+        let size = size_in_words(limit);
         return Err(OpError::InvalidInput(format!(
-            "This file is larger than {}, the most this Turtle accepts. Choose a smaller file, or ask whoever runs Turtle to raise the limit.",
-            size_in_words(limit)
+            "This file is larger than {size}, the most this Turtle accepts. Choose a smaller file, or ask whoever runs Turtle to raise the limit."
         )));
     }
     // The file is written before the database is taken, so a large upload
