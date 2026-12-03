@@ -2,6 +2,7 @@
  * Fonts uploaded for PDF Styles.
  */
 import { base64Of } from './attachments'
+import { t } from './i18n.svelte'
 import { call, OperationError } from './ops'
 
 /**
@@ -16,7 +17,7 @@ export async function uploadFonts(files: File[]): Promise<string[]> {
       await call('upload_font', { file_name: file.name, content })
     } catch (caught) {
       refused.push(
-        caught instanceof OperationError ? `${file.name}: ${caught.message}` : `${file.name} could not be uploaded. Try again.`,
+        caught instanceof OperationError ? `${file.name}: ${caught.message}` : t('fonts.not_uploaded', { file: file.name }),
       )
     }
   }

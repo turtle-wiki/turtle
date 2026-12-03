@@ -7,23 +7,24 @@
    */
   import { fade } from 'svelte/transition'
   import type { Status } from '../lib/connection'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
 
   const { status }: { status: Status } = $props()
 
-  const TEXT: Record<Exclude<Status, 'connected'>, string> = {
-    connecting: 'Connecting…',
-    disconnected: 'Offline, retrying…',
+  const TEXT: Record<Exclude<Status, 'connected'>, MessageKey> = {
+    connecting: 'connection_status.connecting',
+    disconnected: 'connection_status.disconnected',
   }
-  const DETAIL: Record<Exclude<Status, 'connected'>, string> = {
-    connecting: 'Changes are kept here until the connection is up.',
-    disconnected: 'Changes are kept here and saved once the connection is back.',
+  const DETAIL: Record<Exclude<Status, 'connected'>, MessageKey> = {
+    connecting: 'connection_status.connecting_detail',
+    disconnected: 'connection_status.disconnected_detail',
   }
 </script>
 
 <!-- The live region stays in place so that a note put into it is announced. -->
 <span class="region" role="status">
   {#if status !== 'connected'}
-    <span class="status" data-state={status} title={DETAIL[status]} out:fade={{ duration: 140 }}>{TEXT[status]}</span>
+    <span class="status" data-state={status} title={t(DETAIL[status])} out:fade={{ duration: 140 }}>{t(TEXT[status])}</span>
   {/if}
 </span>
 

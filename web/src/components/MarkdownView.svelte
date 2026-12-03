@@ -1,5 +1,6 @@
 <script lang="ts">
   import type * as Y from 'yjs'
+  import { t } from '../lib/i18n.svelte'
 
   const { pageId, doc }: { pageId: string; doc: Y.Doc } = $props()
 
@@ -10,7 +11,7 @@
     let pending: ReturnType<typeof setTimeout> | undefined
     async function load() {
       const response = await fetch(`/api/pages/${encodeURIComponent(pageId)}/markdown`)
-      const loaded = response.ok ? await response.text() : `Could not load Markdown (${response.status}).`
+      const loaded = response.ok ? await response.text() : t('markdown_view.load_failed', { status: String(response.status) })
       if (shown) text = loaded
     }
     // Follows the editing, but waits for a pause instead of asking per keystroke.
@@ -29,7 +30,7 @@
 </script>
 
 <aside>
-  <h2 class="section-title heading">Markdown</h2>
+  <h2 class="section-title heading">{t('markdown_view.heading')}</h2>
   <pre>{text}</pre>
 </aside>
 

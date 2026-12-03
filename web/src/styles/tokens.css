@@ -222,7 +222,7 @@
   /* The formatting toolbar: its buttons, separators and the text style menu. */
   --size-tool: 30px;
   --height-tool-separator: 18px;
-  --width-text-style: 116px;
+  --width-text-style: 136px;
   --width-text-style-menu: 220px;
   /* An Agent's change: how far its band reaches past the text on either
      side, where its rule and its name sit, and the Agent mark beside it. */

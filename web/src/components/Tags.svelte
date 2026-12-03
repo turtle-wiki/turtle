@@ -6,6 +6,7 @@
    * once the Page's connection reports it, like anyone else's. Each Tag
    * leads to the search for the Pages that carry it.
    */
+  import { t } from '../lib/i18n.svelte'
   import { call } from '../lib/ops'
   import { router } from '../lib/router.svelte'
   import { tagSearchAddress } from '../lib/routes'
@@ -57,7 +58,7 @@
     try {
       await call('add_tag', { page_id: pageId, tag })
     } catch (caught) {
-      reportFailure(caught, 'The Tag could not be added. Try again.')
+      reportFailure(caught, t('tags.not_added'))
     }
   }
 
@@ -65,7 +66,7 @@
     try {
       await call('remove_tag', { page_id: pageId, tag })
     } catch (caught) {
-      reportFailure(caught, 'The Tag could not be removed. Try again.')
+      reportFailure(caught, t('tags.not_removed'))
     }
   }
 
@@ -85,13 +86,13 @@
   }
 </script>
 
-<ul class="tags" aria-label="Tags">
+<ul class="tags" aria-label={t('tags.label')}>
   {#each tags as tag (tag)}
     {@const address = tagSearchAddress(tag)}
     <li class="tag">
-      <a class="label" href={address} title="Find the Pages tagged {tag}" onclick={event => router.follow(event, address)}>{tag}</a>
+      <a class="label" href={address} title={t('tags.find_tagged', { tag })} onclick={event => router.follow(event, address)}>{tag}</a>
       {#if writable}
-        <button type="button" class="remove" aria-label="Remove the Tag {tag}" onclick={() => remove(tag)}>
+        <button type="button" class="remove" aria-label={t('tags.remove', { tag })} onclick={() => remove(tag)}>
           <Icon name="close" size={10} />
         </button>
       {/if}
@@ -105,8 +106,8 @@
             class="new"
             bind:this={input}
             bind:value={draft}
-            placeholder="Tag"
-            aria-label="New Tag"
+            placeholder={t('tags.placeholder')}
+            aria-label={t('tags.new_label')}
             role="combobox"
             aria-expanded={suggestions.length > 0}
             aria-autocomplete="list"
@@ -117,7 +118,7 @@
             {onkeydown}
           />
           {#if suggestions.length}
-            <ul class="suggestions" id={listId} role="listbox" aria-label="Tags in use">
+            <ul class="suggestions" id={listId} role="listbox" aria-label={t('tags.in_use')}>
               {#each suggestions as tag, index (tag)}
                 <li role="option" aria-selected={index === active}>
                   <!-- Chosen on mousedown, before the field loses focus and adds what was typed. -->
@@ -136,8 +137,8 @@
           {/if}
         </span>
       {:else}
-        <button type="button" class="add" onclick={start} title="Add a Tag">
-          <Icon name="plus" size={12} /><span>Tag</span>
+        <button type="button" class="add" onclick={start} title={t('tags.add_title')}>
+          <Icon name="plus" size={12} /><span>{t('tags.add')}</span>
         </button>
       {/if}
     </li>

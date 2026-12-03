@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import type { OfferedProvider } from '../lib/operations.gen'
   import { providerStartAddress } from '../lib/providerSignIn'
 
@@ -18,11 +19,11 @@
   } = $props()
 </script>
 
-<section class="stack provider-sign-in" aria-label="Sign in with {provider.name}">
+<section class="stack provider-sign-in" aria-label={t('provider_sign_in.sign_in_with', { provider: provider.name })}>
   {#if problem}
     <p class="error" role="alert">{problem}</p>
   {/if}
-  <a class="btn" class:primary href={providerStartAddress(provider, returnTo)}>Sign in with {provider.name}</a>
+  <a class="btn" class:primary href={providerStartAddress(provider, returnTo)}>{t('provider_sign_in.sign_in_with', { provider: provider.name })}</a>
 </section>
 
 <style>

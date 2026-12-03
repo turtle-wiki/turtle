@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { connectionRequest } from './connect'
+import { connectionRequest, pieces } from './connect'
 
 test('the consent page reads the request the app sent', () => {
   const query =
@@ -28,4 +28,18 @@ test('what the app left out stays out', () => {
 test('without a client ID the request names no client', () => {
   expect(connectionRequest('').client_id).toBe('')
   expect(connectionRequest('?state=x').client_id).toBe('')
+})
+
+test('a text comes in pieces, with the marked values apart wherever the sentence puts them', () => {
+  expect(pieces('authorize_screen.answer_goes_to', { domain: 'claude.ai' })).toEqual([
+    { text: 'Your answer goes to ' },
+    { text: 'claude.ai', name: 'domain' },
+    { text: '. Allow only if that is the app you are connecting.' },
+  ])
+})
+
+test('values that are not marked are filled in as words', () => {
+  expect(
+    pieces('connect_ai_screen.token_way', { link: 'Connected apps' }, { header: 'Authorization: Bearer …' }).map(piece => piece.name),
+  ).toEqual([undefined, 'link', undefined])
 })

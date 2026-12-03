@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import AccountForm from '../components/AccountForm.svelte'
+  import BrowserLanguageChoice from '../components/BrowserLanguageChoice.svelte'
   import Field from '../components/Field.svelte'
   import Logo from '../components/Logo.svelte'
   import { call } from '../lib/ops'
@@ -10,7 +12,7 @@
   let askedFor = $state<string | null>(null)
 
   $effect(() => {
-    document.title = 'Forgot password · Turtle'
+    document.title = t('document.title', { screen: t('forgot_password.title') })
   })
 
   async function ask() {
@@ -21,25 +23,26 @@
 
 {#if askedFor === null}
   <AccountForm
-    heading="Forgot your password?"
-    intro="Enter the email address of your account. Turtle mails you a link to choose a new password."
-    submitLabel="Send link"
+    heading={t('forgot_password.heading')}
+    intro={t('forgot_password.intro')}
+    submitLabel={t('forgot_password.submit')}
     onsubmit={ask}
   >
-    <Field label="Email address" type="email" autocomplete="username" bind:value={email} />
-    <a class="hint" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>Back to sign in</a>
+    <Field label={t('account.email')} type="email" autocomplete="username" bind:value={email} />
+    <a class="hint" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>{t('forgot_password.back')}</a>
   </AccountForm>
 {:else}
   <main class="standalone">
     <div class="standalone-card">
       <div>
         <strong class="wordmark"><Logo size="var(--size-mark)" />Turtle</strong>
-        <h1>Check your mail</h1>
+        <h1>{t('forgot_password.sent_heading')}</h1>
         <p class="muted" role="status">
-          If {askedFor} belongs to an account, a link to choose a new password is on its way. It works once, within 24 hours.
+          {t('forgot_password.sent', { email: askedFor })}
         </p>
       </div>
-      <a class="btn" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>Back to sign in</a>
+      <a class="btn" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>{t('forgot_password.back')}</a>
+      <BrowserLanguageChoice />
     </div>
   </main>
 {/if}

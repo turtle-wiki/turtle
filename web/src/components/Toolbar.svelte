@@ -8,6 +8,7 @@
   import type { Editor } from '@tiptap/core'
   import type { Transaction } from '@tiptap/pm/state'
   import { tick } from 'svelte'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { BLOCKS, CALLOUTS, LISTS, MARKS, STYLES, shortcut, type Format } from '../lib/format'
   import { liveSearch } from '../lib/liveSearch.svelte'
   import { menuKeys, openMenu } from '../lib/menu'
@@ -65,7 +66,7 @@
 
   /** Keeps a mouse press from taking the selection out of the text. */
   const keep = (event: MouseEvent) => event.preventDefault()
-  const tip = (f: Format) => (f.shortcut ? `${f.label}  ${f.shortcut}` : f.label)
+  const tip = (f: Format) => (f.shortcut ? `${f.label}  ${shortcut(f.shortcut)}` : f.label)
 
   let styleButton = $state<HTMLButtonElement>()
   let styleMenu = $state<HTMLDivElement>()
@@ -127,7 +128,9 @@
   let address = $state('')
   const LINK: Format = {
     id: 'link',
-    label: 'Link',
+    get label() {
+      return t('toolbar.link')
+    },
     icon: 'link',
     active: e => e.isActive('link'),
     run: e => {
@@ -143,7 +146,9 @@
   const found = liveSearch(() => ({ query: pageQuery, limit: 8 }))
   const PAGE_LINK: Format = {
     id: 'pageLink',
-    label: 'Link to Page',
+    get label() {
+      return t('toolbar.link_to_page')
+    },
     icon: 'pagelink',
     run: () => {
       pageQuery = ''
@@ -173,7 +178,9 @@
 
   const STATUS: Format = {
     id: 'status',
-    label: 'Status',
+    get label() {
+      return t('toolbar.status')
+    },
     icon: 'status',
     run: e => {
       const at = e.state.selection.from
@@ -239,7 +246,19 @@
     if (!editor.isFocused) editor.commands.focus()
   }
 
-  const named = (color: StatusColor) => color[0].toUpperCase() + color.slice(1)
+  /** The colours by name as people read them; the stored name stays as it is. */
+  const COLOUR_NAMES: Record<StatusColor, MessageKey> = {
+    grey: 'toolbar.colour_grey',
+    blue: 'toolbar.colour_blue',
+    green: 'toolbar.colour_green',
+    yellow: 'toolbar.colour_yellow',
+    red: 'toolbar.colour_red',
+    purple: 'toolbar.colour_purple',
+  }
+  const named = (color: StatusColor) => t(COLOUR_NAMES[color])
+
+  /** What a link address looks like, as an example; not a text to translate. */
+  const ADDRESS_EXAMPLE = 'https://…'
 
   function setLink(event: SubmitEvent) {
     event.preventDefault()
@@ -277,12 +296,12 @@
   </button>
 {/snippet}
 
-<div class="toolbar" class:inline role="toolbar" aria-label="Formatting">
+<div class="toolbar" class:inline role="toolbar" aria-label={t('toolbar.formatting')}>
   <button
     type="button"
     class="tool"
-    aria-label="Undo"
-    title="Undo  {shortcut('Mod+Z')}"
+    aria-label={t('toolbar.undo')}
+    title="{t('toolbar.undo')}  {shortcut('Mod+Z')}"
     disabled={!current.undo}
     onmousedown={keep}
     onclick={() => editor.chain().focus().undo().run()}
@@ -292,8 +311,8 @@
   <button
     type="button"
     class="tool"
-    aria-label="Redo"
-    title="Redo  {shortcut('Mod+Shift+Z')}"
+    aria-label={t('toolbar.redo')}
+    title="{t('toolbar.redo')}  {shortcut('Mod+Shift+Z')}"
     disabled={!current.redo}
     onmousedown={keep}
     onclick={() => editor.chain().focus().redo().run()}
@@ -310,14 +329,14 @@
     class="style"
     bind:this={styleButton}
     aria-haspopup="menu"
-    aria-label="Text style: {current.style?.label ?? 'Mixed'}"
-    title="Text style"
+    aria-label={t('toolbar.text_style_current', { style: current.style?.label ?? t('toolbar.mixed') })}
+    title={t('toolbar.text_style')}
     onclick={() => styleMenu && styleButton && openMenu(styleMenu, styleButton)}
   >
-    <span>{current.style?.label ?? 'Text'}</span>
+    <span>{current.style?.label ?? t('format.text')}</span>
     <Icon name="caret" />
   </button>
-  <div class="menu" popover role="menu" tabindex="-1" aria-label="Text style" bind:this={styleMenu} onkeydown={menuKeys}>
+  <div class="menu" popover role="menu" tabindex="-1" aria-label={t('toolbar.text_style')} bind:this={styleMenu} onkeydown={menuKeys}>
     {#each STYLES as f (f.id)}
       <button
         type="button"
@@ -328,7 +347,7 @@
       >
         <Icon name={f.icon} />
         <span class="label">{f.label}</span>
-        {#if f.shortcut}<kbd>{f.shortcut}</kbd>{/if}
+        {#if f.shortcut}<kbd>{shortcut(f.shortcut)}</kbd>{/if}
       </button>
     {/each}
   </div>
@@ -349,13 +368,13 @@
     class:on={inCallout}
     bind:this={calloutButton}
     aria-haspopup="menu"
-    aria-label="Callout"
-    title="Callout"
+    aria-label={t('toolbar.callout')}
+    title={t('toolbar.callout')}
     onclick={() => calloutMenu && calloutButton && openMenu(calloutMenu, calloutButton)}
   >
     <Icon name="callout" />
   </button>
-  <div class="menu" popover role="menu" tabindex="-1" aria-label="Callout" bind:this={calloutMenu} onkeydown={menuKeys}>
+  <div class="menu" popover role="menu" tabindex="-1" aria-label={t('toolbar.callout')} bind:this={calloutMenu} onkeydown={menuKeys}>
     {#each CALLOUTS as f (f.id)}
       <button
         type="button"
@@ -376,13 +395,13 @@
     class:on={inTable}
     bind:this={tableButton}
     aria-haspopup={inTable ? 'menu' : 'dialog'}
-    aria-label="Table"
-    title="Table"
+    aria-label={t('toolbar.table')}
+    title={t('toolbar.table')}
     onclick={openTable}
   >
     <Icon name="table" />
   </button>
-  <div class="menu" popover role="menu" tabindex="-1" aria-label="Table" bind:this={tableMenu} onkeydown={menuKeys}>
+  <div class="menu" popover role="menu" tabindex="-1" aria-label={t('toolbar.table')} bind:this={tableMenu} onkeydown={menuKeys}>
     {#each TABLE_EDITS as edit (edit.id)}
       <button
         type="button"
@@ -400,7 +419,7 @@
 
 <div class="status-editor" popover bind:this={statusPopover} ontoggle={closedStatus}>
   <form onsubmit={finishStatus}>
-    <label for="status-text">Status</label>
+    <label for="status-text">{t('toolbar.status')}</label>
     <input
       id="status-text"
       bind:this={statusInput}
@@ -408,7 +427,7 @@
       oninput={event => changeStatus({ text: event.currentTarget.value })}
       autocomplete="off"
     />
-    <div class="swatches" role="radiogroup" aria-label="Colour">
+    <div class="swatches" role="radiogroup" aria-label={t('toolbar.colour')}>
       {#each STATUS_COLORS as color (color)}
         <button
           type="button"
@@ -426,34 +445,34 @@
 
 <dialog bind:this={tableDialog} closedby="any" onclose={closeTableDialog}>
   <form onsubmit={addTable}>
-    <p class="heading">Insert table</p>
+    <p class="heading">{t('toolbar.insert_table')}</p>
     <div class="size">
       <label>
-        Rows
+        {t('toolbar.rows')}
         <!-- svelte-ignore a11y_autofocus -->
         <input type="number" bind:value={rows} min={TABLE_SIZE.rows.min} max={TABLE_SIZE.rows.max} required autofocus />
       </label>
       <label>
-        Columns
+        {t('toolbar.columns')}
         <input type="number" bind:value={columns} min={TABLE_SIZE.columns.min} max={TABLE_SIZE.columns.max} required />
       </label>
     </div>
-    <p class="note">The first row is the header.</p>
+    <p class="note">{t('toolbar.header_row')}</p>
     <div class="actions">
-      <button type="button" class="btn" onclick={() => tableDialog?.close()}>Cancel</button>
-      <button type="submit" class="btn primary">Insert table</button>
+      <button type="button" class="btn" onclick={() => tableDialog?.close()}>{t('common.cancel')}</button>
+      <button type="submit" class="btn primary">{t('toolbar.insert_table')}</button>
     </div>
   </form>
 </dialog>
 
 <dialog bind:this={linkDialog} closedby="any" onclose={() => editor.commands.focus()}>
   <form onsubmit={setLink}>
-    <label for="link-address">Link address</label>
+    <label for="link-address">{t('toolbar.link_address')}</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="link-address" bind:value={address} autofocus placeholder="https://…" />
+    <input id="link-address" bind:value={address} autofocus placeholder={ADDRESS_EXAMPLE} />
     <div class="actions">
-      <button type="button" class="btn" onclick={() => linkDialog?.close()}>Cancel</button>
-      <button type="submit" class="btn primary">Add link</button>
+      <button type="button" class="btn" onclick={() => linkDialog?.close()}>{t('common.cancel')}</button>
+      <button type="submit" class="btn primary">{t('toolbar.add_link')}</button>
     </div>
   </form>
 </dialog>
@@ -462,15 +481,15 @@
 
 <dialog bind:this={pageLinkDialog} closedby="any" onclose={() => editor.commands.focus()}>
   <form onsubmit={linkFirstPage}>
-    <label for="page-link-query">Link to Page</label>
+    <label for="page-link-query">{t('toolbar.link_to_page')}</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="page-link-query" type="search" bind:value={pageQuery} autofocus autocomplete="off" placeholder="Search for a Page by its title" />
+    <input id="page-link-query" type="search" bind:value={pageQuery} autofocus autocomplete="off" placeholder={t('toolbar.page_search_placeholder')} />
     {#if found.error}
       <p class="note" role="alert">{found.error}</p>
     {:else if found.results?.length === 0}
-      <p class="note">No Page matches “{found.answered}”.</p>
+      <p class="note">{t('toolbar.no_page_match', { query: found.answered })}</p>
     {:else if found.results}
-      <ul class="pages" aria-label="Matching Pages">
+      <ul class="pages" aria-label={t('toolbar.matching_pages')}>
         {#each found.results as result (result.page_id)}
           <li>
             <button type="button" class="page" onclick={() => linkPage(result.page_id)}>
@@ -482,7 +501,7 @@
       </ul>
     {/if}
     <div class="actions">
-      <button type="button" class="btn" onclick={() => pageLinkDialog?.close()}>Cancel</button>
+      <button type="button" class="btn" onclick={() => pageLinkDialog?.close()}>{t('common.cancel')}</button>
     </div>
   </form>
 </dialog>
@@ -566,6 +585,7 @@
     gap: var(--space-1);
     width: var(--width-text-style);
     height: var(--size-tool);
+    white-space: nowrap;
     padding: 0 var(--space-1) 0 var(--space-2);
     border: 0;
     border-radius: var(--radius-s);

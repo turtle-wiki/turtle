@@ -1,8 +1,9 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { groupMembersLine, guestInvitedNotice, holderFromKey, holderKey, holderLabel, rolesFor, withoutGrant } from '../lib/grants'
+  import { groupMembersLine, guestInvitedNotice, holderFromKey, holderKey, holderLabel, roleName, rolesFor, withoutGrant } from '../lib/grants'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
-  import type { Grant, GrantHolder, GrantList, GuestInvitation, Role, RoleAfterwards, SingleUseLink } from '../lib/operations.gen'
+  import type { Grant, GrantHolder, GrantList, GuestInvitation, GuestInvited, Role, RoleAfterwards, SingleUseLink } from '../lib/operations.gen'
   import { session } from '../lib/session.svelte'
 
   const {
@@ -20,8 +21,6 @@
   /** Where the Grants are: the Area, or one of its Pages or Folders. */
   const at = untrack(() => (entryId ? { area_id: areaId, entry_id: entryId } : { area_id: areaId }))
 
-  const ROLE_NAMES: Record<Role, string> = { read: 'Read', write: 'Write', admin: 'Admin' }
-
   let list = $state.raw<GrantList | null>(null)
   let loadFailed = $state(false)
   let busy = $state(false)
@@ -31,7 +30,7 @@
   let guestEmail = $state('')
   let guestRole = $state<Role>('read')
   /** What the last invitation of a Guest did, with its link when there is one to pass on. */
-  let invited = $state.raw<{ notice: string; link: SingleUseLink | null } | null>(null)
+  let invited = $state.raw<{ email: string; result: GuestInvited; link: SingleUseLink | null } | null>(null)
   let copied = $state(false)
 
   const choices = $derived(list ? withoutGrant(list) : [])
@@ -63,7 +62,7 @@
       else await load()
       return true
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
       return false
     } finally {
       busy = false
@@ -95,12 +94,12 @@
     try {
       const email = guestEmail.trim()
       const result = await call('invite_guest', { ...at, email, role: guestRole })
-      invited = { notice: guestInvitedNotice(email, result), link: result.link?.address ? result.link : null }
+      invited = { email, result, link: result.link?.address ? result.link : null }
       copied = false
       guestEmail = ''
       await load()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -113,7 +112,7 @@
       await call('withdraw_guest_invitation', { ...at, invitation_id: invitation.id })
       await load()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -127,10 +126,10 @@
 
 <section class="section stack">
   {#if !entryId}
-    <h2 class="section-title">Who has access</h2>
+    <h2 class="section-title">{t('grants.heading')}</h2>
   {/if}
   {#if loadFailed}
-    <p class="muted">Access could not be loaded. Reload the page to try again.</p>
+    <p class="muted">{t('grants.load_failed')}</p>
   {:else if list}
     <ul class="list">
       {#each list.grants as grant (holderKey(grant.holder))}
@@ -143,72 +142,69 @@
           </div>
           {#if grant.area_admin}
             <!-- An Admin of the Area is Admin everywhere in it, and is changed on the Area. -->
-            <span class="muted">Admin of the Area</span>
+            <span class="muted">{t('grants.area_admin')}</span>
           {:else}
             <div class="controls">
               <select
                 class="input"
-                aria-label="Role of {holderLabel(grant.holder, grant.name, grant.guest)}"
+                aria-label={t('grants.role_of', { name: holderLabel(grant.holder, grant.name, grant.guest) })}
                 disabled={busy}
                 value={grant.role}
                 onchange={event => choose(grant, event.currentTarget)}
               >
                 {#each rolesFor(grant.guest) as role}
-                  <option value={role}>{ROLE_NAMES[role]}</option>
+                  <option value={role}>{roleName(role)}</option>
                 {/each}
               </select>
-              <button type="button" class="btn" disabled={busy} onclick={() => remove(grant)}>Remove</button>
+              <button type="button" class="btn" disabled={busy} onclick={() => remove(grant)}>{t('common.remove')}</button>
             </div>
           {/if}
         </li>
       {/each}
       {#each list.invitations as invitation (invitation.id)}
         <li>
-          <span class="item-name">{invitation.email} <span class="muted">(Guest, invited)</span></span>
+          <span class="item-name">{invitation.email} <span class="muted">{t('grants.guest_invited')}</span></span>
           <div class="controls">
-            <span class="muted">{ROLE_NAMES[invitation.role]}</span>
-            <button type="button" class="btn" disabled={busy} onclick={() => withdraw(invitation)}>Withdraw</button>
+            <span class="muted">{roleName(invitation.role)}</span>
+            <button type="button" class="btn" disabled={busy} onclick={() => withdraw(invitation)}>{t('grants.withdraw')}</button>
           </div>
         </li>
       {/each}
     </ul>
     {#if choices.length > 0}
       <form class="controls" onsubmit={add}>
-        <select class="input grow" aria-label="Whom to give a Role" bind:value={newHolder}>
+        <select class="input grow" aria-label={t('grants.whom')} bind:value={newHolder}>
           {#each choices as choice (choice.key)}
             <option value={choice.key}>{choice.label}</option>
           {/each}
         </select>
-        <select class="input" aria-label="Role to give" bind:value={newRole}>
+        <select class="input" aria-label={t('grants.role_to_give')} bind:value={newRole}>
           {#each newRoles as role}
-            <option value={role}>{ROLE_NAMES[role]}</option>
+            <option value={role}>{roleName(role)}</option>
           {/each}
         </select>
-        <button type="submit" class="btn primary" disabled={busy}>Give Role</button>
+        <button type="submit" class="btn primary" disabled={busy}>{t('grants.give_role')}</button>
       </form>
     {/if}
     <form class="stack" onsubmit={inviteGuest}>
-      <p class="muted">
-        Invite an outside person as a Guest. They can read{guestRole === 'write' ? ' and write' : ''} here, and only where they are invited.
-        {session.sendsMail ? 'Turtle mails them a link' : 'You get a link to pass on'}, which works once within seven days.
-      </p>
+      <p class="muted">{t('grants.guest_intro', { role: guestRole, mail: session.sendsMail ? 'yes' : 'no' })}</p>
       <div class="controls">
-        <input class="input grow" type="email" aria-label="Email address of the Guest" placeholder="Email address" required autocomplete="off" bind:value={guestEmail} />
-        <select class="input" aria-label="Role of the Guest" bind:value={guestRole}>
+        <input class="input grow" type="email" aria-label={t('grants.guest_email_label')} placeholder={t('account.email')} required autocomplete="off" bind:value={guestEmail} />
+        <select class="input" aria-label={t('grants.guest_role')} bind:value={guestRole}>
           {#each rolesFor(true) as role}
-            <option value={role}>{ROLE_NAMES[role]}</option>
+            <option value={role}>{roleName(role)}</option>
           {/each}
         </select>
-        <button type="submit" class="btn" disabled={busy}>Invite Guest</button>
+        <button type="submit" class="btn" disabled={busy}>{t('grants.invite_guest')}</button>
       </div>
     </form>
     {#if invited}
       <div class="notice stack" aria-live="polite">
-        <p>{invited.notice}</p>
+        <p>{guestInvitedNotice(invited.email, invited.result)}</p>
         {#if invited.link}
           <div class="controls">
-            <input class="input grow" readonly aria-label="Link to pass on" value={linkAddress} onfocus={event => event.currentTarget.select()} />
-            <button type="button" class="btn" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+            <input class="input grow" readonly aria-label={t('grants.link_to_pass_on')} value={linkAddress} onfocus={event => event.currentTarget.select()} />
+            <button type="button" class="btn" onclick={copy}>{copied ? t('grants.copied') : t('grants.copy')}</button>
           </div>
         {/if}
       </div>

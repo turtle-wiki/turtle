@@ -5,6 +5,7 @@
    * unless they choose another Area they may write in; each Quick Note's
    * menu moves it to the top of another Area where the Member holds Write.
    */
+  import { shortcut } from '../lib/format'
   import type { Editor as TipTap } from '@tiptap/core'
   import { toast } from 'svelte-sonner'
   import { slide } from 'svelte/transition'
@@ -16,6 +17,7 @@
   import { call } from '../lib/ops'
   import type { Area, QuickNote } from '../lib/operations.gen'
   import { currentPerson } from '../lib/person'
+  import { t } from '../lib/i18n.svelte'
   import { dur } from '../lib/motion'
   import { docFrom, quickNoteTitle, stateOf, unsavedQuickNote } from '../lib/quickNote'
   import { router } from '../lib/router.svelte'
@@ -76,8 +78,6 @@
   let areaButton = $state<HTMLButtonElement>()
   let areaMenu = $state<HTMLDivElement>()
 
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
-  const shortcut = mac ? '⌘↵' : 'Ctrl+↵'
 
   $effect(() => {
     const draft = unsaved.read()
@@ -106,7 +106,7 @@
     try {
       quickNotes = (await call('list_quick_notes', { limit: LISTED })).quick_notes
     } catch (caught) {
-      reportFailure(caught, 'Your Quick Notes could not be loaded. Reload the page to try again.')
+      reportFailure(caught, t('quick_notes.not_loaded'))
     }
   }
 
@@ -135,7 +135,7 @@
 
   /* Images are Attachments of a Page, and the Page exists only once the Quick Note is saved. */
   async function attach() {
-    toast('Add images once the Quick Note is saved, on its Page.')
+    toast(t('quick_notes.images_after_save'))
     return null
   }
 
@@ -163,7 +163,7 @@
       onsaved?.()
       await load()
     } catch (caught) {
-      reportFailure(caught, 'The Quick Note could not be saved. It is still in the box; try again.')
+      reportFailure(caught, t('quick_notes.not_saved'))
     } finally {
       saving = false
       titleField.focus()
@@ -195,7 +195,7 @@
         await load()
       })
     } catch (caught) {
-      reportFailure(caught, `${quickNote.title} could not be moved. Try again.`)
+      reportFailure(caught, t('quick_notes.not_moved', { title: quickNote.title }))
     }
   }
 
@@ -225,15 +225,15 @@
 </script>
 
 <section class="quick" aria-labelledby="quick-label">
-  <h2 id="quick-label" class="section-title heading">Quick Note</h2>
+  <h2 id="quick-label" class="section-title heading">{t('quick_notes.heading')}</h2>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="box" {onkeydowncapture} onfocusin={() => (writing = true)} onfocusout={leave}>
     <input
       bind:this={titleField}
       bind:value={title}
       class="title-field"
-      placeholder="Title"
-      aria-label="Quick Note title"
+      placeholder={t('quick_notes.title_placeholder')}
+      aria-label={t('quick_notes.title_label')}
       maxlength="200"
       oninput={keep}
       onkeydown={ontitlekey}
@@ -251,8 +251,8 @@
           {person}
           autofocus={false}
           compact
-          label="Quick Note"
-          placeholder="Write something down. It becomes a Page you can find again."
+          label={t('quick_notes.editor_label')}
+          placeholder={t('quick_notes.body_placeholder')}
           {attach}
           onready={started}
         />
@@ -263,17 +263,17 @@
         {#if saved}
           {@const address = pageAddress(saved.id, saved.title)}
           <span class="saved">
-            Saved to <a href={address} onclick={event => router.follow(event, address)}>{saved.area.name}</a>
+            {t('quick_notes.saved_to')} <a href={address} onclick={event => router.follow(event, address)}>{saved.area.name}</a>
           </span>
         {:else}
-          Will be saved in
+          {t('quick_notes.will_be_saved_in')}
           <button
             type="button"
             class="area"
             bind:this={areaButton}
             aria-haspopup="menu"
-            aria-label="Area: {area.name}"
-            title="Choose the Area"
+            aria-label={t('quick_notes.area_label', { area: area.name })}
+            title={t('quick_notes.choose_area')}
             onclick={() => areaMenu && areaButton && openMenu(areaMenu, areaButton)}
           >
             <span>{area.name}</span>
@@ -282,11 +282,11 @@
         {/if}
       </p>
       <button class="btn primary" disabled={saving || !titleToSave} onclick={save}>
-        Save <kbd>{shortcut}</kbd>
+        {t('common.save')} <kbd>{shortcut('Mod+↵')}</kbd>
       </button>
     </div>
   </div>
-  <div class="menu" popover role="menu" tabindex="-1" aria-label="Area" bind:this={areaMenu} onkeydown={menuKeys}>
+  <div class="menu" popover role="menu" tabindex="-1" aria-label={t('quick_notes.area_menu')} bind:this={areaMenu} onkeydown={menuKeys}>
     {#each areas as choice (choice.id)}
       <button
         type="button"
@@ -301,7 +301,7 @@
   </div>
 
   {#if quickNotes.length}
-    <ul class="notes" aria-label="Recent Quick Notes">
+    <ul class="notes" aria-label={t('quick_notes.recent')}>
       {#each quickNotes as quickNote (quickNote.id)}
         {@const address = pageAddress(quickNote.id, quickNote.title)}
         <li
@@ -313,7 +313,7 @@
           </a>
           <span class="side">
             {#if !quickNote.area.personal}
-              <span class="moved">in {quickNote.area.name}</span>
+              <span class="moved">{t('quick_notes.in_area', { area: quickNote.area.name })}</span>
             {/if}
             <time datetime={new Date(quickNote.created_at * 1000).toISOString()}>{relativeTime(quickNote.created_at, now)}</time>
           </span>
@@ -335,17 +335,17 @@
   class="menu move-menu"
   role="menu"
   tabindex="-1"
-  aria-label={menuFor ? `Move ${menuFor.title}` : 'Move'}
+  aria-label={menuFor ? t('quick_notes.move_title', { title: menuFor.title }) : t('quick_notes.move')}
   popover
   bind:this={menu}
   onkeydown={menuKeys}
   ontoggle={event => event.newState === 'closed' && (menuFor = null)}
 >
-  <p class="menu-heading">Move to the top of</p>
+  <p class="menu-heading">{t('quick_notes.move_heading')}</p>
   {#each destinations as area (area.id)}
     <button type="button" class="menu-item" role="menuitem" onclick={() => moveTo(area)}>{area.name}</button>
   {:else}
-    <p class="menu-empty">There is no other Area where you can write.</p>
+    <p class="menu-empty">{t('quick_notes.no_other_area')}</p>
   {/each}
 </div>
 

@@ -4,7 +4,11 @@
    * and, for whoever wants links to pages that are not imported to lead to
    * them in Confluence, where that Confluence is. The export does not say.
    */
+  import { t } from '../lib/i18n.svelte'
   import { chooseZip, confluenceAddressProblem, type ConfluenceSource } from '../lib/importing'
+
+  /** An address of a Confluence, as an example. */
+  const EXAMPLE_ADDRESS = 'https://example.atlassian.net/wiki'
 
   let dialog: HTMLDialogElement
   /** Where the import goes, by name. */
@@ -49,29 +53,27 @@
 
 <dialog bind:this={dialog} closedby="any" aria-labelledby="confluence-import-title" onclose={closed}>
   <form class="dialog-body" novalidate onsubmit={submit}>
-    <h2 id="confluence-import-title">Import from Confluence into {into}</h2>
+    <h2 id="confluence-import-title">{t('confluence_import_dialog.heading', { place: into })}</h2>
     <div class="field">
-      <span>Exported space</span>
+      <span>{t('confluence_import_dialog.exported_space')}</span>
       <div class="chosen">
         <!-- svelte-ignore a11y_autofocus -->
-        <button type="button" class="btn" autofocus onclick={choose}>{file ? 'Choose another ZIP…' : 'Choose ZIP…'}</button>
+        <button type="button" class="btn" autofocus onclick={choose}>{file ? t('confluence_import_dialog.choose_another') : t('confluence_import_dialog.choose')}</button>
         <span class="name">{file?.name ?? ''}</span>
       </div>
-      <small class="hint">The ZIP Confluence gives when you export a space as CSV or XML.</small>
+      <small class="hint">{t('confluence_import_dialog.zip_hint')}</small>
     </div>
     <label class="field">
-      <span>Address of your Confluence</span>
-      <input class="input" type="url" inputmode="url" autocomplete="off" placeholder="https://example.atlassian.net/wiki" bind:value={address} />
-      <small class="hint">
-        Optional. With it, a link to a page that is not imported leads to that page in Confluence, and becomes a Page link once that page's space is imported too. Without it, such a link keeps only its text for good.
-      </small>
+      <span>{t('confluence_import_dialog.address')}</span>
+      <input class="input" type="url" inputmode="url" autocomplete="off" placeholder={EXAMPLE_ADDRESS} bind:value={address} />
+      <small class="hint">{t('confluence_import_dialog.address_hint')}</small>
     </label>
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={() => dialog.close()}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={!file}>Import</button>
+      <button type="button" class="btn" onclick={() => dialog.close()}>{t('common.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={!file}>{t('confluence_import_dialog.import')}</button>
     </div>
   </form>
 </dialog>

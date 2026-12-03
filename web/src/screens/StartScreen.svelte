@@ -4,9 +4,11 @@
    * and where was I working. Finding anything else is the search at the top
    * of the sidebar, the same on every screen.
    */
+  import { shortcut } from '../lib/format'
   import QuickNotes from '../components/QuickNotes.svelte'
   import AreaMark from '../components/AreaMark.svelte'
   import RecentPages from '../components/RecentPages.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { router } from '../lib/router.svelte'
   import { areaAddress } from '../lib/routes'
@@ -15,7 +17,6 @@
 
   // Quick Notes land in the Personal Area, so whoever has none gets no box.
   const personal = $derived(navigation.areas?.find(area => area.personal))
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform)
   let recent = $state<RecentPages>()
 
   $effect(() => {
@@ -34,9 +35,9 @@
 <main>
   {#if session.reader}
     {#if navigation.areas && navigation.areas.length !== 1}
-      <h1 class="heading">Areas</h1>
+      <h1 class="heading">{t('start_screen.areas')}</h1>
       {#if navigation.areas.length === 0}
-        <p class="hint">Nothing here can be read without an account yet.</p>
+        <p class="hint">{t('start_screen.nothing_public')}</p>
       {:else}
         <ul class="areas">
           {#each navigation.areas as area (area.id)}
@@ -51,9 +52,9 @@
   {:else if personal && session.member}
     <QuickNotes {personal} memberId={session.member.id} onsaved={() => recent?.load()} />
   {:else if session.member?.guest && navigation.areas?.length === 0}
-    <p class="hint">You cannot open any Area at the moment. Ask whoever invited you to Turtle for access.</p>
+    <p class="hint">{t('start_screen.guest_without_area')}</p>
   {:else if navigation.areas}
-    <p class="hint">Open an Area in the sidebar, or press {mac ? '⌘K' : 'Ctrl K'} to search every Area.</p>
+    <p class="hint">{t('start_screen.open_hint', { shortcut: shortcut('Mod+K') })}</p>
   {/if}
   {#if !session.reader}
     <RecentPages bind:this={recent} />

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import Field from '../components/Field.svelte'
   import ProviderSignIn from '../components/ProviderSignIn.svelte'
@@ -12,17 +13,17 @@
   let password = $state('')
 
   $effect(() => {
-    document.title = 'Join · Turtle'
+    document.title = t('document.title', { screen: t('invitation.title') })
   })
 
   const provider = $derived(session.identityProvider)
 
   function intro(): string {
-    if (!provider) return 'You have been invited to Turtle. Choose your name and a password to create your account.'
+    if (!provider) return t('invitation.intro')
     // A Member invitation cannot be accepted with a password then; a Guest invitation still can.
     if (!provider.member_password_sign_in)
-      return `You have been invited to Turtle. Sign in with ${provider.name} to create your account. Invited as a Guest? Choose your name and a password instead.`
-    return `You have been invited to Turtle. Sign in with ${provider.name}, or choose your name and a password to create your account.`
+      return t('invitation.intro_provider_only', { provider: provider.name })
+    return t('invitation.intro_provider', { provider: provider.name })
   }
 
   async function join() {
@@ -32,9 +33,9 @@
 </script>
 
 <AccountForm
-  heading="Join Turtle"
+  heading={t('invitation.heading')}
   intro={intro()}
-  submitLabel="Create account"
+  submitLabel={t('account.create')}
   onsubmit={join}
   quietSubmit={provider !== null}
 >
@@ -44,6 +45,6 @@
       <ProviderSignIn {provider} returnTo="/" />
     {/if}
   {/snippet}
-  <Field label="Name" autocomplete="name" bind:value={name} />
-  <Field label="Password" type="password" autocomplete="new-password" hint="At least 10 characters." bind:value={password} />
+  <Field label={t('account.name')} autocomplete="name" bind:value={name} />
+  <Field label={t('account.password')} type="password" autocomplete="new-password" hint={t('account.password_hint')} bind:value={password} />
 </AccountForm>

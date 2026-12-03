@@ -5,9 +5,10 @@
    */
   import { toast } from 'svelte-sonner'
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { PasswordChange, ShareLink } from '../lib/operations.gen'
-  import { expiryDate, expiryFromDate, expiryNote, fullAddress, rootLabel } from '../lib/shareLinks'
+  import { expiryDate, expiryFromDate, expiryNote, fullAddress, MIN_PASSWORD, rootLabel } from '../lib/shareLinks'
   import { sharing } from '../lib/sharing.svelte'
   import { exactTime } from '../lib/time'
   import { authorName } from '../lib/versions'
@@ -36,9 +37,9 @@
   async function copy() {
     try {
       await navigator.clipboard.writeText(address)
-      toast('Share Link copied', { description: link.label || link.root.title })
+      toast(t('share_link_item.copied'), { description: link.label || link.root.title })
     } catch {
-      toast('The link could not be copied. Copy it from here.', { description: address })
+      toast(t('share_link_item.copy_failed'), { description: address })
     }
   }
 
@@ -52,7 +53,7 @@
       editing = false
       sharing.changed()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -60,9 +61,9 @@
 
   async function revoke() {
     const yes = await ask({
-      title: 'Revoke this Share Link?',
-      message: 'Its address stops working for everyone at once, and it leaves the list for good. A new link gets a new address.',
-      action: 'Revoke',
+      title: t('share_link_item.revoke_title'),
+      message: t('share_link_item.revoke_message'),
+      action: t('share_link_item.revoke'),
       destructive: true,
     })
     if (!yes) return
@@ -70,57 +71,59 @@
       await call('revoke_share_link', { id: link.id })
       sharing.changed()
     } catch (caught) {
-      toast.error(caught instanceof OperationError ? caught.message : 'The Share Link could not be revoked. Try again.')
+      toast.error(caught instanceof OperationError ? caught.message : t('share_link_item.revoke_failed'))
     }
   }
 </script>
 
 <li class="link">
   <div class="head">
-    <strong>{link.label || (showRoot ? rootLabel(link.root) : 'Share Link')}</strong>
+    <strong>{link.label || (showRoot ? rootLabel(link.root) : t('share_link_item.untitled'))}</strong>
     {#if showRoot && link.label}<span class="muted">{rootLabel(link.root)}</span>{/if}
-    {#if link.has_password}<span class="fact">Password</span>{/if}
+    {#if link.has_password}<span class="fact">{t('account.password')}</span>{/if}
     <span class="fact" class:expired={link.expired}>{expiryNote(link)}</span>
   </div>
   <small class="muted">
-    {link.created_by ? `Made ${exactTime(link.created_at)} by ${authorName(link.created_by)}` : `Made ${exactTime(link.created_at)}`}
+    {link.created_by
+      ? t('share_link_item.made_by', { time: exactTime(link.created_at), name: authorName(link.created_by) })
+      : t('share_link_item.made', { time: exactTime(link.created_at) })}
   </small>
   <div class="controls">
-    <input class="input grow" readonly aria-label="Address of the Share Link" value={address} onfocus={event => event.currentTarget.select()} />
-    <button type="button" class="btn" onclick={copy}>Copy</button>
-    <button type="button" class="btn" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>Change</button>
-    <button type="button" class="btn" onclick={revoke}>Revoke</button>
+    <input class="input grow" readonly aria-label={t('share_link_item.address_label')} value={address} onfocus={event => event.currentTarget.select()} />
+    <button type="button" class="btn" onclick={copy}>{t('share_link_item.copy')}</button>
+    <button type="button" class="btn" aria-expanded={editing} onclick={() => (editing ? (editing = false) : edit())}>{t('share_link_item.change')}</button>
+    <button type="button" class="btn" onclick={revoke}>{t('share_link_item.revoke')}</button>
   </div>
   {#if editing}
     <form class="stack edit" onsubmit={save}>
       <label class="field">
-        <span>Label</span>
-        <input class="input" autocomplete="off" maxlength="100" placeholder="Such as For the auditors" bind:value={label} />
+        <span>{t('share_links.label')}</span>
+        <input class="input" autocomplete="off" maxlength="100" placeholder={t('share_links.label_placeholder')} bind:value={label} />
       </label>
       <label class="field">
-        <span>Last day it works</span>
+        <span>{t('share_links.last_day')}</span>
         <input class="input" type="date" min={link.expired ? undefined : today} bind:value={lastDay} />
-        <small class="hint">Leave empty for a link that does not expire. A later day makes an expired link work again.</small>
+        <small class="hint">{t('share_link_item.expiry_hint')}</small>
       </label>
       <fieldset class="choices">
-        <legend>Password</legend>
-        <label class="check"><input type="radio" value="keep" bind:group={password} /> {link.has_password ? 'Keep the password' : 'No password'}</label>
-        <label class="check"><input type="radio" value="set" bind:group={password} /> {link.has_password ? 'Change the password' : 'Set a password'}</label>
+        <legend>{t('account.password')}</legend>
+        <label class="check"><input type="radio" value="keep" bind:group={password} /> {link.has_password ? t('share_link_item.keep_password') : t('share_link_item.no_password')}</label>
+        <label class="check"><input type="radio" value="set" bind:group={password} /> {link.has_password ? t('share_link_item.change_password') : t('share_link_item.set_password')}</label>
         {#if link.has_password}
-          <label class="check"><input type="radio" value="remove" bind:group={password} /> Remove the password</label>
+          <label class="check"><input type="radio" value="remove" bind:group={password} /> {t('share_link_item.remove_password')}</label>
         {/if}
       </fieldset>
       {#if password === 'set'}
         <label class="field">
-          <span>New password</span>
-          <input class="input" type="password" autocomplete="new-password" minlength="10" required bind:value={newPassword} />
-          <small class="hint">At least 10 characters. Everyone who opened the link must enter it.</small>
+          <span>{t('share_link_item.new_password')}</span>
+          <input class="input" type="password" autocomplete="new-password" minlength={MIN_PASSWORD} required bind:value={newPassword} />
+          <small class="hint">{t('share_link_item.new_password_hint', { min: MIN_PASSWORD })}</small>
         </label>
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="controls">
-        <button type="submit" class="btn primary" disabled={busy}>Save</button>
-        <button type="button" class="btn" onclick={() => (editing = false)}>Cancel</button>
+        <button type="submit" class="btn primary" disabled={busy}>{t('common.save')}</button>
+        <button type="button" class="btn" onclick={() => (editing = false)}>{t('common.cancel')}</button>
       </div>
     </form>
   {/if}

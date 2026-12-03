@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import AccountForm from '../components/AccountForm.svelte'
   import DemoSignIn from '../components/DemoSignIn.svelte'
   import Field from '../components/Field.svelte'
@@ -15,7 +16,7 @@
   let password = $state('')
 
   $effect(() => {
-    document.title = 'Sign in · Turtle'
+    document.title = t('document.title', { screen: t('sign_in.title') })
   })
 
   const demoAccount = $derived(session.demo?.account ?? null)
@@ -26,9 +27,9 @@
   const guestsOnly = $derived(provider !== null && !provider.member_password_sign_in)
 
   function intro(): string {
-    if (demoAccount) return 'Open the demo, or sign in with another account.'
-    if (guestsOnly) return `Members sign in with ${provider?.name}. Guests sign in with their email address and password.`
-    return 'Sign in to your Workspace.'
+    if (demoAccount) return t('sign_in.intro_demo')
+    if (guestsOnly) return t('sign_in.intro_guests_only', { provider: provider?.name ?? '' })
+    return t('sign_in.intro')
   }
 
   async function signIn(credentials: Credentials) {
@@ -38,9 +39,9 @@
 </script>
 
 <AccountForm
-  heading="Sign in"
+  heading={t('sign_in.title')}
   intro={intro()}
-  submitLabel={guestsOnly ? 'Sign in as a Guest' : 'Sign in'}
+  submitLabel={guestsOnly ? t('sign_in.submit_guest') : t('sign_in.submit')}
   onsubmit={() => signIn({ email, password })}
   quietSubmit={demoAccount !== null || provider !== null}
 >
@@ -51,9 +52,9 @@
       <ProviderSignIn {provider} {returnTo} {problem} />
     {/if}
   {/snippet}
-  <Field label="Email address" type="email" autocomplete="username" bind:value={email} />
-  <Field label="Password" type="password" autocomplete="current-password" bind:value={password} />
+  <Field label={t('account.email')} type="email" autocomplete="username" bind:value={email} />
+  <Field label={t('account.password')} type="password" autocomplete="current-password" bind:value={password} />
   {#if session.sendsMail}
-    <a class="hint" href="/forgot-password" onclick={event => router.follow(event, '/forgot-password')}>Forgot your password?</a>
+    <a class="hint" href="/forgot-password" onclick={event => router.follow(event, '/forgot-password')}>{t('sign_in.forgot')}</a>
   {/if}
 </AccountForm>

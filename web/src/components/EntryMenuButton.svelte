@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
 
   /**
@@ -37,7 +38,7 @@
   class="more"
   class:open
   data-entry-menu
-  aria-label="Actions for {title}"
+  aria-label={t('entry_menu_button.actions_for', { title })}
   aria-haspopup="menu"
   onclick={event => onopen(event.currentTarget)}
 >

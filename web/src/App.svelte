@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { language, t } from './lib/i18n.svelte'
   import { tick } from 'svelte'
   import { Toaster } from 'svelte-sonner'
   import ConfirmDialog from './components/ConfirmDialog.svelte'
@@ -35,6 +36,11 @@
   import TrashScreen from './screens/TrashScreen.svelte'
 
   const route = $derived(router.route)
+
+  // Screen readers, spelling and hyphenation follow the language shown.
+  $effect(() => {
+    document.documentElement.lang = language.current
+  })
 
   let failed = $state(false)
   session.load().catch(() => (failed = true))
@@ -145,7 +151,7 @@
   <PublicNotice />
 {/if}
 {#if failed}
-  <main class="message">Turtle cannot be reached. Reload the page to try again.</main>
+  <main class="message">{t('app.unreachable')}</main>
 {:else if !session.loaded || target !== null}
   <!-- Nothing is shown until it is clear who is here and where they may go. -->
 {:else if !inShell(route)}
@@ -170,12 +176,12 @@
   {/if}
 {:else}
   <div class="app" class:drawer={ui.drawerOpen}>
-    <a class="skip" href="#content">Skip to the content</a>
+    <a class="skip" href="#content">{t('app.skip')}</a>
     <div class="bar">
       <button
         type="button"
         class="icon-btn"
-        aria-label="Open the sidebar"
+        aria-label={t('app.open_sidebar')}
         aria-expanded={ui.drawerOpen}
         bind:this={opener}
         onclick={openDrawer}
@@ -184,7 +190,7 @@
       </button>
     </div>
     <div class="side" bind:this={side}><Sidebar /></div>
-    <button type="button" class="scrim" aria-label="Close the sidebar" tabindex="-1" onclick={closeDrawer}></button>
+    <button type="button" class="scrim" aria-label={t('app.close_sidebar')} tabindex="-1" onclick={closeDrawer}></button>
     <div class="content" id="content" tabindex="-1" bind:this={content}>
       {#if route.screen === 'home'}
         <StartScreen />

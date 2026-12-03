@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import PageView from '../components/PageView.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Page } from '../lib/operations.gen'
@@ -113,7 +114,7 @@
   })
 
   $effect(() => {
-    if (page) document.title = `${page.title} · Turtle`
+    if (page) document.title = t('document.title', { screen: page.title })
   })
 
   // The sidebar shows the tree of the Area the Page is in.
@@ -132,7 +133,7 @@
 {#if missing}
   <NotFoundScreen />
 {:else if loadFailed}
-  <main class="message">This Page could not be loaded. Reload the page to try again.</main>
+  <main class="message">{t('page_screen.not_loaded')}</main>
 {:else if page}
   <PageView {page} ondisconnect={checkAccess} onagent={refresh} />
 {/if}

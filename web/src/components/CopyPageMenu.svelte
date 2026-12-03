@@ -5,17 +5,18 @@
    * that reads it. Shown to everyone who can read the Page.
    */
   import { assistantAddress, copyMarkdown, copyMarkdownAddress, copyPageItems, markdownAddress, type CopyPageItem } from '../lib/copyPage'
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { menuKeys, openMenu } from '../lib/menu'
   import { session } from '../lib/session.svelte'
 
   const { page }: { page: { id: string; title: string; area: { personal: boolean } } } = $props()
 
-  const LABELS: Record<CopyPageItem, string> = {
-    'copy-markdown': 'Copy as Markdown',
-    'copy-address': 'Copy Markdown address',
-    'view-markdown': 'View as Markdown',
-    'open-chatgpt': 'Open in ChatGPT',
-    'open-claude': 'Open in Claude',
+  const LABELS: Record<CopyPageItem, MessageKey> = {
+    'copy-markdown': 'copy_page_menu.copy_markdown',
+    'copy-address': 'copy_page_menu.copy_address',
+    'view-markdown': 'copy_page_menu.view_markdown',
+    'open-chatgpt': 'copy_page_menu.open_chatgpt',
+    'open-claude': 'copy_page_menu.open_claude',
   }
 
   let menu: HTMLDivElement
@@ -42,21 +43,21 @@
   bind:this={trigger}
   onclick={() => openMenu(menu, trigger)}
 >
-  Copy page
+  {t('copy_page_menu.button')}
 </button>
 
 <div
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label="Copy {page.title}"
+  aria-label={t('copy_page_menu.menu_label', { title: page.title })}
   popover
   bind:this={menu}
   onkeydown={menuKeys}
   ontoggle={event => (open = event.newState === 'open')}
 >
   {#each items as item (item)}
-    <button type="button" class="menu-item" role="menuitem" onclick={() => choose(item)}>{LABELS[item]}</button>
+    <button type="button" class="menu-item" role="menuitem" onclick={() => choose(item)}>{t(LABELS[item])}</button>
   {/each}
 </div>
 

@@ -1,3 +1,5 @@
+import { t, type MessageKey } from './i18n.svelte'
+import type { Values } from './message'
 import type { Operations } from './operations.gen'
 
 /** An app's request to connect, as the consent page answers it. */
@@ -19,4 +21,24 @@ export function connectionRequest(query: string): ConnectionRequest {
     state: parameters.get('state'),
     scope: parameters.get('scope'),
   }
+}
+
+/** A piece of a text from the catalogue: plain words, or with `name` a value shown in markup of its own. */
+export type Piece = { text: string; name?: string }
+
+/**
+ * The text of `key` in pieces, so that the values in `marked` can be shown in
+ * markup of their own, such as in <strong>, <code> or a link, wherever the
+ * language puts them in the sentence. `values` are filled in as plain words.
+ */
+export function pieces(key: MessageKey, marked: Record<string, string>, values: Values = {}): Piece[] {
+  const names = Object.keys(marked)
+  const standIns = Object.fromEntries(names.map((name, index) => [name, `\u{E000}${index}\u{E001}`]))
+  return t(key, { ...values, ...standIns })
+    .split(/\u{E000}(\d+)\u{E001}/u)
+    .flatMap((text, index): Piece[] => {
+      if (index % 2 === 0) return text ? [{ text }] : []
+      const name = names[Number(text)]
+      return [{ text: marked[name], name }]
+    })
 }

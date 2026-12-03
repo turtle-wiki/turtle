@@ -58,7 +58,7 @@ Terms in capitals are defined in [GLOSSARY.md](../GLOSSARY.md). The reasons behi
 
 - Local accounts with password.
 - Invitations and password resets are sent by email over SMTP. Without SMTP configured, the system produces a link for the admin to pass on.
-- The interface is English only.
+- The interface was English only. After the MVP the web app came in German too, with a catalogue per language that anyone can translate (#84).
 
 ### Agents and MCP
 

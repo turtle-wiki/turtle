@@ -4,7 +4,8 @@
    * by whom, how much of it is still there, a link to its report, and for
    * someone who may change all that it created a way to undo it.
    */
-  import { importsOf, pagesAndFolders, REPORT_LABEL, startedBy, undoImport } from '../lib/imports'
+  import { locale, t } from '../lib/i18n.svelte'
+  import { importsOf, pagesAndFolders, reportLabel, startedBy, undoImport } from '../lib/imports'
   import { OperationError } from '../lib/ops'
   import type { Area, ImportRecord } from '../lib/operations.gen'
   import { pageAddress } from '../lib/routes'
@@ -31,7 +32,7 @@
     try {
       imports = await importsOf(area.id)
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'The imports could not be loaded. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('imports_dialog.not_loaded')
     }
   }
 
@@ -50,38 +51,38 @@
   /** When an import was started, by whom, and what is left of it. */
   function metaOf(record: ImportRecord): string {
     const parts = [when(record.started_at), startedBy(record.started_by)]
-    parts.push(record.undone_at ? `Undone ${when(record.undone_at)}` : pagesAndFolders(record.created_count))
+    parts.push(record.undone_at ? t('imports_dialog.undone', { when: when(record.undone_at) }) : pagesAndFolders(record.created_count))
     return parts.filter(Boolean).join(' · ')
   }
 
   function when(seconds: number): string {
-    return new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    return new Date(seconds * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
   }
 </script>
 
 <dialog bind:this={dialog} closedby="any" aria-labelledby="imports-title">
   <div class="dialog-body">
-    <h2 id="imports-title">Imports into {area?.name ?? ''}</h2>
+    <h2 id="imports-title">{t('imports_dialog.heading', { area: area?.name ?? '' })}</h2>
     {#if error}
       <p class="error" role="alert">{error}</p>
     {:else if !imports}
-      <p class="hint">Loading the imports…</p>
+      <p class="hint">{t('imports_dialog.loading')}</p>
     {:else if imports.length === 0}
-      <p class="hint">Nothing was imported into this Area yet.</p>
+      <p class="hint">{t('imports_dialog.none')}</p>
     {:else}
       <ul class="imports">
         {#each imports as record (record.id)}
           <li class="import">
             <div class="what">
-              <span class="source">From {record.source}</span>
+              <span class="source">{t('imports_dialog.from', { source: record.source })}</span>
               <span class="meta">{metaOf(record)}</span>
             </div>
             <div class="actions">
               {#if record.report_page_id}
-                <a class="btn" href={pageAddress(record.report_page_id, REPORT_LABEL)} onclick={() => dialog.close()}>Report</a>
+                <a class="btn" href={pageAddress(record.report_page_id, reportLabel())} onclick={() => dialog.close()}>{t('imports_dialog.report')}</a>
               {/if}
               {#if record.undoable}
-                <button type="button" class="btn" disabled={busy} onclick={() => undo(record)}>Undo</button>
+                <button type="button" class="btn" disabled={busy} onclick={() => undo(record)}>{t('imports_dialog.undo')}</button>
               {/if}
             </div>
           </li>
@@ -89,7 +90,7 @@
       </ul>
     {/if}
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={() => dialog.close()}>Close</button>
+      <button type="button" class="btn" onclick={() => dialog.close()}>{t('common.close')}</button>
     </div>
   </div>
 </dialog>

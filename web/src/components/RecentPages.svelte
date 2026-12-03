@@ -1,5 +1,6 @@
 <script lang="ts">
   /* The Pages edited last, by anyone, among those the person can read: where the work is going on. */
+  import { t } from '../lib/i18n.svelte'
   import { call } from '../lib/ops'
   import type { RecentPage } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
@@ -25,14 +26,14 @@
     try {
       pages = (await call('list_recent_pages', { limit: LISTED })).pages
     } catch (caught) {
-      reportFailure(caught, 'The recently edited Pages could not be loaded. Reload the page to try again.')
+      reportFailure(caught, t('recent_pages.not_loaded'))
     }
   }
 </script>
 
 {#if pages?.length}
   <section class="section" aria-labelledby="recent-title">
-    <h2 class="section-title" id="recent-title">Recently edited</h2>
+    <h2 class="section-title" id="recent-title">{t('recent_pages.heading')}</h2>
     <ul>
       {#each pages as page (page.id)}
         {@const address = pageAddress(page.id, page.title)}

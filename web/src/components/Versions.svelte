@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ask } from '../lib/confirm.svelte'
+  import { locale, t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Comparison, Version, VersionSummary } from '../lib/operations.gen'
   import { authorNames, previousNumber, versionTitle } from '../lib/versions'
@@ -25,7 +26,7 @@
   }
 
   function failed(caught: unknown) {
-    problem = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+    problem = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
   }
 
   async function load() {
@@ -61,9 +62,9 @@
 
   async function restore(number: number) {
     const sure = await ask({
-      title: `Restore Version ${number}?`,
-      message: `The Page says again what Version ${number} said. This is recorded as a new Version.`,
-      action: 'Restore',
+      title: t('versions.restore_title', { number: String(number) }),
+      message: t('versions.restore_message', { number: String(number) }),
+      action: t('versions.restore'),
     })
     if (!sure) return
     restoring = true
@@ -80,13 +81,13 @@
   }
 
   const when = (seconds: number) =>
-    new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+    new Date(seconds * 1000).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' })
 </script>
 
 <aside class="stack">
   <div class="controls spread">
-    <h2 class="section-title">Versions</h2>
-    <button type="button" class="btn" onclick={() => void load()}>Refresh</button>
+    <h2 class="section-title">{t('versions.heading')}</h2>
+    <button type="button" class="btn" onclick={() => void load()}>{t('versions.refresh')}</button>
   </div>
   {#if problem}
     <p class="error" role="alert">{problem}</p>
@@ -94,7 +95,7 @@
   {#if versions === null}
     <!-- Loading. -->
   {:else if versions.length === 0}
-    <p class="hint">No Versions yet. One is recorded when the last editor leaves, every two minutes while editing goes on, and for each change an Agent makes.</p>
+    <p class="hint">{t('versions.none')}</p>
   {:else}
     <ol class="picker">
       {#each versions as listed (listed.number)}
@@ -113,17 +114,17 @@
               <div class="controls">
                 {#if versions.length > 1}
                   <label class="controls hint">
-                    Compare with
+                    {t('versions.compare_with')}
                     <select class="input" bind:value={comparedWith}>
-                      <option value={null}>Nothing, show the content</option>
+                      <option value={null}>{t('versions.show_content')}</option>
                       {#each versions.filter(other => other.number !== listed.number) as other (other.number)}
-                        <option value={other.number}>Version {other.number}</option>
+                        <option value={other.number}>{t('versions.title', { number: String(other.number) })}</option>
                       {/each}
                     </select>
                   </label>
                 {/if}
                 {#if editable}
-                  <button type="button" class="btn" disabled={restoring} onclick={() => void restore(listed.number)}>Restore</button>
+                  <button type="button" class="btn" disabled={restoring} onclick={() => void restore(listed.number)}>{t('versions.restore')}</button>
                 {/if}
               </div>
               {#if comparison}

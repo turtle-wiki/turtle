@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { pieces } from '../lib/connect'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Area, CreatedToken, TokenSummary } from '../lib/operations.gen'
 
@@ -61,7 +63,7 @@
       chosenAreas = []
       lastDay = ''
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -74,22 +76,22 @@
 </script>
 
 <form class="stack" onsubmit={create}>
-  <h3 class="section-title">New Token</h3>
+  <h3 class="section-title">{t('token_form.heading')}</h3>
   <label class="field">
-    <span>Name</span>
+    <span>{t('account.name')}</span>
     <input class="input" required autocomplete="off" {placeholder} bind:value={name} />
   </label>
   <label class="check">
     <input type="checkbox" bind:checked={readOnly} />
-    Read-only: it can read but change nothing
+    {t('token_form.read_only')}
   </label>
   <label class="check">
     <input type="checkbox" bind:checked={limitAreas} disabled={areas.length === 0} />
-    Only chosen Areas
+    {t('token_form.only_chosen_areas')}
   </label>
   {#if limitAreas}
     <fieldset class="choices">
-      <legend>Areas it can reach</legend>
+      <legend>{t('token_form.areas_it_can_reach')}</legend>
       {#each areas as area (area.id)}
         <label class="check">
           <input type="checkbox" value={area.id} bind:group={chosenAreas} />
@@ -99,11 +101,11 @@
     </fieldset>
   {/if}
   <label class="field">
-    <span>Last day it works</span>
+    <span>{t('token_form.last_day')}</span>
     <input class="input" type="date" min={today} bind:value={lastDay} />
-    <small class="hint">Leave empty for a Token that does not expire.</small>
+    <small class="hint">{t('token_form.last_day_hint')}</small>
   </label>
-  <button type="submit" class="btn primary" disabled={busy || (limitAreas && chosenAreas.length === 0)}>Create Token</button>
+  <button type="submit" class="btn primary" disabled={busy || (limitAreas && chosenAreas.length === 0)}>{t('token_form.create')}</button>
 </form>
 
 {#if error}
@@ -113,11 +115,15 @@
 {#if created}
   <section class="section notice" aria-live="polite">
     <strong>{created.token.name}</strong>
-    <p>Copy this Token now. Turtle shows it only once.</p>
+    <p>{t('token_form.copy_now')}</p>
     <div class="controls">
-      <input class="input grow" readonly aria-label="The new Token" value={created.value} onfocus={event => event.currentTarget.select()} />
-      <button type="button" class="btn" onclick={() => copy(created!.value)}>{copied ? 'Copied' : 'Copy'}</button>
+      <input class="input grow" readonly aria-label={t('token_form.new_token')} value={created.value} onfocus={event => event.currentTarget.select()} />
+      <button type="button" class="btn" onclick={() => copy(created!.value)}>{t(copied ? 'token_form.copied' : 'token_form.copy')}</button>
     </div>
-    <small class="hint">Send it as <code>Authorization: Bearer …</code></small>
+    <small class="hint"
+      >{#each pieces('token_form.send_as', { header: t('token_form.bearer_header') }) as piece, index (index)}{#if piece.name}<code
+            >{piece.text}</code
+          >{:else}{piece.text}{/if}{/each}</small
+    >
   </section>
 {/if}

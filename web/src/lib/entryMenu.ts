@@ -3,6 +3,7 @@
  * item is one operation, except copying a link, which needs none.
  */
 import { toast } from 'svelte-sonner'
+import { t } from './i18n.svelte'
 import type { Area, Entry, Kind, Role } from './operations.gen'
 import { pageAddress } from './routes'
 
@@ -53,11 +54,11 @@ export async function copyLink(
   clipboard: Pick<Clipboard, 'writeText'> | undefined = navigator.clipboard,
 ) {
   const address = origin + pageAddress(page.id, page.title)
-  const failed = () => toast('The link could not be copied. Copy it from here.', { description: address })
+  const failed = () => toast(t('entry_menu.link_not_copied'), { description: address })
   if (!clipboard) return failed()
   try {
     await clipboard.writeText(address)
-    toast('Link copied', { description: page.title })
+    toast(t('entry_menu.link_copied'), { description: page.title })
   } catch {
     failed()
   }

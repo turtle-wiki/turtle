@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { t } from '../lib/i18n.svelte'
   import { OperationError } from '../lib/ops'
 
   /** A small dialog that asks for one name and acts on it: a new Area, Page or Folder, or a new name for one. */
@@ -40,7 +41,7 @@
       await onsubmit(name.trim())
       dialog.close()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -58,7 +59,7 @@
       <p class="error" role="alert">{error}</p>
     {/if}
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={() => dialog.close()}>Cancel</button>
+      <button type="button" class="btn" onclick={() => dialog.close()}>{t('common.cancel')}</button>
       <button type="submit" class="btn primary" disabled={busy || !name.trim()}>{action}</button>
     </div>
   </form>

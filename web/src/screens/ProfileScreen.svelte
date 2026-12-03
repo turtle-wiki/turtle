@@ -9,6 +9,7 @@
   import ProfilePicture from '../components/ProfilePicture.svelte'
   import { base64Of } from '../lib/attachments'
   import { ask } from '../lib/confirm.svelte'
+  import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { Profile } from '../lib/operations.gen'
   import { pictureChanges, standing } from '../lib/profile'
@@ -49,7 +50,7 @@
       const content = base64Of(new Uint8Array(await file.arrayBuffer()))
       profile = await call('set_profile_picture', { content })
     } catch (caught) {
-      reportFailure(caught, 'The picture could not be uploaded. Try again.')
+      reportFailure(caught, t('profile_screen.upload_failed'))
     } finally {
       busy = false
     }
@@ -59,9 +60,9 @@
     if (!profile) return
     if (profile.id !== session.member?.id) {
       const sure = await ask({
-        title: `Remove ${profile.name}’s picture?`,
-        message: 'Their initials are shown instead. Only they can choose a new picture.',
-        action: 'Remove',
+        title: t('profile_screen.remove_title', { name: profile.name }),
+        message: t('profile_screen.remove_message'),
+        action: t('common.remove'),
         destructive: true,
       })
       if (!sure) return
@@ -70,7 +71,7 @@
     try {
       profile = await call('remove_profile_picture', { id: profile.id })
     } catch (caught) {
-      reportFailure(caught, 'The picture could not be removed. Try again.')
+      reportFailure(caught, t('profile_screen.remove_failed'))
     } finally {
       busy = false
     }
@@ -78,7 +79,7 @@
 
   $effect(() => {
     if (!profile) return
-    document.title = `${profile.name} · Turtle`
+    document.title = t('document.title', { screen: profile.name })
     // An address with an outdated or missing name is corrected in place (ADR-0007).
     const address = profileAddress(profile.id, profile.name)
     if (location.pathname !== address) router.replace(address)
@@ -90,7 +91,7 @@
 {:else}
   <main>
     {#if loadFailed}
-      <p class="sub">This Profile could not be loaded. Reload to try again.</p>
+      <p class="sub">{t('profile_screen.load_failed')}</p>
     {:else if profile}
       <div class="head">
         <ProfilePicture name={profile.name} size={72} picture={profile.picture} />
@@ -99,7 +100,7 @@
           {#if role || !profile.active}
             <p class="roles">
               {#if role}<span class="role">{role}</span>{/if}
-              {#if !profile.active}<span class="role">Deactivated</span>{/if}
+              {#if !profile.active}<span class="role">{t('profile_screen.deactivated')}</span>{/if}
             </p>
           {/if}
         </div>
@@ -116,20 +117,20 @@
               onchange={chosen}
             />
             <button type="button" class="btn" disabled={busy} onclick={() => picker?.click()}>
-              {profile.picture ? 'Replace picture' : 'Choose picture'}
+              {profile.picture ? t('profile_screen.replace_picture') : t('profile_screen.choose_picture')}
             </button>
           {/if}
           {#if changes.remove}
-            <button type="button" class="btn" disabled={busy} onclick={removePicture}>Remove picture</button>
+            <button type="button" class="btn" disabled={busy} onclick={removePicture}>{t('profile_screen.remove_picture')}</button>
           {/if}
         </div>
       {/if}
       <dl>
-        <dt>Email</dt>
+        <dt>{t('profile_screen.email')}</dt>
         <dd><a href="mailto:{profile.email}">{profile.email}</a></dd>
       </dl>
       {#if !profile.active}
-        <p class="sub">{profile.name} has been deactivated and can no longer sign in.</p>
+        <p class="sub">{t('profile_screen.deactivated_notice', { name: profile.name })}</p>
       {/if}
     {/if}
   </main>

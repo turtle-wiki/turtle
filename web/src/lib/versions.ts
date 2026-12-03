@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import type { Author, VersionSummary } from './operations.gen'
 
 /**
@@ -6,15 +7,18 @@ import type { Author, VersionSummary } from './operations.gen'
  */
 export function authorNames(authors: Author[]): string {
   const names = authors.map(authorName)
-  if (names.length === 0) return 'Unknown'
+  if (names.length === 0) return t('versions.unknown')
   if (names.length === 1) return names[0]
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return t('versions.and', { rest: names.slice(0, -1).join(', '), last: names[names.length - 1] })
 }
 
 /** What a Version is called in the list, saying which one a restore brought back. */
 export function versionTitle(version: Pick<VersionSummary, 'number' | 'restored_from'>): string {
-  const title = `Version ${version.number}`
-  return version.restored_from == null ? title : `${title}, restored from Version ${version.restored_from}`
+  // A Version's number is a name, written without a thousands separator.
+  const number = String(version.number)
+  return version.restored_from == null
+    ? t('versions.title', { number })
+    : t('versions.title_restored', { number, from: String(version.restored_from) })
 }
 
 /** The number of the Version recorded just before the given one, in a list that is newest first. */
@@ -29,8 +33,8 @@ export function authorName(author: Author): string {
     case 'member':
       return author.name
     case 'agent_for_member':
-      return `${author.member_name} via ${author.name}`
+      return t('versions.agent_for_member', { member: author.member_name, agent: author.name })
     case 'agent':
-      return `${author.name} (Agent)`
+      return t('versions.agent', { name: author.name })
   }
 }

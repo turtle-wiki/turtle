@@ -4,6 +4,7 @@
  */
 import { toast } from 'svelte-sonner'
 import { ask } from './confirm.svelte'
+import { t } from './i18n.svelte'
 import type { Author, ImportRecord } from './operations.gen'
 import { call } from './ops'
 import { reportFailure } from './toasts'
@@ -14,17 +15,21 @@ export async function importsOf(areaId: string): Promise<ImportRecord[]> {
 }
 
 /** The label a report Page's address is given; the ID alone finds the Page. */
-export const REPORT_LABEL = 'Import report'
+export function reportLabel(): string {
+  return t('imports.report_label')
+}
 
 /** A number of Pages and Folders, in words: "1 Page or Folder", "12 Pages and Folders". */
 export function pagesAndFolders(count: number): string {
-  return count === 1 ? '1 Page or Folder' : `${count} Pages and Folders`
+  return t('imports.pages_and_folders', { count })
 }
 
 /** Who started an import, as people read it; empty once they no longer exist. */
 export function startedBy(author: Author | null | undefined): string {
   if (!author) return ''
-  return author.kind === 'agent_for_member' ? `${author.name} for ${author.member_name}` : author.name
+  return author.kind === 'agent_for_member'
+    ? t('imports.started_by_agent', { agent: author.name, member: author.member_name })
+    : author.name
 }
 
 /**
@@ -34,9 +39,9 @@ export function startedBy(author: Author | null | undefined): string {
  */
 export async function undoImport(record: ImportRecord): Promise<boolean> {
   const yes = await ask({
-    title: `Undo the import of ${record.source}?`,
-    message: `The ${pagesAndFolders(record.created_count)} it created that are still there go to the Trash, with whatever was put beneath them since. Each can be restored from the Trash. Its report stays, marked as undone.`,
-    action: 'Undo import',
+    title: t('imports.undo_title', { source: record.source }),
+    message: t('imports.undo_message', { count: record.created_count }),
+    action: t('imports.undo_action'),
     destructive: true,
   })
   if (!yes) return false
@@ -44,13 +49,13 @@ export async function undoImport(record: ImportRecord): Promise<boolean> {
   try {
     undone = await call('undo_import', { import_id: record.id })
   } catch (caught) {
-    reportFailure(caught, 'The import could not be undone. Try again.')
+    reportFailure(caught, t('imports.undo_failed'))
     return false
   }
-  const lines = [`${pagesAndFolders(undone.trashed)} went to the Trash, from where each can be restored.`]
+  const lines = [t('imports.trashed', { count: undone.trashed })]
   if (undone.taken_along.length > 0) {
-    lines.push(`Put beneath them since, and in the Trash with them: ${undone.taken_along.join(', ')}.`)
+    lines.push(t('imports.taken_along', { names: undone.taken_along.join(', ') }))
   }
-  toast(`Undid the import of ${record.source}`, { description: lines.join('\n') })
+  toast(t('imports.undone', { source: record.source }), { description: lines.join('\n') })
   return true
 }

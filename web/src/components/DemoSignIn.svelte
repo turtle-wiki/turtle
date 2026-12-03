@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
   import { Attempt } from '../lib/attempt.svelte'
   import type { Credentials } from '../lib/operations.gen'
 
@@ -15,17 +16,17 @@
   const attempt = new Attempt()
 </script>
 
-<section class="stack demo-sign-in" aria-label="Demo account">
+<section class="stack demo-sign-in" aria-label={t('demo_sign_in.label')}>
   <dl class="credentials">
-    <dt>Email address</dt>
+    <dt>{t('account.email')}</dt>
     <dd>{account.email}</dd>
-    <dt>Password</dt>
+    <dt>{t('account.password')}</dt>
     <dd>{account.password}</dd>
   </dl>
   {#if attempt.error}
     <p class="error" role="alert">{attempt.error}</p>
   {/if}
-  <button type="button" class="btn primary" disabled={attempt.busy} onclick={() => attempt.run(onopen)}>Open the demo</button>
+  <button type="button" class="btn primary" disabled={attempt.busy} onclick={() => attempt.run(onopen)}>{t('demo_sign_in.open')}</button>
 </section>
 
 <style>

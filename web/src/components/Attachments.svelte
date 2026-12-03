@@ -6,6 +6,7 @@
    * the content show up here too.
    */
   import { fileSize } from '../lib/attachments'
+  import { t } from '../lib/i18n.svelte'
   import type { Attachment } from '../lib/operations.gen'
 
   const {
@@ -35,9 +36,9 @@
 {#if attachments.length || writable}
   <section class="section stack" aria-labelledby="attachments-title">
     <div class="controls spread">
-      <h2 class="section-title" id="attachments-title">Attachments</h2>
+      <h2 class="section-title" id="attachments-title">{t('attachments.heading')}</h2>
       {#if writable}
-        <button type="button" class="btn" onclick={() => picker?.click()}>Attach file</button>
+        <button type="button" class="btn" onclick={() => picker?.click()}>{t('attachments.attach_file')}</button>
         <input class="visually-hidden" type="file" multiple tabindex="-1" bind:this={picker} onchange={chosen} />
       {/if}
     </div>
@@ -49,8 +50,8 @@
             <span class="controls">
               <span class="hint">{fileSize(attachment.size)}</span>
               {#if writable}
-                <button type="button" class="btn" aria-label="Remove {attachment.name}" onclick={() => onremove(attachment)}>
-                  Remove
+                <button type="button" class="btn" aria-label={t('attachments.remove_label', { name: attachment.name })} onclick={() => onremove(attachment)}>
+                  {t('common.remove')}
                 </button>
               {/if}
             </span>
@@ -58,7 +59,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="hint">No Attachments yet. Attach a file here, or paste or drop an image into the Page.</p>
+      <p class="hint">{t('attachments.none')}</p>
     {/if}
   </section>
 {/if}

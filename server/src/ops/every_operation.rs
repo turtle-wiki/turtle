@@ -63,6 +63,7 @@ fn table() -> Vec<Row> {
         ),
         ("sign_in", |_| json!({"email": "nobody@example.org", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
         ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
+        ("set_language", |_| json!({"language": "de"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "accept_invitation",

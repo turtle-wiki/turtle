@@ -5,6 +5,7 @@
    * Mention where the `@` was; closing it leaves the `@` as typed.
    */
   import type { Editor } from '@tiptap/core'
+  import { t } from '../lib/i18n.svelte'
   import { choices } from '../lib/mention'
   import type { Profile } from '../lib/operations.gen'
   import { call } from '../lib/ops'
@@ -66,15 +67,15 @@
 
 <dialog bind:this={dialog} closedby="any" onclose={() => editor.commands.focus()}>
   <form onsubmit={mentionFirst}>
-    <label for="mention-query">Mention someone</label>
+    <label for="mention-query">{t('mention_picker.heading')}</label>
     <!-- svelte-ignore a11y_autofocus -->
-    <input id="mention-query" type="search" bind:value={query} autofocus autocomplete="off" placeholder="Search by name or email" />
+    <input id="mention-query" type="search" bind:value={query} autofocus autocomplete="off" placeholder={t('mention_picker.search_placeholder')} />
     {#if failed}
-      <p class="note" role="alert">The people could not be loaded. Check your connection and try again.</p>
+      <p class="note" role="alert">{t('mention_picker.load_failed')}</p>
     {:else if people && offered.length === 0}
-      <p class="note">Nobody matches “{query}”.</p>
+      <p class="note">{t('mention_picker.no_match', { query })}</p>
     {:else if offered.length > 0}
-      <ul class="people" aria-label="Matching people">
+      <ul class="people" aria-label={t('mention_picker.matching')}>
         {#each offered as person (person.id)}
           <li>
             <button type="button" class="person" onclick={() => mention(person)}>
@@ -87,7 +88,7 @@
       </ul>
     {/if}
     <div class="actions">
-      <button type="button" class="btn" onclick={() => dialog?.close()}>Cancel</button>
+      <button type="button" class="btn" onclick={() => dialog?.close()}>{t('common.cancel')}</button>
     </div>
   </form>
 </dialog>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../lib/i18n.svelte'
+
   /**
    * Tells everyone signed in to a Public Turtle that anyone can read what they
    * write here, so nothing internal is written into it by mistake. It cannot
@@ -7,7 +9,7 @@
 </script>
 
 <p class="public-notice" role="note">
-  This Turtle is public: anyone can read it without an account, and search engines find it. Your Personal Area stays private.
+  {t('public_notice.text')}
 </p>
 
 <style>

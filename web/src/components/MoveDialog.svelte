@@ -4,6 +4,7 @@
    * its tree the top or an Entry to go beneath, never the Entry itself or
    * what is beneath it. It goes last there; the toast offers to move it back.
    */
+  import { t } from '../lib/i18n.svelte'
   import { moveEntry, placesBeneath, writableAreas } from '../lib/move'
   import { navigation } from '../lib/navigation.svelte'
   import { OperationError } from '../lib/ops'
@@ -52,7 +53,7 @@
       )
       dialog.close()
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -61,9 +62,9 @@
 
 <dialog bind:this={dialog} closedby="any" aria-labelledby="move-title">
   <form class="dialog-body" onsubmit={submit}>
-    <h2 id="move-title">Move {moving?.title ?? ''}</h2>
+    <h2 id="move-title">{t('move_dialog.heading', { title: moving?.title ?? '' })}</h2>
     <label class="field">
-      <span>Area</span>
+      <span>{t('move_dialog.area')}</span>
       <select bind:value={areaId} onchange={chooseArea}>
         {#each areas as area (area.id)}
           <option value={area.id}>{area.name}</option>
@@ -71,11 +72,11 @@
       </select>
     </label>
     <fieldset>
-      <legend>Place</legend>
+      <legend>{t('move_dialog.place')}</legend>
       <div class="places">
         <label class="place">
           <input type="radio" name="place" value="" bind:group={parentId} />
-          <span>Top of {areaName}</span>
+          <span>{t('move_dialog.top_of', { area: areaName })}</span>
         </label>
         {#each places as { entry, depth } (entry.id)}
           <label class="place" style:--depth={depth + 1}>
@@ -84,7 +85,7 @@
           </label>
         {/each}
         {#if !tree}
-          <p class="hint">Loading the tree…</p>
+          <p class="hint">{t('move_dialog.loading')}</p>
         {/if}
       </div>
     </fieldset>
@@ -92,8 +93,8 @@
       <p class="error" role="alert">{error}</p>
     {/if}
     <div class="dialog-actions">
-      <button type="button" class="btn" onclick={() => dialog.close()}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={busy || !areaId}>Move</button>
+      <button type="button" class="btn" onclick={() => dialog.close()}>{t('common.cancel')}</button>
+      <button type="submit" class="btn primary" disabled={busy || !areaId}>{t('move_dialog.move')}</button>
     </div>
   </form>
 </dialog>

@@ -3,6 +3,7 @@
  * Turtle in base64 through attach_file, and fetched back from their `url`.
  * A file larger than this Turtle accepts is refused before it is sent.
  */
+import { locale, t } from './i18n.svelte'
 import { call, OperationError } from './ops'
 import type { Attachment } from './operations.gen'
 import { session } from './session.svelte'
@@ -11,10 +12,12 @@ import { session } from './session.svelte'
 export function fileSize(bytes: number): string {
   const KB = 1024
   const MB = KB * 1024
-  if (bytes < KB) return bytes === 1 ? '1 byte' : `${bytes} bytes`
+  // Written as the language writes numbers, but without grouping, as sizes are: "1023 bytes", "1,5 KB".
+  const written = (amount: number) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1, useGrouping: false }).format(amount)
+  if (bytes < KB) return t('attachments.size_bytes', { count: bytes, size: written(bytes) })
   const GB = MB * 1024
   const [amount, unit] = bytes < MB ? [bytes / KB, 'KB'] : bytes < GB ? [bytes / MB, 'MB'] : [bytes / GB, 'GB']
-  return `${Number(amount.toFixed(1))} ${unit}`
+  return `${written(Number(amount.toFixed(1)))} ${unit}`
 }
 
 /** The content in base64. Encoded in slices, since one call can only take so many arguments. */
@@ -33,7 +36,7 @@ export async function attach(pageId: string, file: File): Promise<Attachment> {
   if (limit !== undefined && file.size > limit) {
     throw new OperationError(
       'invalid_input',
-      `${file.name || 'This file'} is ${fileSize(file.size)}, larger than ${fileSize(limit)}, the most this Turtle accepts for one file. Choose a smaller file, or ask whoever runs Turtle to raise the limit with TURTLE_MAX_ATTACHMENT_MB.`,
+      t('attachments.too_large', { name: file.name || t('attachments.this_file'), size: fileSize(file.size), limit: fileSize(limit) }),
     )
   }
   const content = base64Of(new Uint8Array(await file.arrayBuffer()))

@@ -1,4 +1,5 @@
 import { Node } from '@tiptap/core'
+import { t } from './i18n.svelte'
 import { Lookup } from './lookup'
 import { call } from './ops'
 import { router } from './router.svelte'
@@ -17,9 +18,6 @@ export function idAfter(scheme: string, address: string): string | null {
 export function pageIdOf(address: string): string | null {
   return idAfter(SCHEME, address)
 }
-
-/** What a Page link says when it may not show its Page's title. */
-export const UNAVAILABLE = 'No access'
 
 /**
  * The current titles of the linked Pages on screen. A Page the person cannot
@@ -93,11 +91,11 @@ export const PageLink = Node.create({
         if (!title) {
           address = null
           element.removeAttribute('href')
-          element.textContent = UNAVAILABLE
+          element.textContent = t('page_link.no_access')
           element.title =
             title === null
-              ? 'You have no access to this Page, or it was deleted.'
-              : 'The title of this Page could not be loaded. Check your connection; it is tried again when you come back to this window.'
+              ? t('page_link.no_access_detail')
+              : t('page_link.title_failed')
           return
         }
         address = pageAddress(pageId, title)

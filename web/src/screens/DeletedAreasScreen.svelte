@@ -3,6 +3,7 @@
    * The deleted Areas, for a Workspace Admin: once deleted, an Area is out of
    * reach of its own Admins, so this is the one place it is restored from.
    */
+  import { t, type MessageKey } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { DeletedArea } from '../lib/operations.gen'
@@ -12,7 +13,7 @@
   import { daysLeft, deletedBy, endsSoon } from '../lib/trash'
 
   let areas = $state.raw<DeletedArea[] | null>(null)
-  let loadError = $state<string | null>(null)
+  let loadError = $state<MessageKey | null>(null)
   let busy = $state(false)
   let error = $state<string | null>(null)
   const now = Date.now() / 1000
@@ -22,12 +23,12 @@
     .catch(caught => {
       loadError =
         caught instanceof OperationError && caught.kind === 'not_permitted'
-          ? 'Only a Workspace Admin can restore deleted Areas.'
-          : 'The deleted Areas could not be loaded. Reload the page to try again.'
+          ? 'deleted_areas_screen.not_admin'
+          : 'deleted_areas_screen.not_loaded'
     })
 
   $effect(() => {
-    document.title = 'Deleted Areas · Turtle'
+    document.title = t('document.title', { screen: t('deleted_areas_screen.heading') })
   })
 
   async function restore(area: DeletedArea) {
@@ -39,7 +40,7 @@
       await navigation.refreshAreas()
       router.navigate(areaAddress(restored.id, restored.name))
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -47,11 +48,11 @@
 </script>
 
 <main class="screen">
-  <h1>Deleted Areas</h1>
+  <h1>{t('deleted_areas_screen.heading')}</h1>
   {#if loadError}
-    <p class="muted section">{loadError}</p>
+    <p class="muted section">{t(loadError)}</p>
   {:else if areas !== null}
-    <p class="muted section">A deleted Area is kept with everything in it for 30 days, then it is gone for good. Restoring brings it back for everyone who had a Role on it.</p>
+    <p class="muted section">{t('deleted_areas_screen.intro')}</p>
 
     {#if error}
       <p class="error section" role="alert">{error}</p>
@@ -70,13 +71,13 @@
               </small>
             </div>
             <div class="controls">
-              <button type="button" class="btn" disabled={busy} onclick={() => restore(area)}>Restore</button>
+              <button type="button" class="btn" disabled={busy} onclick={() => restore(area)}>{t('deleted_areas_screen.restore')}</button>
             </div>
           </li>
         {/each}
       </ul>
     {:else}
-      <p class="muted section">No Area has been deleted.</p>
+      <p class="muted section">{t('deleted_areas_screen.none')}</p>
     {/if}
   {/if}
 </main>

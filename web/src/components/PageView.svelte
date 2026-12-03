@@ -12,6 +12,7 @@
   import { attach } from '../lib/attachments'
   import { beginAgentChange, endAgentChange, unmarkAgentChange } from '../lib/agent-changes'
   import { ask } from '../lib/confirm.svelte'
+  import { t, locale } from '../lib/i18n.svelte'
   import { Connection, type ChangingAgent, type Status } from '../lib/connection'
   import { call } from '../lib/ops'
   import type { Attachment, Page } from '../lib/operations.gen'
@@ -66,7 +67,7 @@
   function loadAttachments() {
     call('list_attachments', { id })
       .then(listed => (attachments = listed.attachments))
-      .catch(caught => reportFailure(caught, 'The Attachments of this Page could not be loaded.'))
+      .catch(caught => reportFailure(caught, t('page_view.attachments_not_loaded')))
   }
   loadAttachments()
 
@@ -77,7 +78,7 @@
       attachments = [...attachments, attached]
       return attached
     } catch (caught) {
-      reportFailure(caught, `${file.name || 'The file'} could not be attached. Try again.`)
+      reportFailure(caught, file.name ? t('page_view.not_attached', { name: file.name }) : t('page_view.file_not_attached'))
       return null
     }
   }
@@ -85,11 +86,11 @@
   /** Removes an Attachment once the person confirms it, and takes it off the list. */
   async function removeAttachment(attachment: Attachment) {
     const sure = await ask({
-      title: `Remove ${attachment.name}?`,
+      title: t('page_view.remove_title', { name: attachment.name }),
       message: attachment.shown_as_image
-        ? 'Where the Page shows this image, it will show as missing. The file cannot be brought back.'
-        : 'Links to this file will no longer download it. The file cannot be brought back.',
-      action: 'Remove',
+        ? t('page_view.remove_image')
+        : t('page_view.remove_file'),
+      action: t('common.remove'),
       destructive: true,
     })
     if (!sure) return
@@ -97,7 +98,7 @@
       await call('remove_attachment', { id: attachment.id })
       attachments = attachments.filter(other => other.id !== attachment.id)
     } catch (caught) {
-      reportFailure(caught, `${attachment.name} could not be removed. Try again.`)
+      reportFailure(caught, t('page_view.not_removed', { name: attachment.name }))
     }
   }
 
@@ -109,7 +110,7 @@
   })
 
   // Someone reading a Public Turtle without an account has no name; Turtle passes on no presence of theirs.
-  const person = currentPerson(session.member?.name ?? 'Unknown', session.member?.id)
+  const person = currentPerson(session.member?.name ?? t('page_view.unknown_person'), session.member?.id)
   const doc = new Y.Doc()
   const connection = new Connection(
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${encodeURIComponent(id)}`,
@@ -177,13 +178,22 @@
   })
 
   const edited = $derived(page.last_edited)
-  /** Separates the names of the authors as a sentence does: "A, B and C". */
-  const joiner = (index: number, count: number) => (index === 0 ? '' : index === count - 1 ? ' and ' : ', ')
+  /**
+   * The authors' names as the language shown lists them in a sentence, "A, B
+   * and C": each part is either the index of an author or the words between.
+   */
+  const authorParts = $derived(
+    edited
+      ? new Intl.ListFormat(locale(), { type: 'conjunction' })
+          .formatToParts(edited.by.map((_, index) => String(index)))
+          .map(part => (part.type === 'element' ? { author: edited.by[Number(part.value)] } : { between: part.value }))
+      : [],
+  )
 </script>
 
 <article class="page">
   <header class="bar">
-    <nav class="path" aria-label="Where this Page is">
+    <nav class="path" aria-label={t('page_view.path_label')}>
       <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{page.area.name}</a>
       {#each page.path as entry (entry.id)}
         <span class="separator" aria-hidden="true">/</span>
@@ -210,12 +220,12 @@
       {#if editor && !session.reader}
         <!-- People never see Markdown unless they ask for it: this is that switch. -->
         <button type="button" class="btn ghost" aria-pressed={markdownShown} onclick={() => (markdownShown = !markdownShown)}>
-          Markdown
+          {t('page_view.markdown')}
         </button>
       {/if}
       {#if !session.reader}
         <button type="button" class="btn ghost" aria-pressed={versionsShown} onclick={() => (versionsShown = !versionsShown)}>
-          Versions
+          {t('page_view.versions')}
         </button>
       {/if}
     </div>
@@ -228,23 +238,23 @@
         <p class="meta">
           {#if edited}
             <span class="edited">
-              Edited
+              {t('page_view.edited')}
               <time datetime={new Date(edited.at * 1000).toISOString()} title={exactTime(edited.at)}>
                 {relativeTime(edited.at, now)}
               </time>
               <!-- Someone without an account is not told who wrote it. -->
               {#if !session.reader}
-                by
-                {#each edited.by as author, index}{joiner(index, edited.by.length)}<span class:agent={author.kind !== 'member'}
-                    >{authorName(author)}</span
-                  >{:else}someone who is no longer here{/each}
+                {t('page_view.by')}
+                {#each authorParts as part, index (index)}{#if part.author}<span class:agent={part.author.kind !== 'member'}
+                      >{authorName(part.author)}</span
+                    >{:else}{part.between}{/if}{:else}{t('page_view.author_gone')}{/each}
               {/if}
             </span>
           {/if}
           {#if session.reader}
-            <span class="role">Sign in to change this Page</span>
+            <span class="role">{t('page_view.sign_in_to_change')}</span>
           {:else if !editable}
-            <span class="role">You can read this Page but not change it</span>
+            <span class="role">{t('page_view.read_only')}</span>
           {/if}
         </p>
         {#if tags.length || editable}

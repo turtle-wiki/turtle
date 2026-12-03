@@ -1,3 +1,4 @@
+import { t } from './i18n.svelte'
 import { OperationError } from './ops'
 
 /**
@@ -15,7 +16,7 @@ export class Attempt {
     try {
       await operation()
     } catch (caught) {
-      this.error = caught instanceof OperationError ? caught.message : 'Something went wrong. Try again.'
+      this.error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       this.busy = false
     }

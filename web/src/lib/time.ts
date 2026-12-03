@@ -1,4 +1,4 @@
-const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+import { locale, t } from './i18n.svelte'
 
 /** The moment it is now, in whole seconds since the Unix epoch, as Turtle reports times. */
 export function nowInSeconds(): number {
@@ -12,19 +12,20 @@ export function nowInSeconds(): number {
  */
 export function relativeTime(at: number, now: number): string {
   const seconds = at - now
-  if (seconds > -45) return 'just now'
+  if (seconds > -45) return t('time.just_now')
+  const relative = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' })
   const minutes = Math.round(seconds / 60)
   if (minutes > -60) return relative.format(minutes, 'minute')
   const hours = Math.round(minutes / 60)
   if (hours > -24) return relative.format(hours, 'hour')
   const days = Math.round(hours / 24)
   if (days > -7) return relative.format(days, 'day')
-  return new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return new Date(at * 1000).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })
 }
 
 /** A moment to the minute, for where the relative time is not enough. */
 export function exactTime(at: number): string {
-  return new Date(at * 1000).toLocaleString('en-GB', {
+  return new Date(at * 1000).toLocaleString(locale(), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

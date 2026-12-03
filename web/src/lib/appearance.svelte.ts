@@ -5,13 +5,15 @@
  * the kept choice before the first paint with the same key and attribute.
  */
 
+import type { MessageKey } from './i18n.svelte'
+
 export type Appearance = 'system' | 'light' | 'dark'
 
 /** The choices, in the order they are offered. */
-export const APPEARANCES: { value: Appearance; label: string }[] = [
-  { value: 'system', label: 'As the system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+export const APPEARANCES: { value: Appearance; label: MessageKey }[] = [
+  { value: 'system', label: 'appearance.system' },
+  { value: 'light', label: 'appearance.light' },
+  { value: 'dark', label: 'appearance.dark' },
 ]
 
 const KEY = 'turtle-appearance'

@@ -2,6 +2,7 @@
   /* The search field of a screen that is about searching: it has the focus as soon as the screen is there. */
   import { onMount } from 'svelte'
   import type { HTMLInputAttributes } from 'svelte/elements'
+  import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
 
   let {
@@ -19,8 +20,8 @@
   <Icon name="search" size={18} />
   <input
     type="search"
-    placeholder="Search every Area"
-    aria-label="Search every Area"
+    placeholder={t('search_field.search_every_area')}
+    aria-label={t('search_field.search_every_area')}
     autocomplete="off"
     bind:this={field}
     bind:value

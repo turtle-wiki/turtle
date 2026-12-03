@@ -8,6 +8,8 @@
    */
   import { onDestroy, untrack } from 'svelte'
   import { APPEARANCES, appearance, chooseAppearance, type Appearance } from '../lib/appearance.svelte'
+  import { language, t } from '../lib/i18n.svelte'
+  import { LANGUAGE_NAMES, LANGUAGES, type Language } from '../lib/language'
   import { cubicOut } from 'svelte/easing'
   import { menuKeys, openMenu } from '../lib/menu'
   import { dur } from '../lib/motion'
@@ -124,7 +126,7 @@
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {
-      reportFailure(caught, 'The tree of this Area could not be loaded again. Reload the page to see the change.')
+      reportFailure(caught, t('sidebar.area_tree_not_reloaded'))
     }
     if (entry.kind === 'page') router.navigate(pageAddress(entry.id, entry.title))
   }
@@ -143,13 +145,22 @@
     accountMenu.hidePopover()
   }
 
+  async function chooseLanguage(choice: Language | null) {
+    accountMenu.hidePopover()
+    try {
+      await session.chooseLanguage(choice)
+    } catch (caught) {
+      reportFailure(caught, t('language.not_saved'))
+    }
+  }
+
   async function signOut() {
     accountMenu.hidePopover()
     try {
       await session.signOut()
       router.navigate('/sign-in')
     } catch (caught) {
-      reportFailure(caught, 'Signing out failed. Try again.')
+      reportFailure(caught, t('sidebar.sign_out_failed'))
     }
   }
 
@@ -180,8 +191,8 @@
               class="chevron"
               class:open
               aria-expanded={open}
-              aria-label={open ? `Hide the Pages of ${area.name}` : `Show the Pages of ${area.name}`}
-              title={open ? 'Hide Pages (⌥-click: fold everything)' : 'Show Pages (⌥-click: unfold everything)'}
+              aria-label={open ? t('sidebar.hide_pages_of', { area: area.name }) : t('sidebar.show_pages_of', { area: area.name })}
+              title={open ? t('sidebar.hide_pages_hint') : t('sidebar.show_pages_hint')}
               onclick={event => toggleArea(event, area)}
             >
               <Icon name="chevron" size={14} />
@@ -200,8 +211,8 @@
                 <button
                   type="button"
                   class="icon-btn"
-                  title="More"
-                  aria-label="More for {area.name}"
+                  title={t('sidebar.more')}
+                  aria-label={t('sidebar.more_for', { area: area.name })}
                   aria-haspopup="menu"
                   onclick={event => openAreaMenu(event, area)}
                 >
@@ -212,8 +223,8 @@
                 <button
                   type="button"
                   class="icon-btn"
-                  title="New Page or Folder"
-                  aria-label="New in {area.name}"
+                  title={t('sidebar.new_entry')}
+                  aria-label={t('sidebar.new_in', { area: area.name })}
                   aria-haspopup="menu"
                   onclick={event => openNewMenu(event, area)}
                 >
@@ -227,18 +238,18 @@
               {#if tree.length > 0}
                 <SidebarTree {area} entries={tree} currentId={currentPageId} />
               {:else}
-                <p class="note indented">No Pages yet</p>
+                <p class="note indented">{t('sidebar.no_pages')}</p>
               {/if}
               {#if trashSize != null}
                 <a
                   class="trash-row"
                   href={toTrash}
                   aria-current={currentTrashOf === area.id ? 'page' : undefined}
-                  aria-label={trashSize > 0 ? `Trash of ${area.name}, ${trashSize} deleted` : `Trash of ${area.name}, empty`}
+                  aria-label={trashSize > 0 ? t('sidebar.trash_of_count', { area: area.name, count: trashSize }) : t('sidebar.trash_of_empty', { area: area.name })}
                   onclick={event => router.follow(event, toTrash)}
                 >
                   <Icon name="trash" size={14} />
-                  <span class="title">Trash</span>
+                  <span class="title">{t('sidebar.trash')}</span>
                   {#if trashSize > 0}<span class="count">{trashSize}</span>{/if}
                 </a>
               {/if}
@@ -247,7 +258,7 @@
         </section>
 {/snippet}
 
-<nav class="side" aria-label="Areas">
+<nav class="side" aria-label={t('sidebar.areas')}>
   <div class="top">
     <a class="brand" href="/" onclick={event => router.follow(event, '/')}>
       <Logo size="var(--size-mark)" />
@@ -260,21 +271,21 @@
   <div class="areas">
     {#if navigation.areas === null}
       {#if navigation.areasFailed}
-        <p class="note">The Areas could not be loaded. Reload the page to try again.</p>
+        <p class="note">{t('sidebar.areas_not_loaded')}</p>
       {/if}
     {:else}
       {#each navigation.areas.filter(area => area.personal) as area (area.id)}
         {@render areaRow(area)}
       {/each}
       {#if navigation.areas.some(area => !area.personal)}
-        <h2 class="group">Areas</h2>
+        <h2 class="group">{t('sidebar.areas')}</h2>
       {/if}
       {#each navigation.areas.filter(area => !area.personal) as area (area.id)}
         {@render areaRow(area)}
       {/each}
       {#if !session.reader && !session.member?.guest}
         <button type="button" class="new-area" onclick={() => areaDialog.open()}>
-          <Icon name="plus" size={14} /> New Area
+          <Icon name="plus" size={14} /> {t('sidebar.new_area')}
         </button>
       {/if}
     {/if}
@@ -283,7 +294,7 @@
   <div class="foot">
     {#if session.reader}
       <!-- Someone reading a Public Turtle without an account signs in to change anything. -->
-      <a class="btn sign-in" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>Sign in</a>
+      <a class="btn sign-in" href="/sign-in" onclick={event => router.follow(event, '/sign-in')}>{t('sidebar.sign_in')}</a>
     {:else}
       <button
         type="button"
@@ -302,51 +313,51 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={menuFor ? `More for ${menuFor.name}` : 'More'}
+  aria-label={menuFor ? t('sidebar.more_for', { area: menuFor.name }) : t('sidebar.more')}
   popover
   bind:this={areaMenu}
   onkeydown={menuKeys}
   ontoggle={event => event.newState === 'closed' && (menuFor = null)}
 >
-  <button type="button" class="menu-item" role="menuitem" onclick={() => fold(expandAll)}>Unfold all Folders</button>
-  <button type="button" class="menu-item" role="menuitem" onclick={() => fold(collapseAll)}>Fold all Folders</button>
+  <button type="button" class="menu-item" role="menuitem" onclick={() => fold(expandAll)}>{t('sidebar.unfold_all')}</button>
+  <button type="button" class="menu-item" role="menuitem" onclick={() => fold(collapseAll)}>{t('sidebar.fold_all')}</button>
 </div>
 
 <div
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={newIn ? `New in ${newIn.name}` : 'New'}
+  aria-label={newIn ? t('sidebar.new_in', { area: newIn.name }) : t('sidebar.new')}
   popover
   bind:this={newMenu}
   onkeydown={menuKeys}
   ontoggle={event => event.newState === 'closed' && (newMenuFor = null)}
 >
-  <button type="button" class="menu-item" role="menuitem" onclick={() => askForTitle('page')}>Page</button>
-  <button type="button" class="menu-item" role="menuitem" onclick={() => askForTitle('folder')}>Folder</button>
+  <button type="button" class="menu-item" role="menuitem" onclick={() => askForTitle('page')}>{t('sidebar.page')}</button>
+  <button type="button" class="menu-item" role="menuitem" onclick={() => askForTitle('folder')}>{t('sidebar.folder')}</button>
 </div>
 
-<div class="menu" role="menu" tabindex="-1" aria-label="Settings and signing out" popover bind:this={accountMenu} onkeydown={menuKeys}>
+<div class="menu" role="menu" tabindex="-1" aria-label={t('sidebar.account_menu')} popover bind:this={accountMenu} onkeydown={menuKeys}>
   {#if session.member}
     {@const own = profileAddress(session.member.id, session.member.name)}
-    <a class="menu-item" role="menuitem" href={own} onclick={event => go(event, own)}>Your Profile</a>
+    <a class="menu-item" role="menuitem" href={own} onclick={event => go(event, own)}>{t('sidebar.your_profile')}</a>
     <hr />
   {/if}
   {#if session.member?.workspace_admin}
-    <a class="menu-item" role="menuitem" href="/settings/members" onclick={event => go(event, '/settings/members')}>Members</a>
-    <a class="menu-item" role="menuitem" href="/settings/groups" onclick={event => go(event, '/settings/groups')}>Groups</a>
+    <a class="menu-item" role="menuitem" href="/settings/members" onclick={event => go(event, '/settings/members')}>{t('sidebar.members')}</a>
+    <a class="menu-item" role="menuitem" href="/settings/groups" onclick={event => go(event, '/settings/groups')}>{t('sidebar.groups')}</a>
     <a class="menu-item" role="menuitem" href="/settings/all-connected-apps" onclick={event => go(event, '/settings/all-connected-apps')}
-      >All connected apps</a
+      >{t('sidebar.all_connected_apps')}</a
     >
-    <a class="menu-item" role="menuitem" href="/settings/agents" onclick={event => go(event, '/settings/agents')}>Agents</a>
-    <a class="menu-item" role="menuitem" href="/settings/pdf-styles" onclick={event => go(event, '/settings/pdf-styles')}>PDF Styles</a>
-    <a class="menu-item" role="menuitem" href="/settings/deleted-areas" onclick={event => go(event, '/settings/deleted-areas')}>Deleted Areas</a>
+    <a class="menu-item" role="menuitem" href="/settings/agents" onclick={event => go(event, '/settings/agents')}>{t('sidebar.agents')}</a>
+    <a class="menu-item" role="menuitem" href="/settings/pdf-styles" onclick={event => go(event, '/settings/pdf-styles')}>{t('sidebar.pdf_styles')}</a>
+    <a class="menu-item" role="menuitem" href="/settings/deleted-areas" onclick={event => go(event, '/settings/deleted-areas')}>{t('sidebar.deleted_areas')}</a>
   {/if}
-  <a class="menu-item" role="menuitem" href="/settings/connect-ai" onclick={event => go(event, '/settings/connect-ai')}>Connect AI</a>
-  <a class="menu-item" role="menuitem" href="/settings/connected-apps" onclick={event => go(event, '/settings/connected-apps')}>Connected apps</a>
+  <a class="menu-item" role="menuitem" href="/settings/connect-ai" onclick={event => go(event, '/settings/connect-ai')}>{t('sidebar.connect_ai')}</a>
+  <a class="menu-item" role="menuitem" href="/settings/connected-apps" onclick={event => go(event, '/settings/connected-apps')}>{t('sidebar.connected_apps')}</a>
   <hr />
   <div role="group" aria-labelledby="appearance-label">
-    <p class="menu-label" id="appearance-label">Appearance</p>
+    <p class="menu-label" id="appearance-label">{t('sidebar.appearance')}</p>
     {#each APPEARANCES as { value, label } (value)}
       <button
         type="button"
@@ -355,13 +366,30 @@
         aria-checked={appearance.choice === value}
         onclick={() => choose(value)}
       >
-        {label}
+        {t(label)}
         {#if appearance.choice === value}<Icon name="check" size={14} />{/if}
       </button>
     {/each}
   </div>
   <hr />
-  <button type="button" class="menu-item" role="menuitem" onclick={signOut}>Sign out</button>
+  <div role="group" aria-labelledby="language-label">
+    <p class="menu-label" id="language-label">{t('language.label')}</p>
+    {#each [null, ...LANGUAGES] as choice (choice)}
+      <button
+        type="button"
+        class="menu-item choice"
+        role="menuitemradio"
+        aria-checked={language.account === choice}
+        lang={choice ?? undefined}
+        onclick={() => chooseLanguage(choice)}
+      >
+        {choice ? LANGUAGE_NAMES[choice] : t('language.same_as_browser')}
+        {#if language.account === choice}<Icon name="check" size={14} />{/if}
+      </button>
+    {/each}
+  </div>
+  <hr />
+  <button type="button" class="menu-item" role="menuitem" onclick={signOut}>{t('sidebar.sign_out')}</button>
   {#if session.release}
     {@const { number, notes } = session.release}
     {#if notes}
@@ -372,11 +400,11 @@
   {/if}
 </div>
 
-<NameDialog bind:this={areaDialog} label="Name of the new Area" action="Create Area" onsubmit={createArea} />
+<NameDialog bind:this={areaDialog} label={t('sidebar.new_area_label')} action={t('sidebar.create_area')} onsubmit={createArea} />
 <NameDialog
   bind:this={entryDialog}
-  label={newKind === 'page' ? `Title of the new Page in ${newIn?.name}` : `Title of the new Folder in ${newIn?.name}`}
-  action={newKind === 'page' ? 'Create Page' : 'Create Folder'}
+  label={t(newKind === 'page' ? 'sidebar.new_page_label' : 'sidebar.new_folder_label', { area: newIn?.name ?? '' })}
+  action={t(newKind === 'page' ? 'sidebar.create_page' : 'sidebar.create_folder')}
   onsubmit={createAtTop}
 />
 
