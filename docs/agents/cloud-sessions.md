@@ -6,6 +6,7 @@ Claude Code sessions that work on an issue alone, in the cloud, with nobody appr
 
 `.claude/settings.json` applies to every Claude Code session in a clone, local or cloud.
 
+- **The mattpocock-skills plugin** is enabled, so the skills the docs in `docs/agents/` speak of (`triage`, `implement`, `tdd`, `code-review`, `pr` and others) are there in a cloud session too.
 - **Deny rules** block what cannot be taken back: force pushes, pushes to `main` or of tags (a `v*` tag publishes a Release), `gh pr merge`, `gh release`, `git reset --hard`, `git clean`, `az`, and reading `.env` files and credentials under `~`. A deny rule is checked before auto mode's classifier and cannot be overridden. A prefix rule matches the command as typed, so `git -C . push --force` slips past it; branch protection on `main` is what holds there.
 - **SessionStart hook** (`.claude/hooks/prepare-cloud-session.sh`), cloud only: turns on the pre-commit hook (`core.hooksPath`), which a fresh clone lacks, and installs the web app's packages.
 - **Stop hook** (`.claude/hooks/check-before-stop.sh`): when a session has changed something, it does not end until `scripts/check.sh` passes; on failure it sends Claude back with the output. It runs in cloud sessions only, or locally with `TURTLE_CHECK_ON_STOP=1`. A working tree the pre-commit hook has passed is not checked again. If Claude stops a second time without changing anything, it is let go, and the failure shows in its report and in CI.

@@ -12,6 +12,8 @@ Run cargo as `scripts/cargo`, which finds it off PATH. The server is a binary cr
 
 An agent works in this repository only: it pushes its own branch to `turtle-wiki/turtle` and opens a pull request there. It merges nothing, publishes no Release, and changes no other repository, cloud resource or DNS record. `.claude/settings.json` blocks the irreversible commands and, in a cloud session, keeps a session from ending while `scripts/check.sh` fails; `docs/agents/cloud-sessions.md` describes it.
 
+An agent decides what can be taken back, without asking. What cannot, such as a Release or a data migration, goes to the maintainer as `needs-decision`: see `docs/agents/decisions.md`. The routines that carry an issue from opened to ready to merge are in `docs/agents/routines.md`.
+
 ## Commits
 
 The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N)` in the title does not close the issue on push. Commits for an unfinished issue use `Refs #N`. Every commit is signed off (`git commit -s`), or CI fails the pull request; see `CONTRIBUTING.md`.
@@ -24,7 +26,7 @@ Issues and specs live in this repo's GitHub Issues. Before running `gh issue` or
 
 ### Triage labels
 
-The five default triage labels are used unchanged: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The five default triage labels are used unchanged: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`, plus this repo's `needs-decision`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
