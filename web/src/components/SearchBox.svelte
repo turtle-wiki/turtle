@@ -152,26 +152,26 @@
           listbox={LIST}
         />
       {:else}
-      {#if area}
-        <div class="scope" role="group" aria-label={t('search_box.scope_label')}>
-          <button type="button" aria-pressed={!everywhere} onclick={() => widen(false)}>
-            <span class="scope-name">{area.name}</span>
-          </button>
-          <button type="button" aria-pressed={everywhere} onclick={() => widen(true)}>{t('search_box.every_area')}</button>
-        </div>
-      {/if}
-      {#if search.error}
-        <p class="message" role="alert">{search.error}</p>
-      {:else if results.length === 0}
-        <p class="message" role="status">{t('search_box.nothing_matches', { query: search.answered })}</p>
-      {:else}
-        <SearchResults {results} compact listbox={LIST} {marked} onpick={picked} />
-      {/if}
-      {#if !search.error}
-        <a class="all" href={everything} onclick={event => (router.follow(event, everything), picked())}>
-          {inArea ? t('search_box.search_every_area_for', { query: text }) : t('search_box.all_results_for', { query: text })}
-        </a>
-      {/if}
+        {#if area}
+          <div class="scope" role="group" aria-label={t('search_box.scope_label')}>
+            <button type="button" aria-pressed={!everywhere} onclick={() => widen(false)}>
+              <span class="scope-name">{area.name}</span>
+            </button>
+            <button type="button" aria-pressed={everywhere} onclick={() => widen(true)}>{t('search_box.every_area')}</button>
+          </div>
+        {/if}
+        {#if search.error}
+          <p class="message" role="alert">{search.error}</p>
+        {:else if results.length === 0}
+          <p class="message" role="status">{t('search_box.nothing_matches', { query: search.answered })}</p>
+        {:else}
+          <SearchResults {results} compact listbox={LIST} {marked} onpick={picked} />
+        {/if}
+        {#if !search.error}
+          <a class="all" href={everything} onclick={event => (router.follow(event, everything), picked())}>
+            {inArea ? t('search_box.search_every_area_for', { query: text }) : t('search_box.all_results_for', { query: text })}
+          </a>
+        {/if}
       {/if}
     </div>
   {/if}

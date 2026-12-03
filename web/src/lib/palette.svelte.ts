@@ -295,13 +295,15 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     } else if (filter !== null) {
       const nameOf = (command: Command) => t(command.name)
       const { recent: first, rest } = listCommands(commands, filter, nameOf, recent)
-      const item = (command: Command) => ({ key: command.id, name: nameOf(command), choose: () => void choose(command) })
-      if (first.length) groups.push({ key: 'recent', label: t('command_palette.recent'), items: first.map(item) })
       const headings = {
         page: here.page?.title ?? '',
         area: here.area?.name ?? '',
         workspace: t('command_palette.everywhere'),
       }
+      const item = (command: Command) => ({ key: command.id, name: nameOf(command), choose: () => void choose(command) })
+      // Away from its heading, a command says what it concerns: "Rename…" is the Page's or the Area's.
+      const recentItem = (command: Command) => ({ ...item(command), detail: headings[command.scope] })
+      if (first.length) groups.push({ key: 'recent', label: t('command_palette.recent'), items: first.map(recentItem) })
       for (const scope of ['page', 'area', 'workspace'] as const) {
         const inScope = rest.filter(command => command.scope === scope)
         if (inScope.length) groups.push({ key: scope, label: headings[scope], items: inScope.map(item) })
