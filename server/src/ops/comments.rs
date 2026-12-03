@@ -639,10 +639,16 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
             .ok()
             .zip(BASE64.decode(&anchor.end).ok())
             .and_then(|(start, end)| crate::passage::Anchor::decode(&start, &end));
+        // The positions must hold the quoted text, so no Thread shows a quote
+        // the Page never said. The editor's last edits may still be on their
+        // way; it sends the Comment again after a moment when this refuses.
+        let says = decoded.as_ref().is_some_and(|anchor| {
+            core.live().open(&input.page_id).is_ok_and(|open| crate::passage::Reading::of(&open.doc).says(anchor, quote))
+        });
         return match decoded {
             // A long selection is kept, with the start of its text.
-            Some(anchor) => Ok(Some((shortened(quote, MAX_QUOTE_LENGTH - 1), anchor))),
-            None => Err(OpError::InvalidInput("Select the passage again.".into())),
+            Some(anchor) if says => Ok(Some((shortened(quote, MAX_QUOTE_LENGTH - 1), anchor))),
+            _ => Err(OpError::InvalidInput("Select the passage again.".into())),
         };
     }
     if quote.chars().count() > MAX_QUOTE_LENGTH {

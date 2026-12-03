@@ -4,7 +4,8 @@ import StarterKit from '@tiptap/starter-kit'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test } from 'vitest'
 import * as Y from 'yjs'
-import { commentPassagesPlugin, decode, encode, passageBetween, placedPassages, showPassages } from './passages'
+import { OperationError } from './ops'
+import { commentPassagesPlugin, sendOnPassage, decode, encode, passageBetween, placedPassages, showPassages } from './passages'
 
 const schema = getSchema([StarterKit])
 const text = (words: string, ...marks: object[]) => ({ type: 'text', text: words, ...(marks.length ? { marks } : {}) })
@@ -182,4 +183,23 @@ test('a lost passage whose quote stands twice, overlapping, is no longer highlig
   // "na na" runs from 1 to 6, and stands again from 4 to 9 once the paragraph is split before it.
   const doc = shared(paragraph(text('na na na')))
   expect(highlightedAfter(doc, 1, 6, () => split(doc, 0, 0))).toEqual([])
+})
+
+test('a Comment on a passage the server finds changed is sent once more after a moment, and only once', async () => {
+  const waited: number[] = []
+  const wait = async (ms: number) => void waited.push(ms)
+  let tries = 0
+  const settlesLate = () => (++tries === 1 ? Promise.reject(new OperationError('invalid_input', 'Select the passage again.')) : Promise.resolve('written'))
+  expect(await sendOnPassage(settlesLate, wait)).toBe('written')
+  expect(waited).toHaveLength(1)
+
+  tries = 0
+  const neverSays = () => (++tries, Promise.reject(new OperationError('invalid_input', 'Select the passage again.')))
+  await expect(sendOnPassage(neverSays, wait)).rejects.toThrow('Select the passage again.')
+  expect(tries).toBe(2)
+
+  tries = 0
+  const gone = () => (++tries, Promise.reject(new OperationError('not_found', 'There is no such Page.')))
+  await expect(sendOnPassage(gone, wait)).rejects.toThrow('There is no such Page.')
+  expect(tries).toBe(1)
 })

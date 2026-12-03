@@ -16,6 +16,7 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { relativePositionToAbsolutePosition, ySyncPluginKey, type ProsemirrorMapping } from '@tiptap/y-tiptap'
 import * as Y from 'yjs'
 import type { Anchor } from './operations.gen'
+import { OperationError } from './ops'
 
 /** The passage of a Thread, as listed with it. */
 export type ThreadPassage = { threadId: string; anchor: Anchor; quote: string }
@@ -267,5 +268,26 @@ export function decode(encoded: string): Y.RelativePosition | null {
     return Y.decodeRelativePosition(Uint8Array.from(atob(encoded), character => character.charCodeAt(0)))
   } catch {
     return null
+  }
+}
+
+/**
+ * How long to wait before sending a Comment on a passage once more: the
+ * server checks that the passage says its quote, and the last edits here
+ * may not have reached it yet.
+ */
+export const PASSAGE_RETRY_MS = 1_000
+
+/** Sends a Comment on a passage, and once more after a moment if the server finds the passage does not say its quote. */
+export async function sendOnPassage<T>(
+  send: () => Promise<T>,
+  wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
+): Promise<T> {
+  try {
+    return await send()
+  } catch (caught) {
+    if (!(caught instanceof OperationError) || caught.kind !== 'invalid_input') throw caught
+    await wait(PASSAGE_RETRY_MS)
+    return send()
   }
 }

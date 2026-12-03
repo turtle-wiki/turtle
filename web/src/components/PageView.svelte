@@ -11,7 +11,7 @@
   import * as Y from 'yjs'
   import { attach } from '../lib/attachments'
   import { beginAgentChange, endAgentChange, unmarkAgentChange } from '../lib/agent-changes'
-  import { choosePassage, placedPassages, showPassages } from '../lib/passages'
+  import { choosePassage, placedPassages, sendOnPassage, showPassages } from '../lib/passages'
   import { ask } from '../lib/confirm.svelte'
   import { t, locale } from '../lib/i18n.svelte'
   import { Connection, type ChangingAgent, type Status } from '../lib/connection'
@@ -129,7 +129,7 @@
   /** Starts a Thread about a passage. */
   async function commentOnPassage(text: string, passage: { anchor: Anchor; quote: string }) {
     try {
-      await call('add_comment', { page_id: id, text, thread_id: null, quote: passage.quote, anchor: passage.anchor })
+      await sendOnPassage(() => call('add_comment', { page_id: id, text, thread_id: null, quote: passage.quote, anchor: passage.anchor }))
       await comments?.load()
       return true
     } catch (caught) {
