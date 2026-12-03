@@ -76,7 +76,9 @@
     const running = editor
     if (!running || running.isDestroyed) return
     const passages = threads.flatMap(thread =>
-      thread.passage && thread.resolved_at == null ? [{ threadId: thread.id, anchor: thread.passage.anchor }] : [],
+      thread.passage && thread.resolved_at == null
+        ? [{ threadId: thread.id, anchor: thread.passage.anchor, quote: thread.passage.quote }]
+        : [],
     )
     running.view.dispatch(showPassages(running.state, passages))
   })

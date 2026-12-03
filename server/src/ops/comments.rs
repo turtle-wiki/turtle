@@ -536,9 +536,21 @@ fn passage(core: &Core, db: &Connection, page_id: &str, thread_id: &str) -> Resu
         )
         .optional()?;
     let Some((quote, start, end)) = stored else { return Ok(None) };
-    let in_page = match crate::passage::Anchor::decode(&start, &end) {
-        Some(anchor) => crate::passage::in_page(&core.live().open(page_id)?.doc, &anchor),
-        None => false,
+    let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
+        Some(anchor) => match crate::passage::place(&core.live().open(page_id)?.doc, &anchor, &quote) {
+            crate::passage::Placed::Kept => (true, start, end),
+            crate::passage::Placed::Gone => (false, start, end),
+            // Kept where the quote stands now, so later edits move it from there.
+            crate::passage::Placed::Moved(moved) => {
+                let (start, end) = moved.encode();
+                db.execute(
+                    "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
+                    rusqlite::params![start, end, thread_id],
+                )?;
+                (true, start, end)
+            }
+        },
+        None => (false, start, end),
     };
     let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
     Ok(Some(Passage { quote, in_page, anchor }))
@@ -1551,7 +1563,7 @@ mod tests {
     #[test]
     fn a_passage_deleted_or_lost_by_restoring_a_version_keeps_its_thread_with_the_text_it_quoted() {
         let Engineering { core, grace, page_id, .. } = engineering();
-        written(&core, &grace, &page_id, "Deploy on Monday.");
+        written(&core, &grace, &page_id, "Deploy.");
         core.advance(1000);
         written(&core, &grace, &page_id, "Deploy on Monday.\n\nCheck the backups.");
         core.advance(1000);
@@ -1587,5 +1599,41 @@ mod tests {
         assert_eq!(refused.message(), "Select the passage again.");
         let without_quote = NewComment { quote: None, ..from_editor(BASE64.encode(&start), "") };
         assert_eq!(add_comment(&core, &grace, without_quote).unwrap_err().message(), "Give the quote of the passage the Comment is about.");
+    }
+
+    #[test]
+    fn a_passage_whose_paragraph_someone_splits_in_the_editor_stays_in_the_page_where_its_words_are() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{GetString, ReadTxn, Text, Transact, XmlElementPrelim, XmlFragment, XmlOut, XmlTextPrelim};
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, "We deploy on Monday after the review.");
+        on_passage(&core, &grace, &page_id, "Monday after the review", None).unwrap();
+
+        // Someone presses Enter before "Monday": the editor moves the rest of
+        // the paragraph into a new one, made of new text.
+        let open = core.live().open(&page_id).unwrap();
+        let editor = yrs::Doc::new();
+        let state = open.doc.transact().encode_state_as_update_v1(&Default::default());
+        editor.transact_mut().apply_update(yrs::Update::decode_v1(&state).unwrap()).unwrap();
+        let fragment = editor.get_or_insert_xml_fragment("default");
+        {
+            let mut txn = editor.transact_mut();
+            let Some(XmlOut::Element(paragraph)) = fragment.get(&txn, 0) else { panic!("no paragraph") };
+            let Some(XmlOut::Text(text)) = paragraph.get(&txn, 0) else { panic!("no text") };
+            let words = text.get_string(&txn);
+            let at = words.find("Monday").unwrap() as u32;
+            text.remove_range(&mut txn, at, words.len() as u32 - at);
+            let moved = fragment.insert(&mut txn, 1, XmlElementPrelim::empty("paragraph"));
+            moved.insert(&mut txn, 0, XmlTextPrelim::new("Monday after the review."));
+        }
+        let update = editor.transact().encode_state_as_update_v1(&open.doc.transact().state_vector());
+        core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap();
+
+        let thread = listed(&core, &grace, &page_id, false).threads.remove(0);
+        assert_eq!(thread.passage.as_ref().map(|passage| passage.in_page), Some(true));
+        assert_eq!(passage_now(&core, &page_id, &thread).as_deref(), Some("Monday after the review"));
+        // Its positions were set anew, so they hold the text themselves now.
+        let again = listed(&core, &grace, &page_id, false).threads.remove(0);
+        assert_eq!(again.passage.unwrap().anchor.start, thread.passage.unwrap().anchor.start);
     }
 }

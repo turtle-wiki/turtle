@@ -49,7 +49,7 @@ test('a passage is kept as where its text starts and ends, with the text it hold
   const state = editorOf(shared(paragraph(text('Deploy on '), text('Monday', { type: 'bold' }), text('.'))))
   const passage = passageBetween(state, 11, 17)
   expect(passage?.quote).toBe('Monday')
-  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', anchor: passage!.anchor }])))).toEqual([['t1', 'Monday']])
+  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', ...passage! }])))).toEqual([['t1', 'Monday']])
 })
 
 test("a selection's edges where blocks open and close are left out", () => {
@@ -57,7 +57,7 @@ test("a selection's edges where blocks open and close are left out", () => {
   const state = editorOf(shared(paragraph(text('One')), paragraph(text('Two'))))
   const passage = passageBetween(state, 0, 10)
   expect(passage?.quote).toBe('One\nTwo')
-  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', anchor: passage!.anchor }])))).toEqual([['t1', 'One\nTwo']])
+  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', ...passage! }])))).toEqual([['t1', 'One\nTwo']])
   expect(passageBetween(state, 4, 6)).toBeNull()
 })
 
@@ -74,7 +74,7 @@ test('the highlight keeps to its passage while someone else types before, inside
   })
   sync()
   const state = editorOf(doc)
-  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', anchor: passage.anchor }])))).toEqual([['t1', 'Monday just after']])
+  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', ...passage }])))).toEqual([['t1', 'Monday just after']])
 })
 
 test('a passage whose text is deleted is no longer highlighted', () => {
@@ -83,12 +83,12 @@ test('a passage whose text is deleted is no longer highlighted', () => {
   firstText(doc).delete(9, 7)
   const state = editorOf(doc)
   expect(state.doc.textContent).toBe('Deploy on.')
-  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', anchor: passage.anchor }])))).toEqual([])
+  expect(highlighted(state.apply(showPassages(state, [{ threadId: 't1', ...passage }])))).toEqual([])
 })
 
 test('typing here moves the highlight with its text', () => {
   const state = editorOf(shared(paragraph(text('Deploy on Monday.'))))
-  const shown = state.apply(showPassages(state, [{ threadId: 't1', anchor: passageBetween(state, 11, 17)!.anchor }]))
+  const shown = state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 11, 17)! }]))
   // At the passage's edges and inside it.
   let typed = shown.apply(shown.tr.insertText('!', 17))
   typed = typed.apply(typed.tr.insertText('(', 11))
@@ -99,7 +99,7 @@ test('typing here moves the highlight with its text', () => {
 test('choosing a highlighted passage names its Thread', () => {
   const chosen: string[] = []
   const state = editorOf(shared(paragraph(text('Deploy on Monday.'))), threadId => chosen.push(threadId))
-  const shown = state.apply(showPassages(state, [{ threadId: 't1', anchor: passageBetween(state, 11, 17)!.anchor }]))
+  const shown = state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 11, 17)! }]))
   const click = commentPassagesPlugin(threadId => chosen.push(threadId)).props.handleClick!
   // Through the plugin's own handler, as a click on the editor's view reaches it.
   click.call(undefined as never, { state: shown } as never, 13, new Event('click') as never)
@@ -114,4 +114,60 @@ test('a position is encoded as the server stores it', () => {
   expect(encode(position)).toBe(btoa(String.fromCharCode(0, 1, 5, 0x41)))
   expect(decode(encode(position))).toEqual(position)
   expect(decode('not base64!')).toBeNull()
+})
+
+/** Splits a paragraph of the shared document before the character at `at`, as the editor does: the rest moves into a new paragraph, made anew. */
+function split(doc: Y.Doc, block: number, at: number) {
+  const fragment = doc.getXmlFragment('default')
+  const text = (fragment.get(block) as Y.XmlElement).get(0) as Y.XmlText
+  const rest = text.toString().slice(at)
+  doc.transact(() => {
+    text.delete(at, text.length - at)
+    const paragraph = new Y.XmlElement('paragraph')
+    fragment.insert(block + 1, [paragraph])
+    const moved = new Y.XmlText()
+    paragraph.insert(0, [moved])
+    moved.insert(0, rest)
+  })
+}
+
+/** Joins a paragraph to the one before, as the editor does: its text is made anew at the end of the one before. */
+function join(doc: Y.Doc, block: number) {
+  const fragment = doc.getXmlFragment('default')
+  const before = (fragment.get(block - 1) as Y.XmlElement).get(0) as Y.XmlText
+  const joined = (fragment.get(block) as Y.XmlElement).get(0) as Y.XmlText
+  doc.transact(() => {
+    before.insert(before.length, joined.toString())
+    fragment.delete(block, 1)
+  })
+}
+
+/** What is highlighted of a passage made before `change`, once `change` arrived. */
+function highlightedAfter(doc: Y.Doc, from: number, to: number, change: () => void) {
+  const passage = passageBetween(editorOf(doc), from, to)!
+  change()
+  const state = editorOf(doc)
+  return highlighted(state.apply(showPassages(state, [{ threadId: 't1', ...passage }])))
+}
+
+test('a passage whose paragraph is split or joined is highlighted again where its quote stands once', () => {
+  // "We deploy on Monday after the review." starts at 1: "Monday after the review" runs from 14 to 37.
+  const sentence = () => shared(paragraph(text('We deploy on Monday after the review.')))
+  let doc = sentence()
+  expect(highlightedAfter(doc, 14, 37, () => split(doc, 0, 13))).toEqual([['t1', 'Monday after the review']])
+  doc = sentence()
+  expect(highlightedAfter(doc, 14, 37, () => split(doc, 0, 26))).toEqual([['t1', 'Monday after \nthe review']])
+  // "First." takes 8 positions, so the sentence starts at 9.
+  doc = shared(paragraph(text('First.')), paragraph(text('We deploy on Monday after the review.')))
+  expect(highlightedAfter(doc, 22, 45, () => join(doc, 1))).toEqual([['t1', 'Monday after the review']])
+})
+
+test('a lost passage whose quote stands twice is no longer highlighted', () => {
+  const doc = shared(paragraph(text('We deploy on Monday.')), paragraph(text('Backups run daily.')))
+  // "on Monday" runs from 11 to 20.
+  const highlights = highlightedAfter(doc, 11, 20, () => {
+    ;((doc.getXmlFragment('default').get(1) as Y.XmlElement).get(0) as Y.XmlText).insert(0, 'Not on Monday. ')
+    split(doc, 0, 10)
+  })
+  expect(highlights).toEqual([])
 })

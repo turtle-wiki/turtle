@@ -63,6 +63,40 @@ pub fn in_page(doc: &Doc, anchor: &Anchor) -> bool {
     text(doc, anchor).is_some()
 }
 
+/// Where a Thread's passage is now.
+pub enum Placed {
+    /// At its positions, which hold the text it quoted, or what is left of it
+    /// after edits inside it.
+    Kept,
+    /// Where the text it quoted stands, once in the Page, while its positions
+    /// no longer hold that text: the editor re-creates the text that moves
+    /// when a paragraph is split or joined, and positions in it are lost.
+    Moved(Anchor),
+    /// In the Page no more.
+    Gone,
+}
+
+/// Where the passage that quoted `quote` is now: at its positions while they
+/// hold the quoted text; else where the quote stands once in the Page, read as
+/// `find` reads it; else at its positions while any of its text is left.
+pub fn place(doc: &Doc, anchor: &Anchor, quote: &str) -> Placed {
+    let now = text(doc, anchor);
+    let same = |text: &str| {
+        let (text, _) = collapsed(&text.chars().collect::<Vec<_>>());
+        let (quote, _) = collapsed(&quote.chars().collect::<Vec<_>>());
+        trim(&text) == trim(&quote)
+    };
+    if now.as_deref().is_some_and(same) {
+        return Placed::Kept;
+    }
+    let (_, mut found) = find(doc, quote);
+    match (found.len(), now) {
+        (1, _) => Placed::Moved(found.remove(0).anchor),
+        (_, Some(_)) => Placed::Kept,
+        (_, None) => Placed::Gone,
+    }
+}
+
 /// A block at the top of the Page: a heading with its level and content, or
 /// any other block.
 pub enum TopBlock {
@@ -249,6 +283,10 @@ fn collapsed(chars: &[char]) -> (Vec<char>, Vec<usize>) {
     let mut text = Vec::new();
     let mut at = Vec::new();
     for (position, &c) in chars.iter().enumerate() {
+        // An element in running text, such as a Mention, is in no quote.
+        if c == ELEMENT {
+            continue;
+        }
         if c.is_whitespace() {
             if text.last() != Some(&' ') {
                 text.push(' ');
@@ -400,5 +438,86 @@ mod tests {
         assert_eq!(index.encode_v1(), [0, 1, 5, 0x41]);
         let index = StickyIndex::new(yrs::IndexScope::Relative(yrs::ID::new(yrs::ClientID::new(1), 5)), Assoc::After);
         assert_eq!(index.encode_v1(), [0, 1, 5, 0]);
+    }
+
+    /// Splits the block at the top with this index before the character at
+    /// `at`, as the editor does: the rest moves into a new paragraph, made of
+    /// new text.
+    fn split(doc: &Doc, block: u32, at: u32) {
+        let fragment = doc.get_or_insert_xml_fragment("default");
+        let text = text_of_block(doc, block);
+        let mut txn = doc.transact_mut();
+        let words = text.get_string(&txn);
+        let rest = words[at as usize..].to_string();
+        text.remove_range(&mut txn, at, words.len() as u32 - at);
+        let moved = fragment.insert(&mut txn, block + 1, yrs::XmlElementPrelim::empty("paragraph"));
+        moved.insert(&mut txn, 0, yrs::XmlTextPrelim::new(rest));
+    }
+
+    /// Joins the block at the top with this index to the one before, as the
+    /// editor does: its text is made anew at the end of the one before.
+    fn join(doc: &Doc, block: u32) {
+        let fragment = doc.get_or_insert_xml_fragment("default");
+        let (before, joined) = (text_of_block(doc, block - 1), text_of_block(doc, block));
+        let mut txn = doc.transact_mut();
+        let words = joined.get_string(&txn);
+        let end = before.len(&txn);
+        before.insert(&mut txn, end, &words);
+        fragment.remove_range(&mut txn, block, 1);
+    }
+
+    fn placed_text(doc: &Doc, anchor: &Anchor, quote: &str) -> Option<String> {
+        match place(doc, anchor, quote) {
+            Placed::Kept => text(doc, anchor),
+            Placed::Moved(moved) => text(doc, &moved),
+            Placed::Gone => None,
+        }
+    }
+
+    #[test]
+    fn a_passage_whose_paragraph_is_split_or_joined_is_found_again_where_its_quote_stands_once() {
+        let quote = "Monday after the review";
+        // Split before it.
+        let doc = page("We deploy on Monday after the review.");
+        let anchor = only(&doc, quote);
+        split(&doc, 0, 13);
+        assert!(!in_page(&doc, &anchor), "the positions alone lost it");
+        assert_eq!(placed_text(&doc, &anchor, quote).as_deref(), Some("Monday after the review"));
+
+        // Split through its middle.
+        let doc = page("We deploy on Monday after the review.");
+        let anchor = only(&doc, quote);
+        split(&doc, 0, 26);
+        assert_eq!(placed_text(&doc, &anchor, quote).as_deref(), Some("Monday after \nthe review"));
+
+        // Joined to the paragraph before.
+        let doc = page("First.\n\nWe deploy on Monday after the review.");
+        let anchor = only(&doc, quote);
+        join(&doc, 1);
+        assert_eq!(placed_text(&doc, &anchor, quote).as_deref(), Some("Monday after the review"));
+        assert!(matches!(place(&doc, &only(&doc, quote), quote), Placed::Kept));
+    }
+
+    #[test]
+    fn a_lost_passage_whose_quote_stands_twice_or_not_at_all_is_no_longer_in_the_page() {
+        let doc = page("We deploy on Monday.\n\nBackups run daily.");
+        let anchor = only(&doc, "on Monday");
+        {
+            let text = text_of_block(&doc, 1);
+            let mut txn = doc.transact_mut();
+            text.insert(&mut txn, 0, "Not on Monday. ");
+        }
+        split(&doc, 0, 10);
+        assert!(matches!(place(&doc, &anchor, "on Monday"), Placed::Gone));
+
+        let doc = page("We deploy on Monday.");
+        let anchor = only(&doc, "on Monday");
+        crate::ydoc::write(&doc, &from_markdown("We deploy."));
+        assert!(matches!(place(&doc, &anchor, "on Monday"), Placed::Gone));
+        // Edited inside, what is left stays where it is.
+        let doc = page("We deploy on Monday.");
+        let anchor = only(&doc, "on Monday");
+        crate::ydoc::write(&doc, &from_markdown("We deploy on Mon."));
+        assert_eq!(placed_text(&doc, &anchor, "on Monday").as_deref(), Some("on Mon"));
     }
 }
