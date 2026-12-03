@@ -31,6 +31,9 @@ struct Fixture {
     attachment_id: String,
     /// A Group with Ken in it, holding no Grant.
     group_id: String,
+    /// A Thread on the Page, started by Grace with a Comment of hers.
+    thread_id: String,
+    comment_id: String,
 }
 
 /// The outcome expected from each column: "ok" or the kind of error.
@@ -199,6 +202,22 @@ fn table() -> Vec<Row> {
         ("list_tags", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
         ("add_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_comments", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        (
+            "add_comment",
+            |f| json!({"page_id": f.page_id, "text": "Agreed.", "thread_id": f.thread_id}),
+            [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK],
+        ),
+        // Grace started the Thread; the Write Role resolves anyone's.
+        ("resolve_thread", |f| json!({"page_id": f.page_id, "thread_id": f.thread_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("reopen_thread", |f| json!({"page_id": f.page_id, "thread_id": f.thread_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        // Grace wrote the Comment; the Admin Role deletes anyone's.
+        (
+            "delete_comment",
+            |f| json!({"page_id": f.page_id, "comment_id": f.comment_id}),
+            [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
+        ),
+        ("list_waiting_threads", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         // "hello" in base64.
         ("attach_file", |f| json!({"page_id": f.page_id, "name": "a.txt", "content": "aGVsbG8="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("list_attachments", |f| json!({"id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
@@ -284,6 +303,19 @@ fn with_group(core: &super::Core, member_id: &str) {
     db.execute("INSERT INTO group_members (group_id, member_id) VALUES ('group-platform', ?1)", [member_id]).unwrap();
 }
 
+/// The fixture with a Thread Grace started on its Page.
+fn with_comment(catalogue: &super::Catalogue, core: &super::Core, grace: &Principal, fixture: Fixture) -> Fixture {
+    let thread = catalogue
+        .call(core, grace, "add_comment", json!({"page_id": fixture.page_id, "text": "Check the hosts."}))
+        .unwrap()
+        .output;
+    Fixture {
+        thread_id: thread["id"].as_str().unwrap().to_string(),
+        comment_id: thread["comments"][0]["id"].as_str().unwrap().to_string(),
+        ..fixture
+    }
+}
+
 /// What exists before each call, written by Grace, who is Admin of the Area,
 /// with Ken, a Member, and Gus, a Guest, given Read on it.
 fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Principal, Fixture) {
@@ -318,6 +350,8 @@ fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Pr
         agent_id: "agent-archivist".into(),
         attachment_id: String::new(),
         group_id: "group-platform".into(),
+        thread_id: String::new(),
+        comment_id: String::new(),
     };
     core.db()
         .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
@@ -328,6 +362,7 @@ fn written(core: &super::testing::TestCore, catalogue: &super::Catalogue) -> (Pr
         .unwrap()
         .output;
     let fixture = Fixture { attachment_id: attached["id"].as_str().unwrap().to_string(), ..fixture };
+    let fixture = with_comment(catalogue, core, &grace, fixture);
     let page = core.live().open(&fixture.page_id).unwrap();
     core.live().connected(&page);
     let Principal::Member { id: grace_id, .. } = &grace else { unreachable!() };
@@ -434,6 +469,8 @@ fn a_personal_area_answers_to_its_member_alone() {
                 agent_id: "agent-archivist".into(),
                 attachment_id: String::new(),
                 group_id: "group-platform".into(),
+                thread_id: String::new(),
+                comment_id: String::new(),
             };
             core.db()
                 .execute("INSERT INTO agents (id, name, created_at) VALUES ('agent-archivist', 'Archivist', 0)", [])
@@ -444,6 +481,7 @@ fn a_personal_area_answers_to_its_member_alone() {
                 .unwrap()
                 .output;
             let fixture = Fixture { attachment_id: attached["id"].as_str().unwrap().to_string(), ..fixture };
+            let fixture = with_comment(&catalogue, &core, &grace, fixture);
             core.db()
                 .execute("INSERT INTO versions (page_id, number, markdown, recorded_at) VALUES (?1, 1, 'Notes.', 0)", [&fixture.page_id])
                 .unwrap();

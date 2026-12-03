@@ -10,6 +10,7 @@ pub mod agents;
 pub mod attempts;
 pub mod attachments;
 pub mod areas;
+pub mod comments;
 pub mod connections;
 pub mod content;
 pub mod export;
@@ -726,6 +727,7 @@ pub fn catalogue() -> Catalogue {
     recent::register(&mut catalogue);
     search::register(&mut catalogue);
     tags::register(&mut catalogue);
+    comments::register(&mut catalogue);
     versions::register(&mut catalogue);
     moves::register(&mut catalogue);
     content::register(&mut catalogue);

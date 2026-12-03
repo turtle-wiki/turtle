@@ -25,6 +25,10 @@ pub const FRAME_AGENT_UPDATE: u8 = 3;
 /// The Page's Tags as they are now, as a JSON list, sent by the server
 /// whenever they change. They are not part of the content.
 pub const FRAME_TAGS: u8 = 4;
+/// Sent by the server, empty, whenever a Comment on the Page is written,
+/// deleted, or its Thread resolved or reopened, so editors fetch the
+/// Comments again. They are not part of the content.
+pub const FRAME_COMMENTS: u8 = 5;
 
 /// The connection a frame came from when Turtle itself made the change.
 pub const FROM_TURTLE: u64 = 0;
@@ -239,6 +243,13 @@ impl Pages {
         let Some(page) = self.open.lock().unwrap().get(page_id).cloned() else { return };
         let Ok(tags) = serde_json::to_vec(tags) else { return };
         let _ = page.frames.send((FROM_TURTLE, frame(FRAME_TAGS, &tags)));
+    }
+
+    /// Tells everyone who has the Page open that its Comments changed. Only
+    /// that: each fetches them as they may see them.
+    pub fn comments_changed(&self, page_id: &str) {
+        let Some(page) = self.open.lock().unwrap().get(page_id).cloned() else { return };
+        let _ = page.frames.send((FROM_TURTLE, vec![FRAME_COMMENTS]));
     }
 
     /// Applies a Member's update from an editor to an open Page. Passing it
@@ -544,13 +555,14 @@ fn unused(page: &Arc<OpenPage>) -> Option<MutexGuard<'_, PageState>> {
 }
 
 /// What of a frame for the editors reaches someone not signed in, reading a
-/// Public Turtle: the content and the Tags, but nobody's presence and no
-/// Agent's name. Who is editing or wrote a change is not theirs to know, as
+/// Public Turtle or through a Share Link: the content and the Tags, but
+/// nobody's presence, no Agent's name and no sign of Comments, which carry
+/// names. Who is editing or wrote a change is not theirs to know, as
 /// they are not told a Page's authors (ADR-0015); a Mention in the content
 /// still shows its name. An Agent's change arrives as a plain update.
 pub fn for_public_reader(frame_data: &[u8]) -> Option<Vec<u8>> {
     match frame_data.split_first() {
-        Some((&FRAME_PRESENCE | &FRAME_PRESENCE_REQUEST, _)) => None,
+        Some((&FRAME_PRESENCE | &FRAME_PRESENCE_REQUEST | &FRAME_COMMENTS, _)) => None,
         Some((&FRAME_AGENT_UPDATE, mut payload)) => {
             let length = read_varuint(&mut payload)?;
             let update = payload.get(usize::try_from(length).ok()?..)?;
@@ -642,7 +654,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_public_reader_gets_content_and_tags_but_no_presence_and_no_agent_name() {
+    fn a_reader_without_an_account_gets_content_and_tags_but_no_presence_agent_name_or_comments() {
         let update = [7u8, 8, 9];
         let agent = serde_json::json!({"agent": "Reviewer", "for": "Grace Hopper"});
         assert_eq!(for_public_reader(&agent_update_frame(&agent, &update)), Some(frame(FRAME_UPDATE, &update)));
@@ -650,5 +662,6 @@ mod tests {
         assert_eq!(for_public_reader(&frame(FRAME_TAGS, b"[\"Runbook\"]")), Some(frame(FRAME_TAGS, b"[\"Runbook\"]")));
         assert_eq!(for_public_reader(&frame(FRAME_PRESENCE, b"\x01\x05\x01\x04null")), None);
         assert_eq!(for_public_reader(&[FRAME_PRESENCE_REQUEST]), None);
+        assert_eq!(for_public_reader(&[FRAME_COMMENTS]), None);
     }
 }
