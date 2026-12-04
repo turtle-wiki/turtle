@@ -76,8 +76,8 @@
     <Icon name="search" size={14} />
     <input
       type="search"
-      placeholder={inArea ? t('search_box.search_area', { area: area?.name ?? '' }) : t('search_box.placeholder')}
-      aria-label={inArea ? t('search_box.search_area', { area: area?.name ?? '' }) : t('search_box.search_every_area')}
+      placeholder={inArea ? t('search_box.search_area', { area: area ? areaName(area) : '' }) : t('search_box.placeholder')}
+      aria-label={inArea ? t('search_box.search_area', { area: area ? areaName(area) : '' }) : t('search_box.search_every_area')}
       autocomplete="off"
       role="combobox"
       aria-expanded={open}
