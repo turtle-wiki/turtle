@@ -849,8 +849,8 @@ fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
 /// Mails each person a new Comment concerns, when Turtle sends mail: whom it
 /// mentions and, for a reply, who wrote earlier in its Thread. Never its own
 /// author, an Agent, someone deactivated, someone who may not read the
-/// Page or someone who turned these mails off. Sent after the operation has answered, so commenting never waits
-/// for the mail server or fails with it.
+/// Page or someone who turned these mails off. Sent after the operation has
+/// answered, so commenting never waits for the mail server or fails with it.
 fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
     if core.mailer().is_none() {
         return;
