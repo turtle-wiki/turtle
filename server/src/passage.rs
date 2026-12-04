@@ -9,8 +9,18 @@
 //!
 //! The positions are Yjs relative positions, encoded as Yjs encodes them, so
 //! the editor makes and reads the same ones.
+//!
+//! Positions do not survive everything. A text of the document cannot move
+//! from one block into another: when a paragraph is split or joined, the
+//! editor's binding deletes the text that changes its block and writes it
+//! anew, and the positions in it are lost though the words are there. So
+//! while a Page is open, its passages are followed (`Followed`): after every
+//! change each is looked for, and what was seen of it before the change,
+//! what stood right before and after it and whether its text stood once,
+//! tells where it went, or that it was deleted.
 
 use crate::model::Inline;
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use yrs::branch::BranchPtr;
@@ -47,6 +57,8 @@ impl Anchor {
 pub struct Reading<'d> {
     txn: yrs::Transaction<'d>,
     flat: Flat,
+    /// The Page as `find` matches a quote against it, made when first asked for.
+    collapsed: OnceCell<(Vec<char>, Vec<usize>)>,
 }
 
 impl<'d> Reading<'d> {
@@ -54,7 +66,7 @@ impl<'d> Reading<'d> {
         let fragment = doc.get_or_insert_xml_fragment(FRAGMENT);
         let txn = doc.transact();
         let flat = Flat::of(&txn, doc, &fragment);
-        Reading { txn, flat }
+        Reading { txn, flat, collapsed: OnceCell::new() }
     }
 
     /// The text the passage holds now, each block ending a line and each
@@ -77,30 +89,69 @@ impl<'d> Reading<'d> {
         self.text(anchor).is_some_and(|text| same(&text, quote))
     }
 
-    /// Where the passage that quoted `quote` is now: at its positions while
-    /// they hold the quoted text; else where the quote stands once in the
-    /// Page, read as `find` reads it, if its positions are lost or the quote
-    /// stands again from where it starts, as after a split; else at its
-    /// positions while any of its text is left.
+    /// Where the passage that quoted `quote` is now, for someone who has not
+    /// followed it: at its positions while they hold the quoted text; else
+    /// where the quote stands once in the Page, read as `find` reads it, if
+    /// its positions are lost or the quote stands again from where it starts,
+    /// as after a split; else at its positions while any of its text is left.
     pub fn place(&self, anchor: &Anchor, quote: &str) -> Placed {
+        self.place_seen(anchor, quote, None)
+    }
+
+    /// Where the passage is now, given what was seen of it before the Page
+    /// last changed. Its positions decide while they hold any of its text.
+    /// Once both are lost, what was seen tells its place apart from others
+    /// that say the same, and a move from a deletion: the quote stood once
+    /// and stands once, or stands at exactly one place between what stood
+    /// right before and after the passage. Where neither singles a place
+    /// out, the passage is in the Page no more: a Thread about the wrong
+    /// place is worse than one that says its passage is gone.
+    fn place_seen(&self, anchor: &Anchor, quote: &str, seen: Option<&Seen>) -> Placed {
         let now = self.text(anchor);
         if now.as_deref().is_some_and(|text| same(text, quote)) {
             return Placed::Kept;
         }
         let mut found = self.find(quote);
-        match (found.len(), now) {
-            (1, None) => Placed::Moved(found.remove(0).anchor),
-            // Text left at its positions is the passage, edited inside, unless
-            // the quote stands again from where it starts, as after a split.
-            (1, Some(_)) if self.start(&found[0].anchor) == self.start(anchor) => Placed::Moved(found.remove(0).anchor),
-            (_, Some(_)) => Placed::Kept,
-            (_, None) => Placed::Gone,
+        if now.is_some() {
+            // Text left at its positions is the passage, edited inside,
+            // unless the quote stands again from where it starts or up to
+            // where it ends, as after a split through it: one end is lost
+            // and the other still marks the place.
+            let (start, end) = (self.flat.position(&self.txn, &anchor.start), self.flat.position(&self.txn, &anchor.end));
+            let again = match seen {
+                Some(_) => found.iter().position(|occurrence| Some(occurrence.from) == start || Some(occurrence.to) == end),
+                None => (found.len() == 1 && Some(found[0].from) == start).then_some(0),
+            };
+            return again.map_or(Placed::Kept, |again| Placed::Moved(found.swap_remove(again).anchor));
         }
+        let at = match seen {
+            Some(seen) if !(seen.stood_once && found.len() == 1) => {
+                let mut between = found.iter().enumerate().filter(|(_, o)| self.surroundings(o.from, o.to) == seen.surroundings);
+                match (between.next(), between.next()) {
+                    (Some((at, _)), None) => Some(at),
+                    _ => None,
+                }
+            }
+            _ => (found.len() == 1).then_some(0),
+        };
+        at.map_or(Placed::Gone, |at| Placed::Moved(found.swap_remove(at).anchor))
     }
 
-    /// Where in the Page an anchor starts now.
-    fn start(&self, anchor: &Anchor) -> Option<usize> {
-        self.flat.position(&self.txn, &anchor.start)
+    /// What there is to see of a passage that is in the Page, for
+    /// `place_seen` after the next change.
+    fn seen(&self, anchor: &Anchor, quote: &str) -> Option<Seen> {
+        let start = self.flat.position(&self.txn, &anchor.start)?;
+        let end = self.flat.position(&self.txn, &anchor.end)?;
+        (start < end).then(|| Seen { surroundings: self.surroundings(start, end), stood_once: self.find(quote).len() == 1 })
+    }
+
+    /// What stands right before and after the text between two places.
+    fn surroundings(&self, start: usize, end: usize) -> Surroundings {
+        let counts = |c: &&char| !c.is_whitespace() && **c != ELEMENT;
+        let mut before: Vec<char> = self.flat.chars[..start].iter().rev().filter(counts).take(SURROUNDINGS_LENGTH).copied().collect();
+        before.reverse();
+        let after = self.flat.chars[end..].iter().filter(counts).take(SURROUNDINGS_LENGTH).copied().collect();
+        Surroundings { before, after }
     }
 
     /// The Page's blocks at its top.
@@ -118,7 +169,7 @@ impl<'d> Reading<'d> {
         if wanted.is_empty() {
             return found;
         }
-        let (text, at) = collapsed(&self.flat.chars);
+        let (text, at) = self.collapsed.get_or_init(|| collapsed(&self.flat.chars));
         let mut from = 0;
         while from + wanted.len() <= text.len() {
             if text[from..from + wanted.len()] == wanted[..] {
@@ -127,7 +178,7 @@ impl<'d> Reading<'d> {
                     (self.flat.sticky(&self.txn, first, Assoc::After), self.flat.sticky(&self.txn, last + 1, Assoc::Before))
                 {
                     let top_block = self.flat.top_ranges.iter().position(|range| range.contains(&first)).unwrap_or(0);
-                    found.push(Occurrence { top_block, anchor: Anchor { start, end } });
+                    found.push(Occurrence { top_block, anchor: Anchor { start, end }, from: first, to: last + 1 });
                 }
             }
             // Occurrences may overlap, and each counts.
@@ -170,6 +221,120 @@ pub struct Occurrence {
     /// The block at the top of the Page it starts in, counting from 0.
     pub top_block: usize,
     pub anchor: Anchor,
+    /// Where it starts and ends in the Page read as one line.
+    from: usize,
+    to: usize,
+}
+
+/// How much of what stands before and after a passage is remembered. Enough
+/// to tell two places in running text apart; short, so that few changes
+/// near a passage touch it.
+const SURROUNDINGS_LENGTH: usize = 32;
+
+/// What stands right before and after a passage, as far as
+/// `SURROUNDINGS_LENGTH` and the Page's ends allow: its characters without
+/// spaces, line breaks and elements in running text, so that splitting or
+/// joining blocks changes none of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Surroundings {
+    before: Vec<char>,
+    after: Vec<char>,
+}
+
+/// What was seen of a passage when it was last in the Page.
+#[derive(Debug, Clone)]
+struct Seen {
+    surroundings: Surroundings,
+    /// Whether its quote stood nowhere else in the Page. Then a place where
+    /// it stands alone afterwards is the passage, wherever that is.
+    stood_once: bool,
+}
+
+/// The passages of a Page's Threads, followed while the Page is open in
+/// memory: looked for after every change to the Page, with what was seen of
+/// each before it.
+#[derive(Default)]
+pub struct Followed {
+    passages: Vec<FollowedPassage>,
+}
+
+/// A Thread's passage as it is followed.
+pub struct FollowedPassage {
+    pub thread_id: String,
+    quote: String,
+    pub anchor: Anchor,
+    /// Whether any of its text was in the Page at the last look.
+    pub in_page: bool,
+    seen: Option<Seen>,
+    /// Found at new positions that are not stored yet.
+    unsaved: bool,
+}
+
+impl Followed {
+    /// Takes in the passages as stored (the Thread, its quote, its two
+    /// positions) and looks for each: one followed already stays as it is
+    /// followed, since its stored positions may be older, and one whose
+    /// Thread is no longer stored is dropped.
+    pub fn take_in(&mut self, stored: Vec<(String, String, Vec<u8>, Vec<u8>)>, doc: &Doc) {
+        let mut followed: HashMap<String, FollowedPassage> =
+            std::mem::take(&mut self.passages).into_iter().map(|passage| (passage.thread_id.clone(), passage)).collect();
+        for (thread_id, quote, start, end) in stored {
+            let passage = followed.remove(&thread_id).or_else(|| {
+                let anchor = Anchor::decode(&start, &end)?;
+                Some(FollowedPassage { thread_id, quote, anchor, in_page: false, seen: None, unsaved: false })
+            });
+            self.passages.extend(passage);
+        }
+        self.look(doc);
+    }
+
+    /// Looks for each passage in the Page as it is now. Says whether one was
+    /// found at new positions.
+    pub fn look(&mut self, doc: &Doc) -> bool {
+        if self.passages.is_empty() {
+            return false;
+        }
+        let reading = Reading::of(doc);
+        let mut moved = false;
+        for passage in &mut self.passages {
+            passage.in_page = match reading.place_seen(&passage.anchor, &passage.quote, passage.seen.as_ref()) {
+                Placed::Kept => true,
+                Placed::Moved(anchor) => {
+                    passage.anchor = anchor;
+                    passage.unsaved = true;
+                    moved = true;
+                    true
+                }
+                Placed::Gone => false,
+            };
+            // A passage that is gone keeps what was seen of it, to be found
+            // by should its text come back, as when its deletion is undone.
+            if passage.in_page {
+                passage.seen = reading.seen(&passage.anchor, &passage.quote);
+            }
+        }
+        moved
+    }
+
+    pub fn passages(&self) -> &[FollowedPassage] {
+        &self.passages
+    }
+
+    /// The passages found at positions that are not stored yet: the Thread
+    /// and its two positions.
+    pub fn unsaved(&self) -> Vec<(String, Vec<u8>, Vec<u8>)> {
+        let unsaved = self.passages.iter().filter(|passage| passage.unsaved);
+        unsaved.map(|passage| (passage.thread_id.clone(), passage.anchor.encode().0, passage.anchor.encode().1)).collect()
+    }
+
+    /// Notes that these positions of a Thread's passage are stored.
+    pub fn saved(&mut self, thread_id: &str, start: &[u8]) {
+        for passage in &mut self.passages {
+            if passage.thread_id == thread_id && passage.anchor.encode().0 == start {
+                passage.unsaved = false;
+            }
+        }
+    }
 }
 
 /// The fragment the editor binds to.

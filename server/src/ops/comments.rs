@@ -535,29 +535,21 @@ fn thread(
 }
 
 /// The passage of each Thread of a Page about one, by Thread, as it is now.
-/// Only reads: positions found again are kept by `keep_passages`, as the
-/// Page is saved. The Page's document is read once, and not while the
-/// database is held, so neither waits for the other.
+/// Only reads: the open Page follows its passages (`passage::Followed`) and
+/// stores the positions of those it finds again as it is saved. Not asked
+/// while the database is held, so neither waits for the other.
 fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, OpError> {
     let stored = stored_passages(&core.db(), page_id)?;
     if stored.is_empty() {
         return Ok(HashMap::new());
     }
     let open = core.live().open(page_id)?;
-    let reading = crate::passage::Reading::of(&open.doc);
+    let mut now: HashMap<String, (bool, Vec<u8>, Vec<u8>)> =
+        core.live().passages(&open).into_iter().map(|(thread_id, in_page, start, end)| (thread_id, (in_page, start, end))).collect();
     let mut passages = HashMap::new();
     for (thread_id, quote, start, end) in stored {
-        let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
-            Some(anchor) => match reading.place(&anchor, &quote) {
-                crate::passage::Placed::Kept => (true, start, end),
-                crate::passage::Placed::Gone => (false, start, end),
-                crate::passage::Placed::Moved(moved) => {
-                    let (start, end) = moved.encode();
-                    (true, start, end)
-                }
-            },
-            None => (false, start, end),
-        };
+        // One whose stored positions cannot be read is not followed.
+        let (in_page, start, end) = now.remove(&thread_id).unwrap_or((false, start, end));
         let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
         passages.insert(thread_id, Passage { quote, in_page, anchor });
     }
@@ -575,42 +567,6 @@ fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<Store
     )?;
     let rows = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
     rows.collect()
-}
-
-/// Keeps the positions of the passages of a saved Page that were found
-/// again where their quote stands, as after a split, so later edits move
-/// them from there. Called as changed Pages are saved, never by an
-/// operation that only reads.
-pub(crate) fn keep_passages(core: &Core, page_id: &str) -> anyhow::Result<()> {
-    let stored = stored_passages(&core.db(), page_id)?;
-    if stored.is_empty() {
-        return Ok(());
-    }
-    let open = core.live().open(page_id)?;
-    let moved: Vec<(String, Vec<u8>, Vec<u8>)> = {
-        let reading = crate::passage::Reading::of(&open.doc);
-        stored
-            .into_iter()
-            .filter_map(|(thread_id, quote, start, end)| {
-                let anchor = crate::passage::Anchor::decode(&start, &end)?;
-                match reading.place(&anchor, &quote) {
-                    crate::passage::Placed::Moved(moved) => {
-                        let (start, end) = moved.encode();
-                        Some((thread_id, start, end))
-                    }
-                    crate::passage::Placed::Kept | crate::passage::Placed::Gone => None,
-                }
-            })
-            .collect()
-    };
-    let db = core.db();
-    for (thread_id, start, end) in moved {
-        db.execute(
-            "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
-            rusqlite::params![start, end, thread_id],
-        )?;
-    }
-    Ok(())
 }
 
 /// The passage a new Comment starts a Thread about, with the text it quotes:
