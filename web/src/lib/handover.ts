@@ -3,6 +3,7 @@
  * Areas it can go to, and what the Workspace Admin is asked before it goes.
  */
 import type { Question } from './confirm.svelte'
+import { areaName } from './areaName'
 import { t } from './i18n.svelte'
 import type { Area } from './operations.gen'
 
@@ -16,8 +17,8 @@ export function handoverTargets(areas: Area[]): Area[] {
 /** What to ask before handing `memberName`'s Personal Area over to `area`. */
 export function handoverQuestion(memberName: string, area: Pick<Area, 'name'>): Question {
   return {
-    title: t('handover.question_title', { member: memberName, area: area.name }),
-    message: t('handover.question_message', { member: memberName, area: area.name }),
+    title: t('handover.question_title', { member: memberName, area: areaName(area) }),
+    message: t('handover.question_message', { member: memberName, area: areaName(area) }),
     action: t('handover.question_action'),
   }
 }

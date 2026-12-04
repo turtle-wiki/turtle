@@ -4,6 +4,7 @@
 
 use crate::public_url::PublicUrl;
 use anyhow::Context;
+use lettre::message::header::{ContentType, MIME_VERSION_1_0};
 use lettre::message::Mailbox;
 use lettre::{Message, SmtpTransport, Transport};
 
@@ -66,14 +67,23 @@ impl Smtp {
 
 impl Mailer for Smtp {
     fn send(&self, mail: &Mail) -> anyhow::Result<()> {
-        let message = Message::builder()
-            .from(self.from.clone())
-            .to(mail.to.parse().context("the recipient's address is not one a mail can go to")?)
-            .subject(&mail.subject)
-            .body(mail.body.clone())?;
+        let message = message(&self.from, mail)?;
         self.transport.send(&message).context("the SMTP server did not take the mail")?;
         Ok(())
     }
+}
+
+/// The mail as it goes to the SMTP server. It says that its text is UTF-8:
+/// without that a mail client may read it as ASCII and garble every letter
+/// outside it, such as the umlauts of a German mail.
+fn message(from: &Mailbox, mail: &Mail) -> anyhow::Result<Message> {
+    Ok(Message::builder()
+        .from(from.clone())
+        .to(mail.to.parse().context("the recipient's address is not one a mail can go to")?)
+        .subject(&mail.subject)
+        .header(MIME_VERSION_1_0)
+        .header(ContentType::TEXT_PLAIN)
+        .body(mail.body.clone())?)
 }
 
 #[cfg(test)]
@@ -98,6 +108,19 @@ mod tests {
             Some(&public()),
         );
         assert!(smtp.unwrap().is_some());
+    }
+
+    #[test]
+    fn a_mail_says_that_its_text_is_utf_8() {
+        let from: Mailbox = "Turtle <turtle@example.org>".parse().unwrap();
+        let mail = Mail {
+            to: "grace@example.org".into(),
+            subject: "Ada lädt Sie zu Turtle ein".into(),
+            body: "Hier Ihren Namen und Ihr Passwort wählen.".into(),
+        };
+        let sent = String::from_utf8(message(&from, &mail).unwrap().formatted()).unwrap();
+        assert!(sent.contains("Content-Type: text/plain; charset=utf-8\r\n"), "{sent}");
+        assert!(sent.contains("MIME-Version: 1.0\r\n"), "{sent}");
     }
 
     #[test]

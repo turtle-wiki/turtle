@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { areaName } from '../lib/areaName'
   import { pieces } from '../lib/connect'
   import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
@@ -95,7 +96,7 @@
       {#each areas as area (area.id)}
         <label class="check">
           <input type="checkbox" value={area.id} bind:group={chosenAreas} />
-          {area.name}
+          {areaName(area)}
         </label>
       {/each}
     </fieldset>

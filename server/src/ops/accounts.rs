@@ -389,7 +389,9 @@ pub(super) fn valid_email(email: &str) -> Result<String, OpError> {
     let email = normalize_email(email);
     let well_formed = email
         .split_once('@')
-        .is_some_and(|(local, domain)| !local.is_empty() && domain.contains('.') && !email.contains(char::is_whitespace));
+        .is_some_and(|(local, domain)| {
+            !local.is_empty() && domain.contains('.') && !domain.contains('@') && !email.contains(char::is_whitespace)
+        });
     if !well_formed {
         return Err(OpError::InvalidInput("Enter a valid email address.".into()));
     }
@@ -827,6 +829,7 @@ mod tests {
         let broken = [
             ("", "ada@example.org", "correct horse battery"),
             ("Ada", "not an address", "correct horse battery"),
+            ("Ada", "ada@elsewhere.test@example.org", "correct horse battery"),
             ("Ada", "ada@example.org", "short"),
         ];
         let too_long = "x".repeat(MAX_PASSWORD_LENGTH + 1);

@@ -7,6 +7,7 @@
    * signing out and which Release of Turtle this is.
    */
   import { onDestroy, untrack } from 'svelte'
+  import { areaName } from '../lib/areaName'
   import { APPEARANCES, appearance, chooseAppearance, type Appearance } from '../lib/appearance.svelte'
   import { language, t } from '../lib/i18n.svelte'
   import { LANGUAGE_NAMES, LANGUAGES, type Language } from '../lib/language'
@@ -191,7 +192,7 @@
               class="chevron"
               class:open
               aria-expanded={open}
-              aria-label={open ? t('sidebar.hide_pages_of', { area: area.name }) : t('sidebar.show_pages_of', { area: area.name })}
+              aria-label={open ? t('sidebar.hide_pages_of', { area: areaName(area) }) : t('sidebar.show_pages_of', { area: areaName(area) })}
               title={open ? t('sidebar.hide_pages_hint') : t('sidebar.show_pages_hint')}
               onclick={event => toggleArea(event, area)}
             >
@@ -204,7 +205,7 @@
               onclick={event => openArea(event, area)}
             >
               <AreaMark {area} />
-              <span class="title">{area.name}</span>
+              <span class="title">{areaName(area)}</span>
             </a>
             <div class="tools">
               {#if open}
@@ -212,7 +213,7 @@
                   type="button"
                   class="icon-btn"
                   title={t('sidebar.more')}
-                  aria-label={t('sidebar.more_for', { area: area.name })}
+                  aria-label={t('sidebar.more_for', { area: areaName(area) })}
                   aria-haspopup="menu"
                   onclick={event => openAreaMenu(event, area)}
                 >
@@ -224,7 +225,7 @@
                   type="button"
                   class="icon-btn"
                   title={t('sidebar.new_entry')}
-                  aria-label={t('sidebar.new_in', { area: area.name })}
+                  aria-label={t('sidebar.new_in', { area: areaName(area) })}
                   aria-haspopup="menu"
                   onclick={event => openNewMenu(event, area)}
                 >
@@ -245,7 +246,7 @@
                   class="trash-row"
                   href={toTrash}
                   aria-current={currentTrashOf === area.id ? 'page' : undefined}
-                  aria-label={trashSize > 0 ? t('sidebar.trash_of_count', { area: area.name, count: trashSize }) : t('sidebar.trash_of_empty', { area: area.name })}
+                  aria-label={trashSize > 0 ? t('sidebar.trash_of_count', { area: areaName(area), count: trashSize }) : t('sidebar.trash_of_empty', { area: areaName(area) })}
                   onclick={event => router.follow(event, toTrash)}
                 >
                   <Icon name="trash" size={14} />
@@ -313,7 +314,7 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={menuFor ? t('sidebar.more_for', { area: menuFor.name }) : t('sidebar.more')}
+  aria-label={menuFor ? t('sidebar.more_for', { area: areaName(menuFor) }) : t('sidebar.more')}
   popover
   bind:this={areaMenu}
   onkeydown={menuKeys}
@@ -327,7 +328,7 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={newIn ? t('sidebar.new_in', { area: newIn.name }) : t('sidebar.new')}
+  aria-label={newIn ? t('sidebar.new_in', { area: areaName(newIn) }) : t('sidebar.new')}
   popover
   bind:this={newMenu}
   onkeydown={menuKeys}
@@ -403,7 +404,7 @@
 <NameDialog bind:this={areaDialog} label={t('sidebar.new_area_label')} action={t('sidebar.create_area')} onsubmit={createArea} />
 <NameDialog
   bind:this={entryDialog}
-  label={t(newKind === 'page' ? 'sidebar.new_page_label' : 'sidebar.new_folder_label', { area: newIn?.name ?? '' })}
+  label={t(newKind === 'page' ? 'sidebar.new_page_label' : 'sidebar.new_folder_label', { area: newIn ? areaName(newIn) : '' })}
   action={t(newKind === 'page' ? 'sidebar.create_page' : 'sidebar.create_folder')}
   onsubmit={createAtTop}
 />

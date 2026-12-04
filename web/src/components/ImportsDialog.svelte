@@ -4,6 +4,7 @@
    * by whom, how much of it is still there, a link to its report, and for
    * someone who may change all that it created a way to undo it.
    */
+  import { areaName } from '../lib/areaName'
   import { locale, t } from '../lib/i18n.svelte'
   import { importsOf, pagesAndFolders, reportLabel, startedBy, undoImport } from '../lib/imports'
   import { OperationError } from '../lib/ops'
@@ -62,7 +63,7 @@
 
 <dialog bind:this={dialog} closedby="any" aria-labelledby="imports-title">
   <div class="dialog-body">
-    <h2 id="imports-title">{t('imports_dialog.heading', { area: area?.name ?? '' })}</h2>
+    <h2 id="imports-title">{t('imports_dialog.heading', { area: area ? areaName(area) : '' })}</h2>
     {#if error}
       <p class="error" role="alert">{error}</p>
     {:else if !imports}

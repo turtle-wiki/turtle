@@ -6,6 +6,7 @@
    * menu moves it to the top of another Area where the Member holds Write.
    */
   import { shortcut } from '../lib/format'
+  import { areaName } from '../lib/areaName'
   import type { Editor as TipTap } from '@tiptap/core'
   import { toast } from 'svelte-sonner'
   import { slide } from 'svelte/transition'
@@ -263,7 +264,7 @@
         {#if saved}
           {@const address = pageAddress(saved.id, saved.title)}
           <span class="saved">
-            {t('quick_notes.saved_to')} <a href={address} onclick={event => router.follow(event, address)}>{saved.area.name}</a>
+            {t('quick_notes.saved_to')} <a href={address} onclick={event => router.follow(event, address)}>{areaName(saved.area)}</a>
           </span>
         {:else}
           {t('quick_notes.will_be_saved_in')}
@@ -272,11 +273,11 @@
             class="area"
             bind:this={areaButton}
             aria-haspopup="menu"
-            aria-label={t('quick_notes.area_label', { area: area.name })}
+            aria-label={t('quick_notes.area_label', { area: areaName(area) })}
             title={t('quick_notes.choose_area')}
             onclick={() => areaMenu && areaButton && openMenu(areaMenu, areaButton)}
           >
-            <span>{area.name}</span>
+            <span>{areaName(area)}</span>
             <Icon name="caret" />
           </button>
         {/if}
@@ -313,7 +314,7 @@
           </a>
           <span class="side">
             {#if !quickNote.area.personal}
-              <span class="moved">{t('quick_notes.in_area', { area: quickNote.area.name })}</span>
+              <span class="moved">{t('quick_notes.in_area', { area: areaName(quickNote.area) })}</span>
             {/if}
             <time datetime={new Date(quickNote.created_at * 1000).toISOString()}>{relativeTime(quickNote.created_at, now)}</time>
           </span>
@@ -343,7 +344,7 @@
 >
   <p class="menu-heading">{t('quick_notes.move_heading')}</p>
   {#each destinations as area (area.id)}
-    <button type="button" class="menu-item" role="menuitem" onclick={() => moveTo(area)}>{area.name}</button>
+    <button type="button" class="menu-item" role="menuitem" onclick={() => moveTo(area)}>{areaName(area)}</button>
   {:else}
     <p class="menu-empty">{t('quick_notes.no_other_area')}</p>
   {/each}
