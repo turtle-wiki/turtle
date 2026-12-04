@@ -148,7 +148,7 @@
         <figure class="shot">
           <img src="/assets/screenshots/05-area-overview-start-here.webp" alt="Area overview in Turtle showing the start page and the member's role" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
-        <p>Not available yet: groups and OIDC/SSO (planned for 0.5). Page and folder permissions, guests and read-only share links came with 0.4. If you need groups or SSO today, Turtle is not ready for you.</p>
+        <p>Not available yet: comments (planned for 0.6), SAML and LDAP. Page and folder permissions, guests and read-only share links came with 0.4, groups and OIDC sign-in with 0.5.</p>
         <h3>Other ways to run Turtle</h3>
         <p>If you prefer not to use Docker, <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">prebuilt binaries</a> exist for Linux (x86-64 and ARM64) and macOS on Apple Silicon. You can also build from source.</p>
 
@@ -193,7 +193,7 @@ docker compose up -d</code></pre>
         <h3>Do I need PostgreSQL for a self-hosted knowledge base?</h3>
         <p>Not always. Docmost and Outline require PostgreSQL and Redis. BookStack needs MySQL or MariaDB. Turtle stores everything in SQLite inside its data directory.</p>
         <h3>Can I use single sign-on with a self-hosted wiki?</h3>
-        <p>Yes, with most of them. BookStack and Wiki.js support SAML 2.0 and OIDC in their open source editions. Outline relies on SSO providers or email magic links. Docmost lists SSO in its paid Business plan. Turtle has no OIDC or SSO yet. It is planned for version 0.5.</p>
+        <p>Yes, with most of them. BookStack and Wiki.js support SAML 2.0 and OIDC in their open source editions. Outline relies on SSO providers or email magic links. Docmost lists SSO in its paid Business plan. Turtle supports OIDC since version 0.5, but not SAML.</p>
         <h3>How do I back up a Turtle wiki?</h3>
         <p>Stop Turtle, copy the data directory, and start it again. The data directory holds the SQLite database and all attachments.</p>
         <h3>Can AI assistants use a self-hosted Turtle wiki?</h3>
