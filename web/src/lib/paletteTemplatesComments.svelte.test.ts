@@ -164,6 +164,16 @@ test('where there is no Template to start from, the palette says so and creates 
   expect(calls('create_page')).toEqual([])
 })
 
+test('Templates that cannot be listed are said in the palette, not taken for none', async () => {
+  refused = { list_templates: new OperationError('not_found', 'There is no such Area.') }
+  const field = await searching()
+  await field.take('>new page from a template')
+
+  expect(field.palette.error).toBe('There is no such Area.')
+  expect(field.palette.step).toBeNull()
+  expect(calls('create_page')).toEqual([])
+})
+
 test('a title that is refused is said in the palette, and the Template stays chosen', async () => {
   templates = [offeredTemplate('t1', 'Retrospective', 'area')]
   refused = { create_page: new OperationError('invalid_input', 'Enter a title.') }

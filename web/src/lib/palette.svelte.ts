@@ -25,7 +25,6 @@ import { router } from './router.svelte'
 import { areaAddress, pageAddress } from './routes'
 import { moveMark, place } from './search'
 import { session } from './session.svelte'
-import { templatesFor } from './templates'
 import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
 import { authorName } from './versions'
@@ -236,9 +235,14 @@ function moving(entry: Entry): Step {
   }
 }
 
-/** The Templates a new Page in an Area can start from, as its dialog (NameDialog.svelte) offers them; the one picked leads to `then`. */
+/**
+ * The Templates a new Page in an Area can start from, as its dialog
+ * (NameDialog.svelte) offers them; the one picked leads to `then`. Unlike the
+ * dialog, which can still create an empty Page, Templates that cannot be
+ * listed are a failure here, not "no Template".
+ */
 async function startingFrom(area: Area, then: (templateId: string) => Step): Promise<Step> {
-  const templates = await templatesFor(area.id)
+  const { templates } = await call('list_templates', { area_id: area.id })
   return {
     kind: 'choice',
     label: t('templates.start_from'),
