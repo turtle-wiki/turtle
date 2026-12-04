@@ -206,12 +206,14 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
     let mut content = core.live().content(template_id)?;
     let now = core.now();
     let created = {
-        let db = core.db();
+        let mut db = core.db();
         // The Page and all the Template gives it are one step: when any of it
         // fails, the transaction is dropped and nothing of the Page is left.
         // The Attachment files need no undoing, for a copy holds the file the
-        // Template's Attachment holds.
-        let transaction = db.unchecked_transaction()?;
+        // Template's Attachment holds. It takes the write lock before it reads:
+        // a deferred one that reads first fails at its first write when the
+        // open Pages' connection has saved in between.
+        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let created = tree::insert_page(&transaction, principal, entry, now)?;
         let copies = attachments::copy_all(&transaction, template_id, &created.id, now)?;
         point_at_copies(&mut content, &copies);
