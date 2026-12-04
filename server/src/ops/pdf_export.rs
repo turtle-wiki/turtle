@@ -368,6 +368,10 @@ impl Chapter<'_> {
             Inline::Mention { person_id } => {
                 found.names.get(person_id).map(|name| pdf::Inline::Mention { name: name.clone() })
             }
+            // A placeholder of a Template shows what it stands for, as in the app.
+            Inline::UnknownDirective { source } if crate::model::placeholder(source).is_some_and(|placeholder| !placeholder.label.is_empty()) => {
+                crate::model::placeholder(source).map(|placeholder| plain(&placeholder.label, None))
+            }
             Inline::UnknownDirective { source } => Some(pdf::Inline::Unknown { name: directive_name(source) }),
             // Shown in uppercase, as in the app.
             Inline::Status { text, color } => {

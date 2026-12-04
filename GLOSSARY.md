@@ -48,6 +48,11 @@ A Page marked as a starting point for new Pages, for its own Area or for the who
 _Avoid_: Blueprint, boilerplate, preset, Vorlage
 _German_: Vorlage
 
+**Placeholder**:
+A mark in the content of a Template that is filled in when a Page is made from it: today's date, written out in the language of whoever creates the Page, or their name, as plain text. It is written as the directive `:placeholder[Today's date]{fill=date}` or `:placeholder[Your name]{fill=creator}` and shows in the Template as a chip with its label. A Page made any other way keeps its placeholders, and one whose `fill` Turtle does not know is never filled in.
+_Avoid_: Merge field, template variable, Platzhalter
+_German_: Platzhalter
+
 **Folder**:
 A container in the tree of an Area that groups Pages and other Folders and has no content of its own.
 _Avoid_: Ordner, directory
