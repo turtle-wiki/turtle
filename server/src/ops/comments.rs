@@ -424,19 +424,26 @@ pub fn edit_comment(core: &Core, principal: &Principal, input: EditedComment) ->
     areas::signed_in(principal)?;
     let db = core.db();
     let role = readable_page(&db, principal, &input.page_id)?.role;
-    let found: Option<(String, Option<String>, Option<String>, String, Option<i64>)> = db
+    let found: Option<(String, Option<String>, Option<String>)> = db
         .query_row(
-            "SELECT comments.thread_id, comments.member_id, comments.agent_id, comments.markdown, comment_threads.resolved_at
+            "SELECT comments.thread_id, comments.member_id, comments.agent_id
              FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
              WHERE comments.id = ?1 AND comment_threads.page_id = ?2 AND comments.deleted_at IS NULL",
             rusqlite::params![input.comment_id, input.page_id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    let (thread_id, member_id, agent_id, before, resolved_at) = found.ok_or_else(no_such_comment)?;
+    let (thread_id, member_id, agent_id) = found.ok_or_else(no_such_comment)?;
     if !same_person(principal, member_id.as_deref(), agent_id.as_deref()) {
         return Err(OpError::NotPermitted("Only whoever wrote the Comment can edit it.".into()));
     }
+    let (before, resolved_at): (String, Option<i64>) = db.query_row(
+        "SELECT comments.markdown, comment_threads.resolved_at
+         FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+         WHERE comments.id = ?1",
+        [&input.comment_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
     let blocks = valid_text(&input.text)?;
     let markdown = crate::markdown::to_markdown(&blocks);
     // Sending the text it already holds is no edit: it is not marked as one.
