@@ -542,8 +542,9 @@ fn stored_code(db: &Connection, code_digest: &str) -> rusqlite::Result<Option<St
 
 /// Exchanges an authorization code for the connection it allows: a new
 /// Token of the Member, named after the client, and its first access and
-/// refresh tokens. A code works once, whether the exchange succeeds or not.
-/// Presented again after it succeeded, it was stolen (whoever presents it
+/// refresh tokens. A code works once, whether the exchange succeeds or not,
+/// except when the Member's Tokens are stopped: that refusal uses nothing
+/// up, and the code works for the rest of its time. Presented again after it succeeded, it was stolen (whoever presents it
 /// second, the client or a thief, the other already holds the connection),
 /// so the connection it made ends.
 pub fn exchange_code(core: &Core, input: CodeExchange) -> Result<IssuedAccess, GrantRefusal> {
@@ -619,7 +620,9 @@ pub struct RefreshExchange {
 /// token, and works only once. Presented again, it was stolen (whoever
 /// presents it second, the client or a thief, the other already holds the
 /// connection), so the whole connection ends. A connection unused for
-/// `IDLE_LIMIT`, or whose Member was deactivated, cannot be refreshed.
+/// `IDLE_LIMIT`, or whose Member was deactivated, cannot be refreshed. Nor
+/// can one whose Member's Tokens are stopped; that refusal uses nothing up,
+/// and the same refresh token works once they are no longer stopped.
 pub fn refresh_connection(core: &Core, input: RefreshExchange) -> Result<IssuedAccess, GrantRefusal> {
     require_oauth(core)?;
     let now = core.now();
