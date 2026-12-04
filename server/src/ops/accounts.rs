@@ -41,6 +41,11 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Sets the language the web app shows the caller, a Member or Guest, in every browser they sign in with; null follows the browser again. Content such as Page titles is never translated.",
         set_language,
     );
+    catalogue.add(
+        "set_comment_mails",
+        "Sets whether Turtle mails the caller, a Member or Guest, about Comments: when one mentions them, and when someone replies in a Thread they wrote in. On until turned off. The Threads waiting for them are listed on their start screen either way, and other mail, such as an invitation or a password reset link, is not affected.",
+        set_comment_mails,
+    );
 }
 
 /// Input of operations that need none.
@@ -72,6 +77,11 @@ pub struct Session {
     /// nobody is signed in or they follow their browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<InterfaceLanguage>,
+    /// Whether Turtle mails the signed-in Member about Comments, when it
+    /// sends mail: `set_comment_mails` changes it. Null when nobody is
+    /// signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment_mails: Option<bool>,
     /// The standalone Agent calling through one of its Tokens, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<CallingAgent>,
@@ -125,6 +135,12 @@ impl InterfaceLanguage {
 pub struct LanguageChoice {
     /// The language to show; null to follow the browser.
     pub language: Option<InterfaceLanguage>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CommentMailsChoice {
+    /// True to be mailed about Comments, false for no such mail.
+    pub comment_mails: bool,
 }
 
 /// The largest files this Turtle accepts, which whoever runs it sets.
@@ -203,11 +219,16 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         Principal::Member { id, .. } => chosen_language(&db, id)?,
         _ => None,
     };
+    let comment_mails = match principal {
+        Principal::Member { id, .. } => Some(wants_comment_mails(&db, id)?),
+        _ => None,
+    };
     Ok(Session {
         setup_required: !any_member_exists(&db)?,
         sends_mail: core.mailer().is_some(),
         member,
         language,
+        comment_mails,
         agent,
         demo: core.demo().map(|settings| demo_for_everyone(core, &db, settings)).transpose()?,
         public: core.is_public(),
@@ -231,6 +252,18 @@ pub fn set_language(core: &Core, principal: &Principal, input: LanguageChoice) -
         "UPDATE members SET language = ?2 WHERE id = ?1",
         rusqlite::params![id, input.language.map(InterfaceLanguage::code)],
     )?;
+    get_session(core, principal, Nothing {})
+}
+
+/// Whether a Member or Guest is mailed about Comments: they are until they
+/// turn it off.
+pub(crate) fn wants_comment_mails(db: &Connection, member_id: &str) -> rusqlite::Result<bool> {
+    db.query_row("SELECT comment_mails FROM members WHERE id = ?1", [member_id], |row| row.get(0))
+}
+
+pub fn set_comment_mails(core: &Core, principal: &Principal, input: CommentMailsChoice) -> OpResult<Session> {
+    let id = super::areas::signed_in_member(principal, "An Agent is mailed nothing about Comments, so it has nothing to turn off.")?;
+    core.db().execute("UPDATE members SET comment_mails = ?2 WHERE id = ?1", rusqlite::params![id, input.comment_mails])?;
     get_session(core, principal, Nothing {})
 }
 
@@ -527,6 +560,7 @@ mod tests {
                 sends_mail: false,
                 member: None,
                 language: None,
+                comment_mails: None,
                 agent: None,
                 demo: None,
                 public: false,
@@ -567,6 +601,42 @@ mod tests {
 
         set_language(&core, &elsewhere, LanguageChoice { language: None }).unwrap();
         assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.language, None);
+    }
+
+    #[test]
+    fn a_member_turns_mails_about_comments_off_and_on_for_themself_alone() {
+        let core = fresh();
+        let created = create_first_account(&core, &Principal::Anonymous, ada()).unwrap();
+        let ada = signed_in(&core, &created);
+        let ken = crate::ops::testing::member(&core, "Ken", false);
+        let gus = crate::ops::testing::guest(&core, "Gus");
+        let told = |principal: &Principal| get_session(&core, principal, Nothing {}).unwrap().output.comment_mails;
+        assert_eq!((told(&ada), told(&ken), told(&gus)), (Some(true), Some(true), Some(true)), "on until turned off");
+        assert_eq!(told(&Principal::Anonymous), None);
+
+        let off = set_comment_mails(&core, &ada, CommentMailsChoice { comment_mails: false }).unwrap();
+        assert_eq!(off.output.comment_mails, Some(false));
+        set_comment_mails(&core, &gus, CommentMailsChoice { comment_mails: false }).unwrap();
+        assert_eq!((told(&ada), told(&ken), told(&gus)), (Some(false), Some(true), Some(false)));
+
+        // Another browser signs in to a new session and finds the choice.
+        let credentials = Credentials { email: "ada@example.org".into(), password: "correct horse battery".into() };
+        let elsewhere = signed_in(&core, &sign_in(&core, &Principal::Anonymous, None, credentials).unwrap());
+        assert_eq!(told(&elsewhere), Some(false));
+        set_comment_mails(&core, &elsewhere, CommentMailsChoice { comment_mails: true }).unwrap();
+        assert_eq!(told(&ada), Some(true));
+
+        let refused = set_comment_mails(&core, &Principal::Anonymous, CommentMailsChoice { comment_mails: false }).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("not_permitted", "Sign in first."));
+        let agent = Principal::Agent {
+            id: "agent-reviewer".into(),
+            token: crate::ops::TokenLimits { id: "token-reviewer".into(), read_only: false, areas: None },
+        };
+        let refused = set_comment_mails(&core, &agent, CommentMailsChoice { comment_mails: false }).unwrap_err();
+        assert_eq!(
+            (refused.kind(), refused.message()),
+            ("not_permitted", "An Agent is mailed nothing about Comments, so it has nothing to turn off.")
+        );
     }
 
     #[test]
