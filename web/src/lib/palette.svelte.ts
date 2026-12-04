@@ -116,7 +116,7 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
           await call('add_tag', { page_id: page.id, tag })
         })
       case 'export-markdown':
-        return () => exportToFile({ area_id: area.id, entry_id: page.id }, page.title)
+        return exportingMarkdown({ area_id: area.id, entry_id: page.id }, page.title)
       case 'export-pdf':
         return exportingPdf(area, page)
       case 'copy-markdown':
@@ -145,7 +145,7 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
           area.name,
         )
       case 'export-area-markdown':
-        return () => exportToFile({ area_id: area.id }, area.name)
+        return exportingMarkdown({ area_id: area.id }, area.name)
     }
   }
   switch (id) {
@@ -200,6 +200,19 @@ function moving(entry: Entry): Step {
       !findEntry([entry], result.page_id) && areas.some(area => area.id === result.area_id)
         ? { key: result.page_id, name: result.title, detail: place(result), pick: moveTo({ area_id: result.area_id, parent_id: result.page_id }) }
         : null,
+  }
+}
+
+/** An Export as Markdown, without the Comments on its Pages or, if chosen, with them. */
+function exportingMarkdown(what: { area_id: string; entry_id?: string }, title: string): Step {
+  return {
+    kind: 'choice',
+    label: t('markdown_export_dialog.heading', { title }),
+    choices: [false, true].map(comments => ({
+      key: comments ? 'with-comments' : 'without-comments',
+      name: t(comments ? 'markdown_export_dialog.with_comments' : 'markdown_export_dialog.without_comments'),
+      pick: () => exportToFile({ ...what, comments }, title),
+    })),
   }
 }
 
