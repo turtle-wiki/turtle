@@ -314,7 +314,7 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={menuFor ? t('sidebar.more_for', { area: menuFor.name }) : t('sidebar.more')}
+  aria-label={menuFor ? t('sidebar.more_for', { area: areaName(menuFor) }) : t('sidebar.more')}
   popover
   bind:this={areaMenu}
   onkeydown={menuKeys}
@@ -328,7 +328,7 @@
   class="menu"
   role="menu"
   tabindex="-1"
-  aria-label={newIn ? t('sidebar.new_in', { area: newIn.name }) : t('sidebar.new')}
+  aria-label={newIn ? t('sidebar.new_in', { area: areaName(newIn) }) : t('sidebar.new')}
   popover
   bind:this={newMenu}
   onkeydown={menuKeys}
@@ -404,7 +404,7 @@
 <NameDialog bind:this={areaDialog} label={t('sidebar.new_area_label')} action={t('sidebar.create_area')} onsubmit={createArea} />
 <NameDialog
   bind:this={entryDialog}
-  label={t(newKind === 'page' ? 'sidebar.new_page_label' : 'sidebar.new_folder_label', { area: newIn?.name ?? '' })}
+  label={t(newKind === 'page' ? 'sidebar.new_page_label' : 'sidebar.new_folder_label', { area: newIn ? areaName(newIn) : '' })}
   action={t(newKind === 'page' ? 'sidebar.create_page' : 'sidebar.create_folder')}
   onsubmit={createAtTop}
 />
