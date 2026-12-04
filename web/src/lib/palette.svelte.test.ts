@@ -146,3 +146,14 @@ test('a PDF Export that is refused says why and keeps the subtitle, to try again
   expect(searching.value).toBe('Third quarter')
   expect(searching.finished).not.toHaveBeenCalled()
 })
+
+test('stepping back from a PDF Export that was refused takes the refusal away', async () => {
+  exportPdfToFile.mockRejectedValueOnce(new OperationError('invalid_input', 'The subtitle is too long.'))
+  await searching.take('>pdf')
+  await searching.take('plain')
+  await searching.take('Third quarter')
+
+  await searching.press('Escape')
+  expect(searching.palette.error).toBeNull()
+  expect(searching.palette.step?.label).toBe('PDF Style')
+})
