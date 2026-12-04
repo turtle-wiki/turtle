@@ -239,7 +239,7 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
     }
     // The Page's document is read before the database is held, so neither waits for the other.
     let quoted = to_write.iter().any(|(thread, _)| thread.quote.is_some());
-    let passages: Vec<Option<(String, Vec<u8>, Vec<u8>)>> = if quoted {
+    let passages: Vec<Option<FoundPassage>> = if quoted {
         let open = core.live().open(page_id)?;
         let reading = crate::passage::Reading::of(&open.doc);
         to_write
@@ -318,6 +318,10 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
     transaction.commit()?;
     Ok(problems)
 }
+
+/// The passage of an imported Thread: the text it quoted, and where that
+/// stands in the Page, as two positions; none of either when it is not there.
+type FoundPassage = (String, Vec<u8>, Vec<u8>);
 
 /// A time as the file writes it: in UTC, to the second.
 fn time_written(seconds: i64) -> String {
