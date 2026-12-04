@@ -1873,7 +1873,7 @@ code blocks, images or Attachments. At most 10000 characters. */
     }
     output: null
   }
-  /** Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is told as for a new Comment, by mail when Turtle sends mail and on their start screen; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone. */
+  /** Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is mailed as for a new Comment when Turtle sends mail, and finds the Thread on their start screen unless it is resolved or they wrote in it after the Comment; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone. */
   edit_comment: {
     input: {
       comment_id: string
