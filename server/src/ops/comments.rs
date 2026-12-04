@@ -7,7 +7,9 @@
 //! A Thread may be about a passage of the Page (`crate::passage`): kept
 //! beside it as two positions that move with the Page's text, with the text
 //! it held then. Nothing of it is written into the Page, so someone who can
-//! only read the Page can comment on a passage.
+//! only read the Page can comment on a passage. The open Page follows its
+//! passages through every change (`live::Pages::passages`), so one whose
+//! paragraph is split or joined, which loses its positions, keeps its place.
 
 use super::accounts::{self, InterfaceLanguage, Nothing};
 use super::links::NO_ACCESS;
