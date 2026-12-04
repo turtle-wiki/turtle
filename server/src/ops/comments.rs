@@ -848,9 +848,9 @@ fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
 
 /// Mails each person a new Comment concerns, when Turtle sends mail: whom it
 /// mentions and, for a reply, who wrote earlier in its Thread. Never its own
-/// author, an Agent, someone deactivated or someone who may not read the
-/// Page. Sent after the operation has answered, so commenting never waits
-/// for the mail server or fails with it.
+/// author, an Agent, someone deactivated, someone who may not read the
+/// Page or someone who turned these mails off. Sent after the operation has
+/// answered, so commenting never waits for the mail server or fails with it.
 fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
     if core.mailer().is_none() {
         return;
@@ -876,6 +876,9 @@ fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
 /// The mails a Comment calls for, one per person it concerns.
 fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<Vec<Mail>> {
     let link = members::full_address(core, &format!("/p/{page_id}#comment-{comment_id}"))
+        .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
+    // Where the person turns these mails off: the menu under their name, on every screen.
+    let turtle = members::full_address(core, "/")
         .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
     let db = core.db();
     let found: Option<(String, String)> = db
@@ -910,7 +913,7 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
         }
         let person: Option<(String, bool)> = db
             .query_row(
-                "SELECT email, workspace_admin FROM members WHERE id = ?1 AND deactivated_at IS NULL",
+                "SELECT email, workspace_admin FROM members WHERE id = ?1 AND deactivated_at IS NULL AND comment_mails",
                 [&person_id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -927,7 +930,8 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
         mails.push(Mail {
             to: email,
             subject: i18n::text(language, "mail.comment.subject", &values),
-            body: i18n::text(language, "mail.comment.body", &values),
+            body: i18n::text(language, "mail.comment.body", &values)
+                + &i18n::text(language, "mail.comment.turn_off", &[("turtle", turtle.as_str())]),
         });
     }
     Ok(mails)
@@ -1417,7 +1421,7 @@ mod tests {
         assert_eq!(
             mails[0].body,
             format!(
-                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n",
+                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n\nKeine E-Mails zu Kommentaren mehr? Schalten Sie sie im Menü unter Ihrem Namen aus:\nhttps://turtle.example.org/\n",
                 started.comments[0].id
             )
         );
@@ -1475,6 +1479,45 @@ mod tests {
         comment(&core, &grace, &page_id, "Ask [@Ken](turtle:member/member-ken).");
 
         assert_eq!(mailer.wait_for(1)[0].to, "member-ken@example.org");
+    }
+
+    #[test]
+    fn someone_who_turned_mails_about_comments_off_is_mailed_nothing_and_still_finds_the_thread_waiting() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let Engineering { core, grace, area_id, page_id } = with_core(core);
+        let (ken, ada) = (member(&core, "Ken", false), member(&core, "Ada", false));
+        give_role(&core, &area_id, &ken, Role::Read);
+        give_role(&core, &area_id, &ada, Role::Read);
+        let mails = |on: bool| accounts::CommentMailsChoice { comment_mails: on };
+        let to = |from: usize| -> Vec<String> { mailer.sent()[from..].iter().map(|mail| mail.to.clone()).collect() };
+
+        // Off: neither a Mention nor a reply in a Thread Ken wrote in mails him.
+        accounts::set_comment_mails(&core, &ken, mails(false)).unwrap();
+        let started = comment(&core, &grace, &page_id, "[@Ken](turtle:member/member-ken), check step 3.");
+        assert_eq!(to(0), Vec::<String>::new());
+        assert_eq!(waiting(&core, &ken).len(), 1, "the Thread waits for Ken all the same");
+        reply(&core, &ken, &page_id, &started.id, "Done.").unwrap();
+        assert_eq!(to(0), ["member-grace@example.org"]);
+        reply(&core, &ada, &page_id, &started.id, "Thanks.").unwrap();
+        assert_eq!(to(1), ["member-grace@example.org"], "not to Ken, who wrote earlier in the Thread");
+        assert_eq!(waiting(&core, &ken), [("Deploy".to_string(), "Thanks.".to_string())]);
+
+        // On again: both kinds of mail reach him.
+        accounts::set_comment_mails(&core, &ken, mails(true)).unwrap();
+        reply(&core, &ada, &page_id, &started.id, "One more thing.").unwrap();
+        assert_eq!(to(2), ["member-grace@example.org", "member-ken@example.org"]);
+        comment(&core, &grace, &page_id, "[@Ken](turtle:member/member-ken), and step 4.");
+        assert_eq!(to(4), ["member-ken@example.org"]);
+
+        // Every mail about a Comment ends saying where to turn these mails off.
+        let last = mailer.sent().pop().unwrap();
+        assert!(
+            last.body.ends_with(
+                "\n\nTo get no more mails about Comments, turn them off in the menu under your name:\nhttps://turtle.example.org/\n"
+            ),
+            "{}",
+            last.body
+        );
     }
 
     fn waiting(core: &Core, person: &Principal) -> Vec<(String, String)> {

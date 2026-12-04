@@ -524,6 +524,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // Whether Turtle mails a Member or Guest about Comments: on for
+    // everyone, also for accounts that exist, until they turn it off.
+    "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

@@ -924,6 +924,10 @@ specific query then finds what is missing. */
 export type Session = {
   /** The standalone Agent calling through one of its Tokens, if it is one. */
   agent?: CallingAgent | null
+  /** Whether Turtle mails the signed-in Member or Guest about Comments,
+when it sends mail: `set_comment_mails` changes it. Null for anyone
+else, such as a standalone Agent or someone not signed in. */
+  comment_mails?: boolean | null
   /** Present when this Turtle is a Demo, which is reset from time to time. */
   demo?: Demo | null
   /** The Identity Provider people may sign in through, when one is set up. */
@@ -1242,6 +1246,14 @@ export type Operations = {
     input: {
       /** The language to show; null to follow the browser. */
       language?: InterfaceLanguage | null
+    }
+    output: Session
+  }
+  /** Sets whether Turtle mails the caller, a Member or Guest, about Comments: when one mentions them, and when someone replies in a Thread they wrote in. On until turned off. The Threads waiting for them are listed on their start screen either way, and other mail, such as an invitation or a password reset link, is not affected. */
+  set_comment_mails: {
+    input: {
+      /** True to be mailed about Comments, false for no such mail. */
+      comment_mails: boolean
     }
     output: Session
   }
@@ -2440,6 +2452,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   sign_in: { browser_only: true, changes: true },
   sign_out: { browser_only: true, changes: true },
   set_language: { browser_only: false, changes: true },
+  set_comment_mails: { browser_only: false, changes: true },
   create_agent: { browser_only: false, changes: true },
   list_agents: { browser_only: false, changes: false },
   rename_agent: { browser_only: false, changes: true },
