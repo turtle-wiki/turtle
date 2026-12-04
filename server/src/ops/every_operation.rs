@@ -288,6 +288,7 @@ fn table() -> Vec<Row> {
         ("set_allowed_email_domains", |_| json!({"domains": ["example.org"]}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Turning it off needs a session started through the Identity Provider; ops::identity_provider tests that.
         ("set_member_password_sign_in", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("set_tokens_need_sign_in", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.

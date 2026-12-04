@@ -10,6 +10,7 @@
   import { access, byMember, revokeOnceSure, type Revoking } from '../lib/connectedApps'
   import { call, OperationError } from '../lib/ops'
   import type { MembersToken } from '../lib/operations.gen'
+  import { session } from '../lib/session.svelte'
   import { exactTime, nowInSeconds as now, relativeTime } from '../lib/time'
 
   let entries = $state.raw<MembersToken[] | null>(null)
@@ -72,6 +73,13 @@
     {#each members as { member, apps } (member.id)}
       <section class="section">
         <h2 class="section-title">{member.name}</h2>
+        {#if apps.some(app => app.stopped_since)}
+          <p class="muted">
+            {session.identityProvider
+              ? t('all_connected_apps_screen.stopped', { member: member.name, provider: session.identityProvider.name })
+              : t('all_connected_apps_screen.stopped_no_provider', { member: member.name })}
+          </p>
+        {/if}
         <ul class="list">
           {#each apps as app (app.id)}
             <li>

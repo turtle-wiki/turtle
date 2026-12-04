@@ -27,6 +27,11 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Turns password sign-in for Members on or off. Off, Members sign in only through the Identity Provider while Guests keep their passwords; it can be turned off only in a session started through the provider. Only for a Workspace Admin.",
         set_member_password_sign_in,
     );
+    catalogue.add(
+        "set_tokens_need_sign_in",
+        "Sets after how many days without a sign-in through the Identity Provider a Member's Tokens and connected apps stop, so that someone the provider disabled loses them; without a number, they never stop. They work again once the Member signs in through the provider. Guests, Members who never signed in through the provider and standalone Agents are not affected. Only for a Workspace Admin.",
+        set_tokens_need_sign_in,
+    );
 }
 
 /// Where the web app sends the browser to sign in through the provider.
@@ -79,6 +84,11 @@ pub struct SignInSettings {
     /// Whether the caller's own session was started through the provider,
     /// which turning password sign-in for Members off requires.
     pub signed_in_through_provider: bool,
+    /// After how many days without a sign-in through the provider a
+    /// Member's Tokens and connected apps stop, until they next sign in
+    /// through it. Absent while they never stop, which is also so without
+    /// an Identity Provider, whatever was set before.
+    pub tokens_need_sign_in_days: Option<u32>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -93,6 +103,21 @@ pub struct PasswordSignInSwitch {
     /// Whether Members may sign in with a password.
     pub on: bool,
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TokensNeedSignIn {
+    /// After how many days without a sign-in through the Identity Provider
+    /// a Member's Tokens and connected apps stop, from 1 to 3650. Absent
+    /// lets them work however long ago the Member signed in.
+    #[serde(default)]
+    pub days: Option<u32>,
+}
+
+/// The most days that can be set: ten years, beyond which the rule would
+/// stop nothing.
+const MAX_DAYS_WITHOUT_SIGN_IN: u32 = 3650;
+
+const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
 
 /// What the sign-in screen needs to offer the provider; nothing when none
 /// is set up.
@@ -131,6 +156,79 @@ pub fn password_sign_in_notice(core: &Core) -> Result<Option<&'static str>, OpEr
     ))
 }
 
+/// After how many days without a sign-in through the provider a Member's
+/// Tokens stop: the one place that decides whether the rule holds. Without
+/// an Identity Provider it does not, so a Workspace whose provider is gone
+/// is not locked out of its Agents.
+fn tokens_need_sign_in_days(core: &Core, db: &Connection) -> rusqlite::Result<Option<u32>> {
+    if core.identity_provider().is_none() {
+        return Ok(None);
+    }
+    stored_tokens_need_sign_in_days(db)
+}
+
+fn stored_tokens_need_sign_in_days(db: &Connection) -> rusqlite::Result<Option<u32>> {
+    db.query_row("SELECT tokens_need_sign_in_days FROM workspace_settings", [], |row| row.get(0))
+}
+
+/// That a Member's Tokens and connected apps are stopped, because they have
+/// not signed in through the Identity Provider for as long as the Workspace
+/// allows. Nothing is revoked: they work again once the Member signs in
+/// through the provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoppedTokens {
+    /// When they stopped, in seconds since the Unix epoch.
+    pub since: i64,
+    provider: String,
+    days: u32,
+}
+
+impl StoppedTokens {
+    /// What whoever uses one of the Tokens is told: why it is refused and
+    /// what brings it back.
+    pub fn message(&self) -> String {
+        let StoppedTokens { provider, days, .. } = self;
+        let unit = if *days == 1 { "day" } else { "days" };
+        format!(
+            "This Token is stopped, because the Member it acts for last signed in to Turtle with {provider} more than {days} {unit} ago. It works again as soon as they sign in to Turtle with {provider}."
+        )
+    }
+}
+
+/// Whether the Tokens of an account are stopped for want of a recent
+/// sign-in through the provider: the one place that decides it, for a Token
+/// made by hand and a connected app alike. It holds only for a Member linked
+/// to the Identity Provider that is set up: not for a Guest, whom the
+/// organisation's provider usually does not know, not for a Member who
+/// never signed in through it, and not for a standalone Agent, which is no
+/// account.
+pub(super) fn stopped_tokens(core: &Core, db: &Connection, member_id: &str, now: i64) -> rusqlite::Result<Option<StoppedTokens>> {
+    let Some(provider) = core.identity_provider() else { return Ok(None) };
+    let Some(days) = tokens_need_sign_in_days(core, db)? else { return Ok(None) };
+    let last_sign_in: Option<i64> = db.query_row(
+        "SELECT MAX(provider_links.last_sign_in_at)
+         FROM provider_links JOIN members ON members.id = provider_links.member_id
+         WHERE provider_links.member_id = ?1 AND provider_links.issuer = ?2 AND NOT members.guest",
+        [member_id, provider.issuer.as_str()],
+        |row| row.get(0),
+    )?;
+    let Some(last_sign_in) = last_sign_in else { return Ok(None) };
+    let since = last_sign_in + i64::from(days) * SECONDS_PER_DAY;
+    Ok((since <= now).then(|| StoppedTokens { since, provider: provider.name.clone(), days }))
+}
+
+/// What whoever runs Turtle is told at start when Tokens need a recent
+/// sign-in but no Identity Provider is set up, so they know why nobody's
+/// Tokens stop.
+pub fn tokens_need_sign_in_notice(core: &Core) -> Result<Option<&'static str>, OpError> {
+    if core.identity_provider().is_some() || stored_tokens_need_sign_in_days(&core.db())?.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(
+        "Tokens are set to stop without a recent sign-in through the Identity Provider, but none is set up: no Token stops for that until one is.",
+    ))
+}
+
 fn allowed_email_domains(db: &Connection) -> Result<Vec<String>, OpError> {
     let stored: String = db.query_row("SELECT allowed_email_domains FROM workspace_settings", [], |row| row.get(0))?;
     Ok(serde_json::from_str(&stored).map_err(|error| anyhow::anyhow!("the allowed email domains are unreadable: {error}"))?)
@@ -156,6 +254,7 @@ fn settings(core: &Core, db: &Connection, principal: &Principal) -> Result<SignI
         allowed_email_domains: allowed_email_domains(db)?,
         member_password_sign_in: member_password_sign_in(core, db)?,
         signed_in_through_provider: signed_in_through_provider(db, principal)?,
+        tokens_need_sign_in_days: tokens_need_sign_in_days(core, db)?,
     })
 }
 
@@ -195,6 +294,27 @@ pub fn set_member_password_sign_in(core: &Core, principal: &Principal, input: Pa
     }
     db.execute("UPDATE workspace_settings SET member_password_sign_in = ?1", [input.on])?;
     Ok(settings(core, &db, principal)?.into())
+}
+
+pub fn set_tokens_need_sign_in(core: &Core, principal: &Principal, input: TokensNeedSignIn) -> OpResult<SignInSettings> {
+    require_workspace_admin(principal)?;
+    if let Some(days) = input.days {
+        if core.identity_provider().is_none() {
+            return Err(OpError::Conflict(
+                "No Identity Provider is set up, so nobody can sign in through one to keep their Tokens working.".into(),
+            ));
+        }
+        if !(1..=MAX_DAYS_WITHOUT_SIGN_IN).contains(&days) {
+            return Err(OpError::InvalidInput(format!("Enter a number of days from 1 to {MAX_DAYS_WITHOUT_SIGN_IN}.")));
+        }
+    }
+    let db = core.db();
+    db.execute("UPDATE workspace_settings SET tokens_need_sign_in_days = ?1", [input.days])?;
+    let settings = settings(core, &db, principal)?;
+    drop(db);
+    // Open editors of Agents recheck whether their Token may go on.
+    core.access_changed();
+    Ok(settings.into())
 }
 
 /// An email domain as it is stored: lowercase, without `@` or a final dot.
@@ -296,6 +416,11 @@ pub fn admit(core: &Core, identity: ProviderIdentity) -> Result<Admitted, Refusa
     let member_id = match linked {
         Some((_, true)) => return Err(Refusal::Deactivated),
         Some((id, false)) => {
+            // What `stopped_tokens` counts from: their Tokens work again.
+            transaction.execute(
+                "UPDATE provider_links SET last_sign_in_at = ?1 WHERE issuer = ?2 AND subject = ?3",
+                rusqlite::params![now, identity.issuer, identity.subject],
+            )?;
             // The account follows the person, not the address: a new address
             // the provider vouches for is taken, unless another account has it.
             if let Some(email) = &trusted {
@@ -314,7 +439,7 @@ pub fn admit(core: &Core, identity: ProviderIdentity) -> Result<Admitted, Refusa
                 None => new_account(core, &transaction, &identity, &email, now)?,
             };
             transaction.execute(
-                "INSERT INTO provider_links (issuer, subject, member_id, linked_at) VALUES (?1, ?2, ?3, ?4)",
+                "INSERT INTO provider_links (issuer, subject, member_id, linked_at, last_sign_in_at) VALUES (?1, ?2, ?3, ?4, ?4)",
                 rusqlite::params![identity.issuer, identity.subject, id, now],
             )?;
             id
@@ -907,6 +1032,33 @@ mod tests {
         }
 
         #[test]
+        fn with_tokens_needing_a_recent_sign_in_a_token_never_acts_on_groups_older_than_the_set_time() {
+            use crate::ops::tokens::{create_token, principal_for_token, NewToken};
+            const DAY: i64 = 24 * 60 * 60;
+
+            let (core, admin) = workspace();
+            set_tokens_need_sign_in(&core, &admin, TokensNeedSignIn { days: Some(30) }).unwrap();
+            let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
+            let area = create_area(&core, &admin, NewArea { name: "Engineering".into() }).unwrap().output.id;
+            let grant = SetGrant { area_id: area.clone(), entry_id: None, holder: GrantHolder::Group { group_id: platform.id.clone() }, role: Role::Read };
+            set_grant(&core, &admin, grant).unwrap();
+            let grace = admitted(&core, grace_in(Some(&["platform-team"])));
+            let input = NewToken { name: "Backup script".into(), read_only: false, area_ids: None, expires_at: None, agent_id: None };
+            let value = create_token(&core, &grace, input).unwrap().output.value;
+            // Whether the Token reaches the Area; nothing if it lets nobody act.
+            let token_reaches = || principal_for_token(&core, &value).unwrap().map(|agent| reaches(&core, &agent, &area));
+
+            core.advance(30 * DAY - 1);
+            assert_eq!(token_reaches(), Some(true), "through the Group, as the provider said within the set time");
+            core.advance(1);
+            assert_eq!(token_reaches(), None, "what the provider said is too old to act on");
+
+            // The provider has taken her out of its group meanwhile.
+            admitted(&core, grace_in(Some(&[])));
+            assert_eq!(token_reaches(), Some(false));
+        }
+
+        #[test]
         fn a_token_without_the_claim_changes_nothing_and_an_empty_claim_takes_a_member_out_of_every_tied_group() {
             let (core, admin) = workspace();
             let platform = group_called(&core, &admin, "Platform", Some("platform-team"));
@@ -1047,6 +1199,346 @@ mod tests {
 
             assert_eq!(tie(&core, &admin, &platform, None).unwrap().provider_group, None);
             add_group_member(&core, &admin, membership(&platform, "member-grace")).unwrap();
+        }
+    }
+
+    mod tokens_need_a_recent_sign_in {
+        use super::*;
+        use crate::ops::agents::{create_agent, NewAgent};
+        use crate::ops::connections::{
+            answer_connection_request, exchange_code, refresh_connection, register_client, CodeExchange, ConnectionAnswer, GrantRefusal,
+            IssuedAccess, NewClient, RefreshExchange,
+        };
+        use crate::ops::tokens::{
+            create_token, list_members_tokens, list_tokens, principal_for_token, token_use, CreatedToken, NewToken, TokenUse, TokensOf,
+        };
+
+        const DAY: i64 = 24 * 60 * 60;
+        const STOPPED: &str = "This Token is stopped, because the Member it acts for last signed in to Turtle with Example ID more than 30 days ago. It works again as soon as they sign in to Turtle with Example ID.";
+
+        fn grace() -> ProviderIdentity {
+            person("subject-grace", "member-grace@example.org")
+        }
+
+        fn need_sign_in(core: &Core, admin: &Principal, days: Option<u32>) -> SignInSettings {
+            set_tokens_need_sign_in(core, admin, TokensNeedSignIn { days }).unwrap().output
+        }
+
+        /// A Workspace whose Tokens need a sign-in through the provider
+        /// every 30 days, with Ada, its Workspace Admin.
+        fn workspace() -> (TestCore, Principal) {
+            let core = with_provider();
+            let admin = ada(&core);
+            need_sign_in(&core, &admin, Some(30));
+            (core, admin)
+        }
+
+        fn token(core: &Core, owner: &Principal, name: &str) -> CreatedToken {
+            let input = NewToken { name: name.into(), read_only: false, area_ids: None, expires_at: None, agent_id: None };
+            create_token(core, owner, input).unwrap().output
+        }
+
+        fn works(core: &Core, token: &CreatedToken) -> bool {
+            principal_for_token(core, &token.value).unwrap().is_some()
+        }
+
+        fn stopped_message(core: &Core, value: &str) -> Option<String> {
+            match token_use(core, value).unwrap() {
+                TokenUse::Stopped(stopped) => Some(stopped.message()),
+                _ => None,
+            }
+        }
+
+        #[test]
+        fn a_token_works_within_the_time_is_refused_after_it_and_works_again_after_a_sign_in_through_the_provider() {
+            let (core, _) = workspace();
+            member(&core, "Grace", false);
+            let signed_in = admitted(&core, grace());
+            let made = token(&core, &signed_in, "Backup script");
+
+            core.advance(30 * DAY - 1);
+            assert!(works(&core, &made));
+            assert_eq!(made.token.stopped_since, None);
+
+            core.advance(1);
+            assert!(!works(&core, &made));
+            assert_eq!(stopped_message(&core, &made.value).as_deref(), Some(STOPPED), "the caller is told why and what to do");
+
+            core.advance(10 * DAY);
+            admitted(&core, grace());
+            assert!(works(&core, &made), "nothing was revoked");
+            core.advance(30 * DAY - 1);
+            assert!(works(&core, &made), "the time counts from the last sign-in");
+        }
+
+        #[test]
+        fn a_refused_use_is_not_remembered_as_the_tokens_last() {
+            let (core, _) = workspace();
+            member(&core, "Grace", false);
+            let signed_in = admitted(&core, grace());
+            let made = token(&core, &signed_in, "Backup script");
+
+            core.advance(30 * DAY);
+            assert!(!works(&core, &made));
+
+            let listed = list_tokens(&core, &signed_in, TokensOf::default()).unwrap().output.tokens;
+            assert_eq!(listed[0].last_used_at, None);
+        }
+
+        #[test]
+        fn while_nothing_is_set_no_token_ever_stops() {
+            let core = with_provider();
+            let admin = ada(&core);
+            member(&core, "Grace", false);
+            let signed_in = admitted(&core, grace());
+            let made = token(&core, &signed_in, "Backup script");
+            assert_eq!(get_sign_in_settings(&core, &admin, Nothing {}).unwrap().output.tokens_need_sign_in_days, None);
+
+            core.advance(5000 * DAY);
+            assert!(works(&core, &made));
+
+            // Set and taken back, it is as before.
+            assert_eq!(need_sign_in(&core, &admin, Some(30)).tokens_need_sign_in_days, Some(30));
+            assert!(!works(&core, &made));
+            assert_eq!(need_sign_in(&core, &admin, None).tokens_need_sign_in_days, None);
+            assert!(works(&core, &made));
+        }
+
+        #[test]
+        fn a_guests_tokens_never_stop_though_the_guest_is_linked_to_the_provider() {
+            let (core, _) = workspace();
+            guest(&core, "Gus");
+            let gus = admitted(&core, person("subject-gus", "guest-gus@example.org"));
+            assert!(who(&core, &gus).guest);
+            let made = token(&core, &gus, "Reader");
+
+            core.advance(5000 * DAY);
+            assert!(works(&core, &made));
+        }
+
+        #[test]
+        fn the_tokens_of_a_member_who_never_signed_in_through_the_provider_never_stop() {
+            let (core, _) = workspace();
+            let with_password = member(&core, "Grace", false);
+            let made = token(&core, &with_password, "Backup script");
+
+            core.advance(5000 * DAY);
+            assert!(works(&core, &made));
+            assert_eq!(list_tokens(&core, &with_password, TokensOf::default()).unwrap().output.tokens[0].stopped_since, None);
+        }
+
+        #[test]
+        fn a_standalone_agents_tokens_never_stop_though_a_linked_workspace_admin_made_them() {
+            let (core, _) = workspace();
+            let admin = admitted(&core, person("subject-ada", "ada@example.org"));
+            let agent = create_agent(&core, &admin, NewAgent { name: "Importer".into() }).unwrap().output;
+            let input = NewToken { name: "CI".into(), read_only: false, area_ids: None, expires_at: None, agent_id: Some(agent.id.clone()) };
+            let made = create_token(&core, &admin, input).unwrap().output;
+            let own = token(&core, &admin, "Ada's own");
+
+            core.advance(30 * DAY);
+            assert!(works(&core, &made));
+            assert!(!works(&core, &own));
+            // To list them she signs in with her password, which brings her own Tokens not back.
+            let with_password = sign_in(&core, &Principal::Anonymous, None, password("ada@example.org")).unwrap();
+            let SessionChange::Start(secret) = with_password.session else { panic!("no session") };
+            let admin = principal_for_session(&core, &secret).unwrap();
+            let listed = list_tokens(&core, &admin, TokensOf { agent_id: Some(agent.id) }).unwrap().output.tokens;
+            assert_eq!(listed[0].stopped_since, None);
+            assert!(!works(&core, &own));
+        }
+
+        #[test]
+        fn without_the_providers_settings_no_token_stops_and_with_them_back_it_does_again() {
+            let (mut core, admin) = workspace();
+            member(&core, "Grace", false);
+            let signed_in = admitted(&core, grace());
+            let made = token(&core, &signed_in, "Backup script");
+            core.advance(30 * DAY);
+            assert!(!works(&core, &made));
+            assert_eq!(tokens_need_sign_in_notice(&core).unwrap(), None);
+
+            core.core.set_identity_provider(None);
+            assert!(works(&core, &made));
+            assert_eq!(get_sign_in_settings(&core, &admin, Nothing {}).unwrap().output.tokens_need_sign_in_days, None);
+            assert!(tokens_need_sign_in_notice(&core).unwrap().is_some(), "whoever runs Turtle is told");
+            assert_eq!(list_tokens(&core, &signed_in, TokensOf::default()).unwrap().output.tokens[0].stopped_since, None);
+
+            core.core.set_identity_provider(Some(provider(false)));
+            assert!(!works(&core, &made));
+        }
+
+        #[test]
+        fn a_link_to_another_provider_than_the_one_set_up_stops_nothing() {
+            let (mut core, _) = workspace();
+            member(&core, "Grace", false);
+            let signed_in = admitted(&core, grace());
+            let made = token(&core, &signed_in, "Backup script");
+            core.advance(30 * DAY);
+            assert!(!works(&core, &made));
+
+            let other = ProviderSettings { issuer: "https://other.example.org".into(), ..provider(false) };
+            core.core.set_identity_provider(Some(other));
+            assert!(works(&core, &made), "she never signed in through this provider");
+        }
+
+        #[test]
+        fn the_member_and_a_workspace_admin_see_since_when_the_tokens_are_stopped() {
+            let (core, admin) = workspace();
+            member(&core, "Grace", false);
+            let ken = member(&core, "Ken", false);
+            let signed_in = admitted(&core, grace());
+            let linked_at = core.now();
+            token(&core, &signed_in, "Backup script");
+            token(&core, &signed_in, "Notes app");
+            token(&core, &ken, "Ken's script");
+
+            core.advance(31 * DAY);
+            let since = Some(linked_at + 30 * DAY);
+            let own = list_tokens(&core, &signed_in, TokensOf::default()).unwrap().output.tokens;
+            assert_eq!(own.iter().map(|token| token.stopped_since).collect::<Vec<_>>(), [since, since]);
+            assert_eq!(token(&core, &signed_in, "Made while stopped").token.stopped_since, since);
+
+            let all = list_members_tokens(&core, &admin, Nothing {}).unwrap().output.tokens;
+            let seen: Vec<(&str, Option<i64>)> = all.iter().map(|entry| (entry.member.name.as_str(), entry.token.stopped_since)).collect();
+            assert_eq!(seen, [("Grace", since), ("Grace", since), ("Grace", since), ("Ken", None)]);
+
+            admitted(&core, grace());
+            let own = list_tokens(&core, &signed_in, TokensOf::default()).unwrap().output.tokens;
+            assert!(own.iter().all(|token| token.stopped_since.is_none()));
+        }
+
+        #[test]
+        fn only_a_workspace_admin_sets_the_days_and_only_with_a_provider_and_a_sensible_number() {
+            let core = with_provider();
+            let admin = ada(&core);
+            let grace = member(&core, "Grace", false);
+            let days = |days| TokensNeedSignIn { days };
+
+            assert_eq!(set_tokens_need_sign_in(&core, &grace, days(Some(30))).unwrap_err().kind(), "not_permitted");
+            for wrong in [0, 3651] {
+                let refused = set_tokens_need_sign_in(&core, &admin, days(Some(wrong))).unwrap_err();
+                assert_eq!((refused.kind(), refused.message()), ("invalid_input", "Enter a number of days from 1 to 3650."));
+            }
+            assert_eq!(need_sign_in(&core, &admin, Some(1)).tokens_need_sign_in_days, Some(1));
+            assert_eq!(need_sign_in(&core, &admin, Some(3650)).tokens_need_sign_in_days, Some(3650));
+
+            let without = fresh();
+            let admin = ada(&without);
+            let refused = set_tokens_need_sign_in(&without, &admin, days(Some(30))).unwrap_err();
+            assert_eq!(refused.kind(), "conflict");
+            assert_eq!(refused.message(), "No Identity Provider is set up, so nobody can sign in through one to keep their Tokens working.");
+            // Turning it off needs no provider.
+            assert!(set_tokens_need_sign_in(&without, &admin, days(None)).is_ok());
+        }
+
+        #[test]
+        fn one_day_is_told_as_one_day() {
+            let core = with_provider();
+            let admin = ada(&core);
+            need_sign_in(&core, &admin, Some(1));
+            member(&core, "Grace", false);
+            let made = token(&core, &admitted(&core, grace()), "Backup script");
+            core.advance(DAY);
+            assert_eq!(
+                stopped_message(&core, &made.value).unwrap(),
+                "This Token is stopped, because the Member it acts for last signed in to Turtle with Example ID more than 1 day ago. It works again as soon as they sign in to Turtle with Example ID."
+            );
+        }
+
+        mod connected_apps {
+            use super::*;
+
+            const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
+            /// The worked example of RFC 7636, appendix B.
+            const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+            const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+
+            /// The workspace, offering OAuth, with Grace signed in through
+            /// the provider, and the ID of the app Claude.
+            fn workspace_with_claude() -> (TestCore, Principal, String) {
+                let (mut core, _) = workspace();
+                core.core.set_public_url(Some(crate::public_url::PublicUrl::parse("https://turtle.example.org").unwrap()));
+                member(&core, "Grace", false);
+                let signed_in = admitted(&core, grace());
+                let client = register_client(&core, NewClient { redirect_uris: vec![CALLBACK.into()], client_name: Some("Claude".into()) }).unwrap();
+                (core, signed_in, client.id)
+            }
+
+            /// The code Grace allows Claude to exchange.
+            fn allowed(core: &Core, signed_in: &Principal, client_id: &str) -> String {
+                let answer = ConnectionAnswer {
+                    client_id: client_id.into(),
+                    redirect_uri: Some(CALLBACK.into()),
+                    code_challenge: Some(CHALLENGE.into()),
+                    code_challenge_method: Some("S256".into()),
+                    state: None,
+                    scope: None,
+                    only_reading: false,
+                    area_ids: None,
+                    allow: true,
+                };
+                let redirect = answer_connection_request(core, signed_in, answer).unwrap().output.redirect_to;
+                redirect.split_once("code=").unwrap().1.to_string()
+            }
+
+            fn exchange(core: &Core, client_id: &str, code: &str) -> Result<IssuedAccess, GrantRefusal> {
+                let input = CodeExchange {
+                    code: code.into(),
+                    client_id: client_id.into(),
+                    redirect_uri: Some(CALLBACK.into()),
+                    code_verifier: VERIFIER.into(),
+                };
+                exchange_code(core, input)
+            }
+
+            fn refresh(core: &Core, client_id: &str, issued: &IssuedAccess) -> Result<IssuedAccess, GrantRefusal> {
+                refresh_connection(core, RefreshExchange { refresh_token: issued.refresh_token.clone(), client_id: client_id.into() })
+            }
+
+            fn told(refused: Result<IssuedAccess, GrantRefusal>) -> String {
+                match refused {
+                    Err(GrantRefusal::Stopped(stopped)) => stopped.message(),
+                    other => panic!("not refused as stopped: {other:?}"),
+                }
+            }
+
+            #[test]
+            fn a_connected_app_is_refused_after_the_time_cannot_renew_its_access_and_goes_on_after_a_sign_in() {
+                let (core, signed_in, client_id) = workspace_with_claude();
+                let issued = exchange(&core, &client_id, &allowed(&core, &signed_in, &client_id)).unwrap();
+                assert!(principal_for_token(&core, &issued.access_token).unwrap().is_some());
+
+                // A minute before the time is up it renews its access, which
+                // then would last an hour.
+                core.advance(30 * DAY - 60);
+                let issued = refresh(&core, &client_id, &issued).unwrap();
+                assert!(principal_for_token(&core, &issued.access_token).unwrap().is_some());
+
+                core.advance(60);
+                assert_eq!(stopped_message(&core, &issued.access_token).as_deref(), Some(STOPPED));
+                assert_eq!(told(refresh(&core, &client_id, &issued)), STOPPED);
+
+                admitted(&core, grace());
+                let renewed = refresh(&core, &client_id, &issued).expect("the refresh token was not used up by the refusal");
+                assert!(principal_for_token(&core, &renewed.access_token).unwrap().is_some());
+            }
+
+            #[test]
+            fn an_app_connected_while_the_tokens_are_stopped_is_told_so_and_connects_once_the_member_has_signed_in() {
+                let (core, signed_in, client_id) = workspace_with_claude();
+                core.advance(30 * DAY);
+                // Signed in with her password, which brings no Token back.
+                let with_password = Principal::Member { id: "member-grace".into(), workspace_admin: false, session: None, token: None };
+                let code = allowed(&core, &with_password, &client_id);
+
+                assert_eq!(told(exchange(&core, &client_id, &code)), STOPPED);
+                assert!(list_tokens(&core, &signed_in, TokensOf::default()).unwrap().output.tokens.is_empty(), "nothing was connected");
+
+                admitted(&core, grace());
+                let issued = exchange(&core, &client_id, &code).expect("the code was not used up by the refusal");
+                assert!(principal_for_token(&core, &issued.access_token).unwrap().is_some());
+            }
         }
     }
 

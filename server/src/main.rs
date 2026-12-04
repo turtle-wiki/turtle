@@ -186,6 +186,11 @@ async fn main() -> anyhow::Result<()> {
         Ok(None) => {}
         Err(error) => anyhow::bail!("cannot read how people sign in: {}", error.message()),
     }
+    match ops::identity_provider::tokens_need_sign_in_notice(&core) {
+        Ok(Some(notice)) => eprintln!("{notice}"),
+        Ok(None) => {}
+        Err(error) => anyhow::bail!("cannot read how people sign in: {}", error.message()),
+    }
     if public {
         match ops::areas::public_announcement(&core) {
             Ok(announcement) => println!("{announcement}"),

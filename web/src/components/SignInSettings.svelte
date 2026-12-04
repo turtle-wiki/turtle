@@ -2,17 +2,20 @@
   /*
    * How people sign in, for a Workspace Admin, once an Identity Provider is
    * set up: the email domains whose people become Members the first time
-   * they sign in through it, and whether Members may still use a password.
+   * they sign in through it, whether Members may still use a password, and
+   * after how long without a sign-in through it a Member's Tokens stop.
    */
   import { ask } from '../lib/confirm.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
+  import { wantedDays } from '../lib/signInSettings'
   import type { SignInSettings } from '../lib/operations.gen'
   import { session } from '../lib/session.svelte'
 
   let settings = $state.raw<SignInSettings | null>(null)
   let loadFailed = $state(false)
   let domains = $state('')
+  let days = $state('')
   let busy = $state(false)
   let error = $state<string | null>(null)
   let saved = $state(false)
@@ -24,6 +27,7 @@
   function show(found: SignInSettings) {
     settings = found
     domains = found.allowed_email_domains.join(', ')
+    days = found.tokens_need_sign_in_days?.toString() ?? ''
   }
 
   async function attempt(run: () => Promise<void>) {
@@ -62,6 +66,28 @@
       show(await call('set_member_password_sign_in', { on }))
       await session.load()
     })
+  }
+
+  async function setDays(event: SubmitEvent) {
+    event.preventDefault()
+    const wanted = wantedDays(days)
+    if (wanted === null) {
+      error = t('sign_in_settings.tokens_days_invalid')
+      return
+    }
+    const provider = settings?.identity_provider ?? ''
+    const sure = await ask({
+      title: t('sign_in_settings.tokens_set_title', { days: wanted }),
+      message: t('sign_in_settings.tokens_set_message', { provider }),
+      action: t('sign_in_settings.tokens_set'),
+      destructive: true,
+    })
+    if (!sure) return
+    await attempt(async () => show(await call('set_tokens_need_sign_in', { days: wanted })))
+  }
+
+  function neverStop() {
+    return attempt(async () => show(await call('set_tokens_need_sign_in', {})))
   }
 </script>
 
@@ -102,11 +128,41 @@
         </div>
       {/if}
     </div>
+    <form class="stack" onsubmit={setDays}>
+      <strong>{t('sign_in_settings.tokens_label')}</strong>
+      <small class="hint">
+        {settings.tokens_need_sign_in_days
+          ? t('sign_in_settings.tokens_on', { days: settings.tokens_need_sign_in_days, provider: name })
+          : t('sign_in_settings.tokens_off')}
+      </small>
+      <small class="hint">{t('sign_in_settings.tokens_hint', { provider: name })}</small>
+      <div class="controls">
+        <input
+          class="input days"
+          inputmode="numeric"
+          autocomplete="off"
+          aria-label={t('sign_in_settings.tokens_days_label', { provider: name })}
+          placeholder={t('sign_in_settings.tokens_days_placeholder')}
+          bind:value={days}
+        />
+        <span class="muted">{t('sign_in_settings.tokens_days_label', { provider: name })}</span>
+      </div>
+      <div class="controls">
+        <button type="submit" class="btn" disabled={busy}>{t('sign_in_settings.tokens_set')}</button>
+        {#if settings.tokens_need_sign_in_days}
+          <button type="button" class="btn" disabled={busy} onclick={neverStop}>{t('sign_in_settings.tokens_turn_off')}</button>
+        {/if}
+      </div>
+    </form>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   {/if}
 </section>
 
 <style>
+  .days {
+    width: calc(2 * var(--space-12));
+  }
+
   .error {
     margin: 0;
     color: var(--color-danger);

@@ -239,6 +239,9 @@ async fn token(State(core): State<Arc<Core>>, form: Result<Form<HashMap<String, 
         ),
         // Not invalid_grant: the grant is still good once it is on again.
         Ok(Err(GrantRefusal::TurnedOff)) => oauth_error(StatusCode::BAD_REQUEST, "unauthorized_client", TURNED_OFF),
+        // Not invalid_grant either: the grant is good again once the Member
+        // has signed in through the Identity Provider.
+        Ok(Err(GrantRefusal::Stopped(stopped))) => oauth_error(StatusCode::BAD_REQUEST, "unauthorized_client", &stopped.message()),
         Ok(Err(GrantRefusal::Failed(error))) => server_error(error),
         Err(error) => server_error(OpError::Internal(error.into())),
     }

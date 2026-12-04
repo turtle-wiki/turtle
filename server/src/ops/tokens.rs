@@ -3,6 +3,7 @@
 //! and the MCP endpoint, never with more access than their owner has.
 
 use super::accounts::{digest, random_hex, Nothing};
+use super::identity_provider::{stopped_tokens, StoppedTokens};
 use super::{agents, areas};
 use super::{Catalogue, Core, OpError, OpResult, Principal, TokenLimits};
 use rusqlite::{Connection, OptionalExtension};
@@ -85,6 +86,11 @@ pub struct TokenSummary {
     /// When it was last used, in seconds since the Unix epoch.
     pub last_used_at: Option<i64>,
     pub created_at: i64,
+    /// Since when it is stopped, in seconds since the Unix epoch, because
+    /// its Member has not signed in through the Identity Provider for as
+    /// long as the Workspace allows. It is not revoked: it works again once
+    /// they sign in through the provider. Absent while it works.
+    pub stopped_since: Option<i64>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -213,6 +219,11 @@ pub fn create_token(core: &Core, principal: &Principal, input: NewToken) -> OpRe
             rusqlite::params![id, area.id],
         )?;
     }
+    // A Token made while its Member's Tokens are stopped is stopped too.
+    let stopped_since = match &owner {
+        Owner::Member(member_id) => stopped_tokens(core, &transaction, member_id, now)?.map(|stopped| stopped.since),
+        Owner::Agent(_) => None,
+    };
     transaction.commit()?;
     let token = TokenSummary {
         id,
@@ -226,6 +237,7 @@ pub fn create_token(core: &Core, principal: &Principal, input: NewToken) -> OpRe
         expires_at: input.expires_at,
         last_used_at: None,
         created_at: now,
+        stopped_since,
     };
     Ok(CreatedToken { token, value }.into())
 }
@@ -251,9 +263,13 @@ pub fn list_tokens(core: &Core, principal: &Principal, input: TokensOf) -> OpRes
         "SELECT {SUMMARY_COLUMNS} FROM tokens WHERE {owner_column} = ?1 ORDER BY created_at DESC, id"
     ))?;
     let rows = statement.query_map([owner_id], read_summary)?.collect::<Result<Vec<_>, _>>()?;
+    let stopped_since = match &owner {
+        Owner::Member(member_id) => stopped_tokens(core, &db, member_id, core.now())?.map(|stopped| stopped.since),
+        Owner::Agent(_) => None,
+    };
     let mut tokens = Vec::new();
     for row in rows {
-        tokens.push(with_areas(&db, principal, row)?);
+        tokens.push(TokenSummary { stopped_since, ..with_areas(&db, principal, row)? });
     }
     Ok(TokenList { tokens }.into())
 }
@@ -270,13 +286,19 @@ pub fn list_members_tokens(core: &Core, principal: &Principal, _: Nothing) -> Op
     let rows = statement
         .query_map([], |row| Ok((read_summary(row)?, TokenOwner { id: row.get(8)?, name: row.get(9)? }, row.get::<_, bool>(10)?)))?
         .collect::<Result<Vec<_>, _>>()?;
-    let mut tokens = Vec::new();
+    let now = core.now();
+    let mut tokens: Vec<MembersToken> = Vec::new();
     for (row, member, workspace_admin) in rows {
         // The Areas are named as the Member sees them, since those are what
         // the Token reaches, even ones the Workspace Admin cannot read, such
         // as the Member's Personal Area.
         let owner = Principal::Member { id: member.id.clone(), workspace_admin, session: None, token: None };
-        tokens.push(MembersToken { member, token: with_areas(&db, &owner, row)? });
+        // A Member's Tokens follow each other, and stop together.
+        let stopped_since = match tokens.last() {
+            Some(last) if last.member.id == member.id => last.token.stopped_since,
+            _ => stopped_tokens(core, &db, &member.id, now)?.map(|stopped| stopped.since),
+        };
+        tokens.push(MembersToken { member, token: TokenSummary { stopped_since, ..with_areas(&db, &owner, row)? } });
     }
     Ok(MembersTokenList { tokens }.into())
 }
@@ -296,6 +318,7 @@ fn read_summary(row: &rusqlite::Row) -> rusqlite::Result<(TokenSummary, bool)> {
             expires_at: row.get(4)?,
             last_used_at: row.get(5)?,
             created_at: row.get(6)?,
+            stopped_since: None,
         },
         row.get::<_, bool>(3)?,
     ))
@@ -369,16 +392,41 @@ pub(crate) fn author_of(core: &Core, principal: &Principal) -> Result<crate::liv
     Ok(crate::live::Author::AgentForMember { member_id: member_id.clone(), agent })
 }
 
-/// Finds out who acts through a Token value, and with which limits: the
-/// Member who owns it, or the standalone Agent it is for. The value is the
-/// Token's own, or an access token of a connection an app was allowed
-/// (`connections`), which works for an hour. An unknown, expired or revoked
-/// Token, or one whose owner was deactivated, is nobody, and so is a
-/// connection while a Workspace Admin has turned connecting AI off. A use is
-/// remembered as the Token's last, to the minute.
+/// What a Token value lets its holder do.
+#[derive(Debug, PartialEq)]
+pub enum TokenUse {
+    /// Act as this caller.
+    Acts(Principal),
+    /// Nothing for now: the Token is good, but its Member's Tokens are
+    /// stopped until they sign in through the Identity Provider again.
+    Stopped(StoppedTokens),
+    /// Nothing: the Token is unknown, expired or revoked, its owner was
+    /// deactivated, or it is a connection while connecting AI is off.
+    Nobody,
+}
+
+/// Who acts through a Token value, for the tests that ask only that: nobody
+/// if the Token does not let anyone act now, whatever the reason.
+/// `token_use` tells the reasons apart.
+#[cfg(test)]
 pub fn principal_for_token(core: &Core, value: &str) -> Result<Option<Principal>, OpError> {
+    Ok(match token_use(core, value)? {
+        TokenUse::Acts(principal) => Some(principal),
+        TokenUse::Stopped(_) | TokenUse::Nobody => None,
+    })
+}
+
+/// What a Token value lets its holder do. The value is the Token's own, or
+/// an access token of a connection an app was allowed (`connections`),
+/// which works for an hour. An unknown, expired or revoked Token, or one
+/// whose owner was deactivated, is nobody, and so is a connection while a
+/// Workspace Admin has turned connecting AI off. A Member's Token is
+/// stopped while the Workspace wants a more recent sign-in through the
+/// Identity Provider than theirs. A use is remembered as the Token's last,
+/// to the minute; a refused one is not.
+pub fn token_use(core: &Core, value: &str) -> Result<TokenUse, OpError> {
     if !value.starts_with(VALUE_PREFIX) {
-        return Ok(None);
+        return Ok(TokenUse::Nobody);
     }
     let now = core.now();
     let db = core.db();
@@ -411,10 +459,15 @@ pub fn principal_for_token(core: &Core, value: &str) -> Result<Option<Principal>
         )
         .optional()?;
     let Some((token_id, read_only, all_areas, member_id, workspace_admin, agent_id, connected)) = found else {
-        return Ok(None);
+        return Ok(TokenUse::Nobody);
     };
     if connected && !super::connections::connecting_ai_on(&db)? {
-        return Ok(None);
+        return Ok(TokenUse::Nobody);
+    }
+    if let Some(member_id) = &member_id {
+        if let Some(stopped) = stopped_tokens(core, &db, member_id, now)? {
+            return Ok(TokenUse::Stopped(stopped));
+        }
     }
     let areas = if all_areas { None } else { Some(token_area_ids(&db, &token_id)?) };
     // An open editor checks its Token on every change, so a use is written
@@ -425,10 +478,10 @@ pub fn principal_for_token(core: &Core, value: &str) -> Result<Option<Principal>
         rusqlite::params![now, token_id, LAST_USE_PRECISION],
     )?;
     let token = TokenLimits { id: token_id, read_only, areas };
-    Ok(Some(match (member_id, agent_id) {
+    Ok(TokenUse::Acts(match (member_id, agent_id) {
         (Some(id), _) => Principal::Member { id, workspace_admin: workspace_admin.unwrap_or(false), session: None, token: Some(token) },
         (None, Some(id)) => Principal::Agent { id, token },
-        (None, None) => return Ok(None),
+        (None, None) => return Ok(TokenUse::Nobody),
     }))
 }
 
