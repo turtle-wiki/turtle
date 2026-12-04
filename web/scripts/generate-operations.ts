@@ -30,6 +30,7 @@ type Operation = {
   name: string
   description: string
   browser_only: boolean
+  changes: boolean
   input: Schema
   output: Schema
 }
@@ -137,6 +138,18 @@ export function generate(operations: Operation[]): string {
       `    output: ${outputs[index]}`,
       '  }',
     )
+  }
+  out.push('}', '')
+  out.push(
+    '/**',
+    ' * What the catalogue says of every operation besides its types: whether it',
+    ' * only makes sense in a browser, so MCP gives it no tool, and whether it',
+    ' * changes something, so a read-only Token cannot call it.',
+    ' */',
+    'export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; changes: boolean } } = {',
+  )
+  for (const operation of operations) {
+    out.push(`  ${operation.name}: { browser_only: ${operation.browser_only}, changes: ${operation.changes} },`)
   }
   out.push('}', '')
   return out.join('\n')

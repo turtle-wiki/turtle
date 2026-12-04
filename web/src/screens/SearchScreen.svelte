@@ -1,9 +1,16 @@
 <script lang="ts">
-  /* Every result for a query. The query lives in the address, so a search can be shared. */
+  /*
+   * Every result for a query. The query lives in the address, so a search can
+   * be shared. A leading > turns the field into the command palette, which
+   * stays out of the address.
+   */
+  import CommandList from '../components/CommandList.svelte'
   import SearchField from '../components/SearchField.svelte'
   import SearchResults from '../components/SearchResults.svelte'
   import { t } from '../lib/i18n.svelte'
+  import { commandFilter } from '../lib/commands'
   import { liveSearch } from '../lib/liveSearch.svelte'
+  import { commandPalette } from '../lib/palette.svelte'
   import { router } from '../lib/router.svelte'
   import { searchAddress } from '../lib/routes'
 
@@ -12,16 +19,34 @@
 
   let value = $state('')
 
-  // The field follows the address, as when going back, unless the address only says what was just typed.
+  const LIST = 'search-screen-commands'
+
+  const palette = commandPalette(
+    {
+      get value() {
+        return value
+      },
+      set(changed) {
+        value = changed
+      },
+    },
+    () => (document.activeElement as HTMLElement | null)?.blur(),
+  )
+
+  // The field follows the address, as when going back, unless the address only says what was just typed or the field is the palette.
   $effect(() => {
-    if (query !== value.trim()) value = query
+    if (!palette.active && query !== value.trim()) value = query
   })
 
   /** What is typed goes into the field and into the address in one step, so neither is ever behind the other. */
   function type(typed: string) {
     value = typed
-    router.rewrite(searchAddress(typed.trim()))
+    if (commandFilter(typed) === null && !palette.step) router.rewrite(searchAddress(typed.trim()))
   }
+
+  const markedOption = $derived(
+    palette.step?.kind === 'text' ? undefined : palette.groups.flatMap(group => group.options)[palette.marked],
+  )
 
   /** The most results the search operation returns for one query. */
   const MOST = 100
@@ -36,13 +61,34 @@
 <main>
   <SearchField
     bind:value={() => value, type}
+    placeholder={palette.step?.label ?? t('command_palette.search_every_area_placeholder')}
+    aria-label={palette.step?.label ?? (palette.active ? t('command_palette.commands') : t('search_field.search_every_area'))}
+    role={palette.active ? 'combobox' : undefined}
+    aria-expanded={palette.active ? true : undefined}
+    aria-controls={palette.active ? LIST : undefined}
+    aria-autocomplete={palette.active ? 'list' : undefined}
+    aria-activedescendant={palette.active && markedOption ? `${LIST}-${palette.marked}` : undefined}
+    oninput={() => palette.typed()}
     onkeydown={event => {
+      if (palette.keydown(event)) return
       // Not every browser clears a search field on Escape by itself.
       if (event.key === 'Escape') type('')
     }}
   />
 
-  {#if query.trim() && search.error}
+  {#if palette.active}
+    <div class="commands">
+      <CommandList
+        groups={palette.groups}
+        step={palette.step}
+        marked={palette.marked}
+        error={palette.error}
+        filter={palette.step ? value : value.slice(1)}
+        available={palette.available}
+        listbox={LIST}
+      />
+    </div>
+  {:else if query.trim() && search.error}
     <p class="count" role="alert">{search.error}</p>
   {:else if query.trim() && search.results}
     {@const results = search.results}
@@ -64,6 +110,10 @@
     max-width: calc(var(--width-text) + 2 * var(--space-6));
     margin: 0 auto;
     padding: var(--space-10) var(--space-6) var(--space-16);
+  }
+
+  .commands {
+    margin-top: var(--space-4);
   }
 
   .count {

@@ -238,3 +238,8 @@ _German_: Rolle (Lesen, Schreiben, Admin)
 The passage of a Page's content shown with a search result, with the words that matched highlighted. When only the file name of one of the Page's Attachments matched, that file name.
 _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
+
+**Command palette**:
+The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
+_Avoid_: Command bar, quick actions, launcher
+_German_: Befehlspalette
