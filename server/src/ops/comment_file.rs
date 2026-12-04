@@ -350,6 +350,390 @@ fn time_read(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mail::fake::FakeMailer;
+    use crate::ops::accounts::Nothing;
+    use crate::ops::areas::{create_area, NewArea};
+    use crate::ops::comments::{
+        add_comment, delete_comment, list_comments, list_waiting_threads, resolve_thread, CommentOfPage, CommentsOfPage, NamedAuthor,
+        NewComment, Thread, ThreadOfPage,
+    };
+    use crate::ops::content::{replace_page, NewContent};
+    use crate::ops::export::{export, ToExport};
+    use crate::ops::import::record::{undo_import, ImportToUndo};
+    use crate::ops::import::{import, Imported, ToImport, ZipGiven};
+    use crate::ops::permissions::{Holder, Role};
+    use crate::ops::testing::{fresh, fresh_with_mail, give_role, member};
+    use crate::ops::tree::{create_page, get_tree, Entry, NewEntry, NewPage, TreeOfArea};
+    use crate::ops::versions::Author;
+    use base64::engine::general_purpose::STANDARD as BASE64;
+    use base64::Engine;
+    use std::collections::BTreeMap;
+    use std::io::{Read, Write};
+
+    fn area(core: &Core, admin: &Principal, name: &str) -> String {
+        create_area(core, admin, NewArea { name: name.into() }).unwrap().output.id
+    }
+
+    fn page(core: &Core, writer: &Principal, area_id: &str, parent: Option<&str>, title: &str, markdown: &str) -> String {
+        let entry = NewEntry { area_id: area_id.into(), parent_id: parent.map(Into::into), title: title.into() };
+        create_page(core, writer, NewPage::with_markdown(entry, (!markdown.is_empty()).then(|| markdown.to_string()))).unwrap().output.id
+    }
+
+    fn comment(core: &Core, by: &Principal, page_id: &str, text: &str, thread_id: Option<&str>, quote: Option<&str>) -> Thread {
+        let input = NewComment {
+            page_id: page_id.into(),
+            text: text.into(),
+            thread_id: thread_id.map(Into::into),
+            quote: quote.map(Into::into),
+            ..NewComment::default()
+        };
+        add_comment(core, by, input).unwrap().output
+    }
+
+    fn exported(core: &Core, reader: &Principal, area_id: &str, comments: bool) -> String {
+        export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments }).unwrap().output.content
+    }
+
+    /// The files of a ZIP in base64, by path, each with its text; a directory with none.
+    fn unzip(zip: &str) -> BTreeMap<String, String> {
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(BASE64.decode(zip).unwrap())).unwrap();
+        let mut files = BTreeMap::new();
+        for index in 0..archive.len() {
+            let mut file = archive.by_index(index).unwrap();
+            let mut text = String::new();
+            file.read_to_string(&mut text).unwrap();
+            files.insert(file.name().unwrap().to_string(), text);
+        }
+        files
+    }
+
+    fn zip_of(files: &[(&str, &str)]) -> String {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (path, content) in files {
+            zip.start_file(*path, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(content.as_bytes()).unwrap();
+        }
+        BASE64.encode(zip.finish().unwrap().into_inner())
+    }
+
+    fn import_zip(core: &Core, writer: &Principal, area_id: &str, zip: String) -> Imported {
+        import(core, writer, ToImport { area_id: area_id.into(), parent_id: None, zip: ZipGiven::sent(zip) }).unwrap().output
+    }
+
+    fn threads(core: &Core, reader: &Principal, page_id: &str) -> Vec<Thread> {
+        list_comments(core, reader, CommentsOfPage { page_id: page_id.into(), include_resolved: true }).unwrap().output.threads
+    }
+
+    /// The Page at the top of the Area with this title.
+    fn titled(core: &Core, reader: &Principal, area_id: &str, title: &str) -> Entry {
+        let tree = get_tree(core, reader, TreeOfArea { area_id: area_id.into() }).unwrap().output.entries;
+        tree.into_iter().find(|entry| entry.title == title).unwrap()
+    }
+
+    /// Engineering as Grace, its Admin, set it up: the Page Deploy with a
+    /// Thread on a passage, resolved, and one about the whole Page with a
+    /// reply by Ken's Agent, and beneath it the Page Hosts with a Thread
+    /// whose first Comment is deleted.
+    struct Engineering {
+        grace: Principal,
+        ken: Principal,
+        area_id: String,
+        deploy: String,
+        hosts: String,
+    }
+
+    fn engineering(core: &crate::ops::testing::TestCore) -> Engineering {
+        let grace = member(core, "Grace", false);
+        let ken = member(core, "Ken", false);
+        let area_id = area(core, &grace, "Engineering");
+        give_role(core, &area_id, &ken, Role::Read);
+        let deploy = page(core, &grace, &area_id, None, "Deploy", "Run the *rollback* script, then check the hosts.");
+        let hosts = page(core, &grace, &area_id, Some(&deploy), "Hosts", "");
+        let on_passage = comment(core, &ken, &deploy, "Which script?", None, Some("rollback script"));
+        core.advance(60);
+        resolve_thread(core, &grace, ThreadOfPage { page_id: deploy.clone(), thread_id: on_passage.id }).unwrap();
+        core.advance(60);
+        let asked = comment(core, &grace, &deploy, &format!("[@Ken](turtle:member/member-ken), see [x](turtle:{hosts})."), None, None);
+        core.advance(60);
+        let claude = Principal::Member {
+            id: "member-ken".into(),
+            workspace_admin: false,
+            session: None,
+            token: Some(crate::ops::TokenLimits { id: "token-claude".into(), read_only: false, areas: None }),
+        };
+        core.db()
+            .execute(
+                "INSERT INTO tokens (id, member_id, name, secret_digest, read_only, all_areas, created_at)
+                 VALUES ('token-claude', 'member-ken', 'Claude', 'token-claude', 0, 1, 0)",
+                [],
+            )
+            .unwrap();
+        comment(core, &claude, &deploy, "Checked **all** of them.", Some(&asked.id), None);
+        let gone = comment(core, &grace, &hosts, "Old.", None, None);
+        comment(core, &ken, &hosts, "Still true.", Some(&gone.id), None);
+        delete_comment(core, &grace, CommentOfPage { page_id: hosts.clone(), comment_id: gone.comments[0].id.clone() }).unwrap();
+        Engineering { grace, ken, area_id, deploy, hosts }
+    }
+
+    #[test]
+    fn an_export_holds_comments_only_when_asked_for_and_then_those_of_the_pages_the_exporter_can_read() {
+        let core = fresh();
+        let Engineering { grace, ken, area_id, hosts, .. } = engineering(&core);
+
+        // Not asked for: as an Export was before there were Comments.
+        let plain = unzip(&exported(&core, &grace, &area_id, false));
+        assert_eq!(plain.keys().collect::<Vec<_>>(), ["Deploy.md", "Deploy/", "Deploy/Hosts.md"]);
+
+        let files = unzip(&exported(&core, &grace, &area_id, true));
+        assert_eq!(
+            files.keys().collect::<Vec<_>>(),
+            ["Deploy.md", "Deploy/", "Deploy/Hosts.md", "Deploy/Hosts/", "Deploy/Hosts/_comments.json", "Deploy/_comments.json"]
+        );
+        // The Pages' own files are the same either way: no Markdown holds a Comment.
+        assert_eq!((&files["Deploy.md"], &files["Deploy/Hosts.md"]), (&plain["Deploy.md"], &plain["Deploy/Hosts.md"]));
+        assert_eq!(
+            files["Deploy/_comments.json"],
+            r#"{
+  "format": 1,
+  "threads": [
+    {
+      "resolved_at": "2023-11-14T22:14:20Z",
+      "quote": "rollback script",
+      "comments": [
+        {
+          "written_at": "2023-11-14T22:13:20Z",
+          "author": {
+            "kind": "member",
+            "id": "member-ken",
+            "name": "Ken"
+          },
+          "markdown": "Which script?"
+        }
+      ]
+    },
+    {
+      "comments": [
+        {
+          "written_at": "2023-11-14T22:15:20Z",
+          "author": {
+            "kind": "member",
+            "id": "member-grace",
+            "name": "Grace"
+          },
+          "markdown": "[@Ken](turtle:member/member-ken), see [Hosts](<Hosts.md>)."
+        },
+        {
+          "written_at": "2023-11-14T22:16:20Z",
+          "author": {
+            "kind": "agent_for_member",
+            "name": "Claude",
+            "member_id": "member-ken",
+            "member_name": "Ken"
+          },
+          "markdown": "Checked **all** of them."
+        }
+      ]
+    }
+  ]
+}
+"#
+        );
+        let of_hosts: serde_json::Value = serde_json::from_str(&files["Deploy/Hosts/_comments.json"]).unwrap();
+        assert_eq!(
+            of_hosts["threads"][0]["comments"],
+            serde_json::json!([
+                {"written_at": "2023-11-14T22:16:20Z", "deleted": true},
+                {"written_at": "2023-11-14T22:16:20Z", "author": {"kind": "member", "id": "member-ken", "name": "Ken"}, "markdown": "Still true."},
+            ])
+        );
+
+        // Hosts gets Grants of its own, which leave Ken out: his Export has neither it nor its Comments.
+        let db = core.db();
+        crate::ops::permissions::set_own_grants(&db, &hosts, true).unwrap();
+        crate::ops::permissions::grant(&db, &hosts, &Holder::Member("member-grace".into()), Role::Admin).unwrap();
+        drop(db);
+        let files = unzip(&exported(&core, &ken, &area_id, true));
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["Deploy.md", "Deploy/", "Deploy/_comments.json"]);
+        assert!(files["Deploy/_comments.json"].contains(&format!("see [No access](turtle:{hosts}).")), "{}", files["Deploy/_comments.json"]);
+    }
+
+    #[test]
+    fn an_export_with_comments_imported_into_the_same_turtle_has_them_again_by_the_same_people() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let Engineering { grace, ken, area_id, deploy, .. } = engineering(&core);
+        let before = (mailer.sent().len(), list_waiting_threads(&core, &ken, Nothing {}).unwrap().output.threads.len());
+        let copy = area(&core, &grace, "Copy");
+        give_role(&core, &copy, &ken, Role::Read);
+
+        let imported = import_zip(&core, &grace, &copy, exported(&core, &grace, &area_id, true));
+
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+        let (new_deploy, new_hosts) = (&imported.entries[0], &imported.entries[0].children[0]);
+        assert_ne!(new_deploy.id, deploy, "the IDs are taken, so the copy has its own");
+        let (original, copied) = (threads(&core, &ken, &deploy), threads(&core, &ken, &new_deploy.id));
+        assert_eq!(copied.len(), 2);
+        for (original, copied) in original.iter().zip(&copied) {
+            assert_eq!(copied.resolved_at, original.resolved_at);
+            assert_eq!(copied.passage.as_ref().map(|passage| (&passage.quote, passage.in_page)), original.passage.as_ref().map(|passage| (&passage.quote, passage.in_page)));
+            for (original, copied) in original.comments.iter().zip(&copied.comments) {
+                assert_eq!((&copied.author, copied.written_at, &copied.named_author), (&original.author, original.written_at, &None));
+                assert_eq!((copied.may_delete, copied.deleted), (original.may_delete, original.deleted));
+            }
+        }
+        assert_eq!(copied[0].passage.as_ref().map(|passage| (passage.quote.as_str(), passage.in_page)), Some(("rollback script", true)));
+        assert_eq!(copied[0].comments[0].author, Some(Author::Member { id: "member-ken".into(), name: "Ken".into() }));
+        // A link to a Page of the Export leads to the Page the import created.
+        assert_eq!(
+            copied[1].comments[0].markdown,
+            format!("[@Ken](turtle:member/member-ken), see [Hosts](turtle:{}).\n", new_hosts.id)
+        );
+        assert_eq!(
+            copied[1].comments[1].author,
+            Some(Author::AgentForMember { name: "Claude".into(), member_id: "member-ken".into(), member_name: "Ken".into() })
+        );
+        let of_hosts = threads(&core, &ken, &new_hosts.id);
+        assert_eq!(of_hosts[0].comments.iter().map(|comment| comment.deleted).collect::<Vec<_>>(), [true, false]);
+
+        // The import mails nobody and makes no Thread wait for anyone, though a Comment mentions Ken and Grace wrote after him.
+        let waiting = |person: &Principal| list_waiting_threads(&core, person, Nothing {}).unwrap().output.threads.len();
+        assert_eq!((mailer.sent().len(), waiting(&ken)), before);
+        // A reply written now is like any other: it waits for whoever wrote in the Thread before.
+        comment(&core, &grace, &new_deploy.id, "Thanks.", Some(&copied[1].id), None);
+        assert_eq!((mailer.sent().len(), waiting(&ken)), (before.0 + 1, before.1 + 1));
+
+        // Undoing the import takes the Comments along with the Pages.
+        undo_import(&core, &grace, ImportToUndo { import_id: imported.import_id }).unwrap();
+        let gone = list_comments(&core, &grace, CommentsOfPage { page_id: new_deploy.id.clone(), include_resolved: true }).unwrap_err();
+        assert_eq!(gone.kind(), "not_found");
+        assert_eq!(waiting(&ken), before.1);
+    }
+
+    #[test]
+    fn in_an_empty_turtle_imported_comments_keep_their_authors_names_and_belong_to_nobody() {
+        let core = fresh();
+        let Engineering { grace, area_id, deploy, hosts, .. } = engineering(&core);
+        let zip = exported(&core, &grace, &area_id, true);
+
+        // Another Turtle, later.
+        let elsewhere = fresh();
+        elsewhere.advance(3600);
+        let ada = member(&elsewhere, "Ada", false);
+        let lin = member(&elsewhere, "Lin", false);
+        let copy = area(&elsewhere, &ada, "Copy");
+        give_role(&elsewhere, &copy, &lin, Role::Write);
+        let imported = import_zip(&elsewhere, &lin, &copy, zip);
+
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+        // Nothing has these IDs here, so the Pages keep them.
+        assert_eq!((&imported.entries[0].id, &imported.entries[0].children[0].id), (&deploy, &hosts));
+        let copied = threads(&elsewhere, &ada, &deploy);
+        assert_eq!(copied.len(), 2);
+        assert!(copied[0].resolved_at.is_some());
+        assert_eq!(copied[0].passage.as_ref().map(|passage| (passage.quote.as_str(), passage.in_page)), Some(("rollback script", true)));
+        let authors: Vec<_> = copied.iter().flat_map(|thread| &thread.comments).map(|comment| (&comment.author, comment.named_author.clone())).collect();
+        assert_eq!(
+            authors,
+            [
+                (&None, Some(NamedAuthor::Member { name: "Ken".into() })),
+                (&None, Some(NamedAuthor::Member { name: "Grace".into() })),
+                (&None, Some(NamedAuthor::AgentForMember { name: "Claude".into(), member_name: "Ken".into() })),
+            ]
+        );
+        // A Mention of someone who is not here names nobody, as in content.
+        assert_eq!(copied[1].comments[0].markdown, format!("[@](turtle:member/member-ken), see [Hosts](turtle:{hosts}).\n"));
+        // Nobody is the author, not even who imported them: an Admin of the Page may delete them.
+        let may_delete = |reader: &Principal| threads(&elsewhere, reader, &deploy).iter().flat_map(|thread| &thread.comments).all(|comment| comment.may_delete);
+        assert!(may_delete(&ada));
+        assert!(threads(&elsewhere, &lin, &deploy).iter().flat_map(|thread| &thread.comments).all(|comment| !comment.may_delete));
+        // Whoever can read the Page replies as to any Thread.
+        let replied = comment(&elsewhere, &lin, &deploy, "Noted.", Some(&copied[1].id), None);
+        assert_eq!(replied.comments.len(), 3);
+
+        // Exported again, the names are still there, now without an ID.
+        let again = unzip(&exported(&elsewhere, &ada, &copy, true));
+        let file: serde_json::Value = serde_json::from_str(&again["Deploy/_comments.json"]).unwrap();
+        assert_eq!(file["threads"][0]["comments"][0]["author"], serde_json::json!({"kind": "member", "name": "Ken"}));
+        assert_eq!(
+            file["threads"][1]["comments"][1]["author"],
+            serde_json::json!({"kind": "agent_for_member", "name": "Claude", "member_name": "Ken"})
+        );
+    }
+
+    #[test]
+    fn an_imported_passage_is_found_where_its_text_stands_once_and_is_otherwise_no_longer_in_the_page() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let thread = |quote: &str| format!(r#"{{"quote": "{quote}", "comments": [{{"written_at": "2026-12-04T12:13:14Z", "markdown": "Why?"}}]}}"#);
+        let comments = format!(r#"{{"format": 1, "threads": [{}, {}, {}, {}]}}"#, thread("the hosts"), thread("check"), thread("the firewall"), thread("check the hosts"));
+        let files = [("Deploy.md", "First check the **hosts**.\n\nThen check the logs.\n"), ("Deploy/_comments.json", comments.as_str())];
+
+        let imported = import_zip(&core, &grace, &area_id, zip_of(&files));
+
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+        let page_id = &imported.entries[0].id;
+        let passages: Vec<(String, bool)> = threads(&core, &grace, page_id).into_iter().map(|thread| thread.passage.map(|passage| (passage.quote, passage.in_page)).unwrap()).collect();
+        assert_eq!(
+            passages,
+            [("the hosts".to_string(), true), ("check".to_string(), false), ("the firewall".to_string(), false), ("check the hosts".to_string(), true)],
+            "once, more than once, not at all, and once across formatting"
+        );
+        // Where it stands, it keeps to its text while the Page is edited.
+        replace_page(&core, &grace, NewContent { page_id: page_id.clone(), markdown: "First check all the hosts again.\n".into() }).unwrap();
+        let found = threads(&core, &grace, page_id).remove(0).passage.unwrap();
+        assert_eq!((found.quote.as_str(), found.in_page), ("the hosts", true));
+        // An author the file does not name is nobody.
+        let first = &threads(&core, &grace, page_id)[0].comments[0];
+        assert_eq!((&first.author, &first.named_author, first.written_at), (&None, &None, 1_796_386_394));
+    }
+
+    #[test]
+    fn what_is_wrong_with_a_file_of_comments_is_told_and_the_rest_comes_in() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let threads_of_deploy = r##"{"format": 1, "threads": [
+            {"comments": [{"written_at": "2026-12-04T12:13:14Z", "markdown": "Fine."}]},
+            {"comments": [{"written_at": "last Friday", "markdown": "When?"}]},
+            {"comments": [{"written_at": "2026-12-04T12:13:14Z", "markdown": "# A heading"}]},
+            {"comments": [{"written_at": "2026-12-04T12:13:14Z", "deleted": true}]}
+        ]}"##;
+        let files = [
+            ("Deploy.md", "Check the hosts.\n"),
+            ("Deploy/_comments.json", threads_of_deploy),
+            ("Hosts.md", "All of them.\n"),
+            ("Hosts/_comments.json", "not JSON"),
+            ("Later.md", ""),
+            ("Later/_comments.json", r#"{"format": 2, "threads": [], "more": true}"#),
+            // In no Page's directory: a file like any other.
+            ("_comments.json", r#"{"format": 1, "threads": []}"#),
+        ];
+
+        let imported = import_zip(&core, &grace, &area_id, zip_of(&files));
+
+        let told: Vec<(&str, &str)> = imported.problems.iter().map(|problem| (problem.file.as_str(), problem.message.as_str())).collect();
+        assert_eq!(
+            told,
+            [
+                ("Deploy/_comments.json", "A Thread in it was left out: \u{201c}last Friday\u{201d} is not a time such as 2026-12-04T12:13:14Z."),
+                ("Hosts/_comments.json", "It is not a file of Comments as Turtle exports them, so the Comments of its Page were left out."),
+                (
+                    "Later/_comments.json",
+                    "It was written by a newer Turtle than this one, so the Comments of its Page were left out. Update Turtle and import again."
+                ),
+                (
+                    "Deploy/_comments.json",
+                    "A Thread in it was left out: A Comment holds running text in paragraphs, with links and Mentions. Leave out headings, lists, quotes, tables, code blocks, images and Attachments."
+                ),
+                ("_comments.json", "It is not Markdown, no Page links to it and it is in no Page's _attachments directory, so it was left out."),
+            ]
+        );
+        let deploy = titled(&core, &grace, &area_id, "Deploy");
+        let kept = threads(&core, &grace, &deploy.id);
+        assert_eq!(kept.iter().map(|thread| thread.comments[0].markdown.as_str()).collect::<Vec<_>>(), ["Fine.\n"]);
+        assert!(threads(&core, &grace, &titled(&core, &grace, &area_id, "Hosts").id).is_empty());
+        assert!(threads(&core, &grace, &titled(&core, &grace, &area_id, "Later").id).is_empty());
+    }
 
     #[test]
     fn a_time_is_written_in_utc_and_read_back_and_anything_else_is_no_time() {
