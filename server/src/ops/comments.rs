@@ -304,7 +304,7 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
     drop(db);
     let passages = passages_of(core, &input.page_id)?;
     let written = thread(&core.db(), principal, role, &thread_id, None, &passages)?;
-    core.live().comments_changed(&input.page_id);
+    comments_changed(core, &input.page_id);
     tell_the_people_concerned(core, &input.page_id, &comment_id);
     Ok(written.into())
 }
@@ -342,7 +342,7 @@ fn set_resolved(core: &Core, principal: &Principal, input: ThreadOfPage, resolve
     drop(db);
     let passages = passages_of(core, &input.page_id)?;
     let changed = thread(&core.db(), principal, role, &input.thread_id, resolved_at, &passages)?;
-    core.live().comments_changed(&input.page_id);
+    comments_changed(core, &input.page_id);
     Ok(changed.into())
 }
 
@@ -395,8 +395,42 @@ pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) 
     )?;
     transaction.commit()?;
     drop(db);
-    core.live().comments_changed(&input.page_id);
+    comments_changed(core, &input.page_id);
     Ok(().into())
+}
+
+/// What follows every change to a Page's Comments: whoever has the Page open
+/// is told, and its Backlinks learn of the Page links that came or went.
+fn comments_changed(core: &Core, page_id: &str) {
+    core.live().comments_changed(page_id);
+    core.page_changed(page_id);
+}
+
+/// Whether the principal reads the Comments of the Pages they can read:
+/// everyone with an account, and nobody without one.
+pub(super) fn readable_by(principal: &Principal) -> bool {
+    areas::signed_in(principal).is_ok()
+}
+
+/// The Pages the Comments of a Page link to, each once, as they count for
+/// Backlinks: those of open Threads, since a resolved Thread is out of the
+/// way and its links with it, and no deleted Comment's.
+pub(super) fn linked_pages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<String>> {
+    let mut statement = db.prepare(
+        "SELECT comments.markdown
+         FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+         WHERE comment_threads.page_id = ?1 AND comment_threads.resolved_at IS NULL AND comments.deleted_at IS NULL
+         ORDER BY comments.written_at, comments.rowid",
+    )?;
+    let mut linked: Vec<String> = Vec::new();
+    for markdown in statement.query_map([page_id], |row| row.get::<_, String>(0))? {
+        for linked_page in crate::model::linked_pages(&crate::markdown::from_markdown(&markdown?)) {
+            if !linked.contains(&linked_page) {
+                linked.push(linked_page);
+            }
+        }
+    }
+    Ok(linked)
 }
 
 pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> OpResult<WaitingThreads> {

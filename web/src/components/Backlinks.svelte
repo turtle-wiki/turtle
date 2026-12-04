@@ -42,6 +42,9 @@
           {#if backlink.areaName}
             <span class="hint">{backlink.areaName}</span>
           {/if}
+          {#if backlink.inComment}
+            <span class="hint">{t('backlinks.in_comment')}</span>
+          {/if}
         </li>
       {/each}
     </ul>
