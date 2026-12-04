@@ -1,0 +1,1266 @@
+//! Comments on a Page, at its end: Threads of a Comment and its replies, one
+//! level deep, which can be resolved and reopened. A Comment is not content
+//! (ADR-0006): no Version, Markdown, Export or Share Link holds it, and
+//! nobody reading without an account sees it. A Mention in a Comment reaches
+//! the person: by mail when Turtle sends mail, and on their start screen.
+
+use super::accounts::{self, InterfaceLanguage, Nothing};
+use super::links::NO_ACCESS;
+use super::permissions::{self, Role};
+use super::tree::{self, Kind};
+use super::versions::{stored_author, Author};
+use super::{areas, members, profiles, tokens};
+use super::{may_change, Catalogue, Core, OpError, OpResult, Principal};
+use crate::i18n;
+use crate::mail::Mail;
+use crate::markdown::Linked;
+use crate::model::{Block, Inline};
+use rusqlite::{Connection, OptionalExtension};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+pub(super) fn register(catalogue: &mut Catalogue) {
+    catalogue
+        .add(
+            "list_comments",
+            "Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role.",
+            list_comments,
+        )
+        .changes = false;
+    catalogue.add(
+        "add_comment",
+        "Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role.",
+        add_comment,
+    );
+    catalogue.add(
+        "resolve_thread",
+        "Resolves a Thread of a Page once what it raised is settled; it stays, out of the way. Whoever started it can, and anyone with the Write Role on the Page.",
+        resolve_thread,
+    );
+    catalogue.add(
+        "reopen_thread",
+        "Reopens a resolved Thread of a Page. Whoever started it can, and anyone with the Write Role on the Page.",
+        reopen_thread,
+    );
+    catalogue.add(
+        "delete_comment",
+        "Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited.",
+        delete_comment,
+    );
+    catalogue
+        .add(
+            "list_waiting_threads",
+            "Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read.",
+            list_waiting_threads,
+        )
+        .changes = false;
+}
+
+/// The longest Comment, generous for a few paragraphs.
+const MAX_COMMENT_LENGTH: usize = 10_000;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CommentsOfPage {
+    pub page_id: String,
+    /// Whether to list the resolved Threads too. False when left out.
+    #[serde(default)]
+    pub include_resolved: bool,
+}
+
+/// The Comments on a Page.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PageComments {
+    /// The oldest first.
+    pub threads: Vec<Thread>,
+    /// How many resolved Threads were left out.
+    pub resolved_left_out: u32,
+}
+
+/// A Comment and the replies to it.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Thread {
+    pub id: String,
+    /// When it was resolved, in seconds since the Unix epoch; none while it is open.
+    pub resolved_at: Option<i64>,
+    /// Whether the caller may resolve and reopen it.
+    pub may_resolve: bool,
+    /// The Comment that started it first, then the replies in the order they were written.
+    pub comments: Vec<Comment>,
+}
+
+/// One Comment, as the caller is shown it.
+#[derive(Debug, Clone, Serialize, JsonSchema)]
+pub struct Comment {
+    pub id: String,
+    /// Seconds since the Unix epoch.
+    pub written_at: i64,
+    /// Who wrote it: a Member or Guest, an Agent acting for one, or a
+    /// standalone Agent. None once it is deleted or its author was removed.
+    pub author: Option<Author>,
+    /// Deleted while replies follow it: it has neither text nor author.
+    pub deleted: bool,
+    /// The text as Markdown, each Page link with the title the caller may
+    /// see and each Mention with the person's current name.
+    pub markdown: String,
+    /// The same text in paragraphs of pieces, for showing it.
+    pub paragraphs: Vec<Vec<Piece>>,
+    /// Whether the caller may delete it.
+    pub may_delete: bool,
+}
+
+/// A piece of a Comment's running text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Piece {
+    Text {
+        text: String,
+        bold: bool,
+        italic: bool,
+        strike: bool,
+        code: bool,
+        /// The address it links to, if any.
+        link: Option<String>,
+    },
+    /// A link to a Page, with its title; none for a Page the caller may not read.
+    PageLink { page_id: String, title: Option<String> },
+    /// A Mention, with the person's current name; none for an ID that names nobody.
+    Mention { person_id: String, name: Option<String> },
+    /// A line break within the paragraph.
+    Break,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct NewComment {
+    pub page_id: String,
+    /// Running text as Markdown, in paragraphs: bold, italic, code, links,
+    /// Page links (`[title](turtle:<Page ID>)`) and Mentions
+    /// (`[@Name](turtle:member/<ID>)`). No headings, lists, quotes, tables,
+    /// code blocks, images or Attachments. At most 10000 characters.
+    pub text: String,
+    /// The Thread it replies to; it starts a Thread of its own when left out.
+    #[serde(default)]
+    pub thread_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct ThreadOfPage {
+    pub page_id: String,
+    pub thread_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct CommentOfPage {
+    pub page_id: String,
+    pub comment_id: String,
+}
+
+/// The Threads that wait for the caller.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaitingThreads {
+    /// The one most recently written in first.
+    pub threads: Vec<WaitingThread>,
+}
+
+/// A Thread that waits for the caller, with the newest Comment that does.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct WaitingThread {
+    pub page_id: String,
+    pub page_title: String,
+    pub thread_id: String,
+    /// The newest Comment written after the caller's last, or mentioning them.
+    pub comment: Comment,
+}
+
+pub fn list_comments(core: &Core, principal: &Principal, input: CommentsOfPage) -> OpResult<PageComments> {
+    areas::signed_in(principal)?;
+    let db = core.db();
+    let role = readable_page(&db, principal, &input.page_id)?.role;
+    let mut threads = Vec::new();
+    let mut resolved_left_out = 0;
+    for (thread_id, resolved_at) in threads_of(&db, &input.page_id)? {
+        if resolved_at.is_some() && !input.include_resolved {
+            resolved_left_out += 1;
+            continue;
+        }
+        threads.push(thread(&db, principal, role, &thread_id, resolved_at)?);
+    }
+    Ok(PageComments { threads, resolved_left_out }.into())
+}
+
+pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpResult<Thread> {
+    may_change(principal)?;
+    // Refuses nobody signed in before anything is looked up.
+    let author = tokens::author_of(core, principal)?;
+    let db = core.db();
+    let role = readable_page(&db, principal, &input.page_id)?.role;
+    // The Page is checked before the text, so an unreadable one stays hidden
+    // whatever is sent.
+    let blocks = valid_text(&input.text)?;
+    let now = core.now();
+    let transaction = db.unchecked_transaction()?;
+    let thread_id = match &input.thread_id {
+        Some(thread_id) => {
+            thread_on_page(&transaction, &input.page_id, thread_id)?;
+            // Replying to a resolved Thread raises it again.
+            transaction.execute("UPDATE comment_threads SET resolved_at = NULL WHERE id = ?1", [thread_id])?;
+            thread_id.clone()
+        }
+        None => {
+            let thread_id = accounts::random_hex(16)?;
+            transaction.execute(
+                "INSERT INTO comment_threads (id, page_id, started_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![thread_id, input.page_id, now],
+            )?;
+            thread_id
+        }
+    };
+    let comment_id = accounts::random_hex(16)?;
+    let (member_id, agent_id, agent) = author.stored();
+    transaction.execute(
+        "INSERT INTO comments (id, thread_id, markdown, written_at, member_id, agent_id, agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        rusqlite::params![comment_id, thread_id, crate::markdown::to_markdown(&blocks), now, member_id, agent_id, agent],
+    )?;
+    for person_id in crate::model::mentioned_people(&blocks) {
+        transaction.execute(
+            "INSERT INTO comment_mentions (comment_id, person_id) VALUES (?1, ?2)",
+            rusqlite::params![comment_id, person_id],
+        )?;
+    }
+    transaction.commit()?;
+    let written = thread(&db, principal, role, &thread_id, None)?;
+    drop(db);
+    core.live().comments_changed(&input.page_id);
+    tell_the_people_concerned(core, &input.page_id, &comment_id);
+    Ok(written.into())
+}
+
+pub fn resolve_thread(core: &Core, principal: &Principal, input: ThreadOfPage) -> OpResult<Thread> {
+    set_resolved(core, principal, input, true)
+}
+
+pub fn reopen_thread(core: &Core, principal: &Principal, input: ThreadOfPage) -> OpResult<Thread> {
+    set_resolved(core, principal, input, false)
+}
+
+fn set_resolved(core: &Core, principal: &Principal, input: ThreadOfPage, resolved: bool) -> OpResult<Thread> {
+    may_change(principal)?;
+    areas::signed_in(principal)?;
+    let db = core.db();
+    let role = readable_page(&db, principal, &input.page_id)?.role;
+    thread_on_page(&db, &input.page_id, &input.thread_id)?;
+    if !may_resolve(&db, principal, role, &input.thread_id)? {
+        return Err(OpError::NotPermitted(if resolved {
+            "Only whoever started the Thread, or someone with the Write Role on the Page, can resolve it.".into()
+        } else {
+            "Only whoever started the Thread, or someone with the Write Role on the Page, can reopen it.".into()
+        }));
+    }
+    let resolved_at = resolved.then(|| core.now());
+    // Resolving a resolved Thread keeps when it was first resolved.
+    db.execute(
+        "UPDATE comment_threads SET resolved_at = CASE WHEN ?1 IS NULL THEN NULL ELSE coalesce(resolved_at, ?1) END
+         WHERE id = ?2",
+        rusqlite::params![resolved_at, input.thread_id],
+    )?;
+    let resolved_at: Option<i64> =
+        db.query_row("SELECT resolved_at FROM comment_threads WHERE id = ?1", [&input.thread_id], |row| row.get(0))?;
+    let changed = thread(&db, principal, role, &input.thread_id, resolved_at)?;
+    drop(db);
+    core.live().comments_changed(&input.page_id);
+    Ok(changed.into())
+}
+
+pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) -> OpResult<()> {
+    may_change(principal)?;
+    areas::signed_in(principal)?;
+    let db = core.db();
+    let role = readable_page(&db, principal, &input.page_id)?.role;
+    let found: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT comments.thread_id, comments.member_id, comments.agent_id
+             FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+             WHERE comments.id = ?1 AND comment_threads.page_id = ?2 AND comments.deleted_at IS NULL",
+            rusqlite::params![input.comment_id, input.page_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (thread_id, member_id, agent_id) = found.ok_or_else(no_such_comment)?;
+    if role < Role::Admin && !same_person(principal, member_id.as_deref(), agent_id.as_deref()) {
+        return Err(OpError::NotPermitted(
+            "Only whoever wrote the Comment, or an Admin of the Page, can delete it.".into(),
+        ));
+    }
+    let transaction = db.unchecked_transaction()?;
+    let first: String = transaction.query_row(
+        "SELECT id FROM comments WHERE thread_id = ?1 ORDER BY written_at, rowid LIMIT 1",
+        [&thread_id],
+        |row| row.get(0),
+    )?;
+    let replies_follow: bool = transaction.query_row(
+        "SELECT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?1 AND id != ?2 AND deleted_at IS NULL)",
+        rusqlite::params![thread_id, input.comment_id],
+        |row| row.get(0),
+    )?;
+    if first == input.comment_id && replies_follow {
+        // The replies keep their place under a line saying it was deleted.
+        transaction.execute(
+            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', deleted_at = ?1
+             WHERE id = ?2",
+            rusqlite::params![core.now(), input.comment_id],
+        )?;
+        transaction.execute("DELETE FROM comment_mentions WHERE comment_id = ?1", [&input.comment_id])?;
+    } else {
+        transaction.execute("DELETE FROM comments WHERE id = ?1", [&input.comment_id])?;
+    }
+    transaction.execute(
+        "DELETE FROM comment_threads WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM comments WHERE thread_id = ?1 AND deleted_at IS NULL)",
+        [&thread_id],
+    )?;
+    transaction.commit()?;
+    drop(db);
+    core.live().comments_changed(&input.page_id);
+    Ok(().into())
+}
+
+pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> OpResult<WaitingThreads> {
+    areas::signed_in(principal)?;
+    // A standalone Agent is never mentioned and is mailed nothing.
+    let Principal::Member { id: me, .. } = principal else {
+        return Ok(WaitingThreads { threads: Vec::new() }.into());
+    };
+    let db = core.db();
+    let mut statement = db.prepare(
+        "SELECT DISTINCT comment_threads.id, comment_threads.page_id, nodes.title
+         FROM comment_threads
+         JOIN nodes ON nodes.id = comment_threads.page_id
+         JOIN comments ON comments.thread_id = comment_threads.id
+         LEFT JOIN comment_mentions ON comment_mentions.comment_id = comments.id
+         WHERE comment_threads.resolved_at IS NULL
+           AND (comments.member_id = ?1 OR comment_mentions.person_id = ?1)",
+    )?;
+    let candidates = statement
+        .query_map([me], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mentioning_me: HashSet<String> = db
+        .prepare("SELECT comment_id FROM comment_mentions WHERE person_id = ?1")?
+        .query_map([me], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut waiting = Vec::new();
+    for (thread_id, page_id, page_title) in candidates {
+        // Asked of each Page as it is now: access may have gone since.
+        let Some(role) = permissions::role_on(&db, principal, &page_id)? else { continue };
+        let comments = stored_comments(&db, &thread_id)?;
+        let last_own = comments.iter().rposition(|comment| !comment.deleted && comment.member_id.as_deref() == Some(me.as_str()));
+        let after = last_own.map_or(0, |own| own + 1);
+        let newest = comments[after..].iter().rev().find(|comment| {
+            !comment.deleted
+                && comment.member_id.as_deref() != Some(me.as_str())
+                && (last_own.is_some() || mentioning_me.contains(&comment.id))
+        });
+        if let Some(newest) = newest {
+            let comment = shown(&db, principal, role, newest)?;
+            waiting.push(WaitingThread { page_id, page_title, thread_id, comment });
+        }
+    }
+    waiting.sort_by_key(|waiting| std::cmp::Reverse(waiting.comment.written_at));
+    Ok(WaitingThreads { threads: waiting }.into())
+}
+
+/// A Page the principal can read; one they cannot is not found.
+fn readable_page(db: &Connection, principal: &Principal, page_id: &str) -> Result<tree::ReadableEntry, OpError> {
+    tree::readable_entry(db, principal, page_id, Some(Kind::Page))
+}
+
+/// Fails unless the Thread is one of the Page's.
+fn thread_on_page(db: &Connection, page_id: &str, thread_id: &str) -> Result<(), OpError> {
+    let found: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM comment_threads WHERE id = ?1 AND page_id = ?2)",
+        rusqlite::params![thread_id, page_id],
+        |row| row.get(0),
+    )?;
+    if found {
+        Ok(())
+    } else {
+        Err(OpError::NotFound("There is no such Thread on this Page.".into()))
+    }
+}
+
+fn no_such_comment() -> OpError {
+    OpError::NotFound("There is no such Comment on this Page.".into())
+}
+
+/// The Threads of a Page with when each was resolved, the oldest first.
+fn threads_of(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<(String, Option<i64>)>> {
+    let mut statement =
+        db.prepare("SELECT id, resolved_at FROM comment_threads WHERE page_id = ?1 ORDER BY started_at, rowid")?;
+    let threads = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    threads.collect()
+}
+
+/// A Comment as it is stored.
+struct Stored {
+    id: String,
+    markdown: String,
+    written_at: i64,
+    deleted: bool,
+    member_id: Option<String>,
+    agent_id: Option<String>,
+    author: Option<Author>,
+}
+
+/// The Comments of a Thread in the order they were written.
+fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Stored>> {
+    let mut statement = db.prepare(
+        "SELECT comments.id, comments.markdown, comments.written_at, comments.deleted_at IS NOT NULL,
+                comments.member_id, comments.agent_id,
+                members.id, members.name, comments.agent, agents.id, agents.name
+         FROM comments
+         LEFT JOIN members ON members.id = comments.member_id
+         LEFT JOIN agents ON agents.id = comments.agent_id
+         WHERE comments.thread_id = ?1
+         ORDER BY comments.written_at, comments.rowid",
+    )?;
+    let comments = statement.query_map([thread_id], |row| {
+        Ok(Stored {
+            id: row.get(0)?,
+            markdown: row.get(1)?,
+            written_at: row.get(2)?,
+            deleted: row.get(3)?,
+            member_id: row.get(4)?,
+            agent_id: row.get(5)?,
+            author: stored_author(row, 6)?,
+        })
+    })?;
+    comments.collect()
+}
+
+/// A Thread as the principal, holding `role` on its Page, is shown it.
+fn thread(db: &Connection, principal: &Principal, role: Role, thread_id: &str, resolved_at: Option<i64>) -> Result<Thread, OpError> {
+    let comments = stored_comments(db, thread_id)?
+        .iter()
+        .map(|comment| shown(db, principal, role, comment))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Thread {
+        id: thread_id.to_string(),
+        resolved_at,
+        may_resolve: may_resolve(db, principal, role, thread_id)?,
+        comments,
+    })
+}
+
+/// Whether the principal, holding `role` on the Page, may resolve and reopen
+/// the Thread. Through a read-only Token nobody may.
+fn may_resolve(db: &Connection, principal: &Principal, role: Role, thread_id: &str) -> rusqlite::Result<bool> {
+    if may_change(principal).is_err() {
+        return Ok(false);
+    }
+    if role >= Role::Write {
+        return Ok(true);
+    }
+    let starter: Option<(Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT member_id, agent_id FROM comments WHERE thread_id = ?1 ORDER BY written_at, rowid LIMIT 1",
+            [thread_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(starter.is_some_and(|(member_id, agent_id)| same_person(principal, member_id.as_deref(), agent_id.as_deref())))
+}
+
+/// Whether the principal is who wrote a Comment: the same Member or Guest,
+/// themself or through an Agent acting for them, or the same standalone Agent.
+fn same_person(principal: &Principal, member_id: Option<&str>, agent_id: Option<&str>) -> bool {
+    match principal {
+        Principal::Member { id, .. } => member_id == Some(id.as_str()),
+        Principal::Agent { id, .. } => agent_id == Some(id.as_str()),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => false,
+    }
+}
+
+/// A stored Comment as the principal, holding `role` on its Page, is shown it.
+fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -> Result<Comment, OpError> {
+    if comment.deleted {
+        return Ok(Comment {
+            id: comment.id.clone(),
+            written_at: comment.written_at,
+            author: None,
+            deleted: true,
+            markdown: String::new(),
+            paragraphs: Vec::new(),
+            may_delete: false,
+        });
+    }
+    let blocks = crate::markdown::from_markdown(&comment.markdown);
+    Ok(Comment {
+        id: comment.id.clone(),
+        written_at: comment.written_at,
+        author: comment.author.clone(),
+        deleted: false,
+        markdown: markdown_for(db, principal, &blocks)?,
+        paragraphs: paragraphs(db, principal, &blocks)?,
+        may_delete: may_change(principal).is_ok()
+            && (role == Role::Admin || same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref())),
+    })
+}
+
+/// The Markdown of a Comment as `reader` sees it: a Page link with the title
+/// they may see or NO_ACCESS, a Mention with the person's current name, as
+/// in content (`links.rs`).
+fn markdown_for(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite::Result<String> {
+    let titles: std::collections::HashMap<String, String> = crate::model::linked_pages(blocks)
+        .into_iter()
+        .map(|page_id| {
+            let title = super::links::readable_title(db, reader, &page_id)?.unwrap_or_else(|| NO_ACCESS.into());
+            Ok((page_id, title))
+        })
+        .collect::<rusqlite::Result<_>>()?;
+    let names: std::collections::HashMap<String, String> = crate::model::mentioned_people(blocks)
+        .into_iter()
+        .filter_map(|person_id| profiles::name_of(db, &person_id).map(|name| name.map(|name| (person_id, name))).transpose())
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(crate::markdown::to_markdown_with_link_texts(blocks, &|linked| match linked {
+        Linked::Page(page_id) => titles.get(page_id).cloned(),
+        Linked::Person(person_id) => names.get(person_id).cloned(),
+    }))
+}
+
+/// The paragraphs of a Comment in pieces, as `reader` is shown them.
+fn paragraphs(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite::Result<Vec<Vec<Piece>>> {
+    let mut paragraphs = Vec::new();
+    for block in blocks {
+        let Block::Paragraph(content) = block else { continue };
+        let mut pieces = Vec::new();
+        for inline in content {
+            pieces.push(match inline {
+                Inline::Text { text, marks } => Piece::Text {
+                    text: text.clone(),
+                    bold: marks.bold,
+                    italic: marks.italic,
+                    strike: marks.strike,
+                    code: marks.code,
+                    link: marks.link.clone(),
+                },
+                Inline::HardBreak => Piece::Break,
+                Inline::PageLink { page_id } => Piece::PageLink {
+                    page_id: page_id.clone(),
+                    title: super::links::readable_title(db, reader, page_id)?,
+                },
+                Inline::Mention { person_id } => {
+                    Piece::Mention { person_id: person_id.clone(), name: profiles::name_of(db, person_id)? }
+                }
+                // Refused when the Comment was written.
+                Inline::Image { .. } | Inline::UnknownDirective { .. } | Inline::Status { .. } => continue,
+            });
+        }
+        paragraphs.push(pieces);
+    }
+    Ok(paragraphs)
+}
+
+/// The text of a Comment as content, refused when it is blank, too long or
+/// more than running text in paragraphs.
+fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
+    if text.chars().count() > MAX_COMMENT_LENGTH {
+        return Err(OpError::InvalidInput(format!(
+            "Keep a Comment to at most {MAX_COMMENT_LENGTH} characters."
+        )));
+    }
+    let blocks = crate::markdown::from_markdown(text.trim());
+    if blocks.is_empty() {
+        return Err(OpError::InvalidInput("Write the text of the Comment.".into()));
+    }
+    let running_text = blocks.iter().all(|block| match block {
+        Block::Paragraph(content) => content.iter().all(|inline| match inline {
+            Inline::Text { marks, .. } => {
+                !marks.link.as_deref().is_some_and(|link| link.starts_with("/api/attachments/"))
+            }
+            Inline::HardBreak | Inline::PageLink { .. } | Inline::Mention { .. } => true,
+            Inline::Image { .. } | Inline::UnknownDirective { .. } | Inline::Status { .. } => false,
+        }),
+        _ => false,
+    });
+    if !running_text {
+        return Err(OpError::InvalidInput(
+            "A Comment holds running text in paragraphs, with links and Mentions. Leave out headings, lists, quotes, tables, code blocks, images and Attachments.".into(),
+        ));
+    }
+    Ok(blocks)
+}
+
+/// Mails each person a new Comment concerns, when Turtle sends mail: whom it
+/// mentions and, for a reply, who wrote earlier in its Thread. Never its own
+/// author, an Agent, someone deactivated or someone who may not read the
+/// Page. Sent after the operation has answered, so commenting never waits
+/// for the mail server or fails with it.
+fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
+    if core.mailer().is_none() {
+        return;
+    }
+    let (page_id, comment_id) = (page_id.to_string(), comment_id.to_string());
+    core.in_background(move |core| {
+        let mails = match mails_about(core, &page_id, &comment_id) {
+            Ok(mails) => mails,
+            Err(error) => {
+                eprintln!("telling people about a Comment failed: {error:#}");
+                return;
+            }
+        };
+        let Some(mailer) = core.mailer() else { return };
+        for mail in mails {
+            if let Err(error) = mailer.send(&mail) {
+                eprintln!("telling someone about a Comment failed: {error:#}");
+            }
+        }
+    });
+}
+
+/// The mails a Comment calls for, one per person it concerns.
+fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<Vec<Mail>> {
+    let link = members::full_address(core, &format!("/p/{page_id}#comment-{comment_id}"))
+        .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
+    let db = core.db();
+    let found: Option<(String, String)> = db
+        .query_row(
+            "SELECT comments.thread_id, nodes.title FROM comments
+             JOIN comment_threads ON comment_threads.id = comments.thread_id
+             JOIN nodes ON nodes.id = comment_threads.page_id
+             WHERE comments.id = ?1 AND comments.deleted_at IS NULL",
+            [comment_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    // Deleted again before the mail went.
+    let Some((thread_id, page_title)) = found else { return Ok(Vec::new()) };
+    let comments = stored_comments(&db, &thread_id)?;
+    let Some(position) = comments.iter().position(|comment| comment.id == comment_id) else { return Ok(Vec::new()) };
+    let comment = &comments[position];
+    let Some(author) = &comment.author else { return Ok(Vec::new()) };
+    let blocks = crate::markdown::from_markdown(&comment.markdown);
+    let mut concerned: Vec<String> = crate::model::mentioned_people(&blocks);
+    for earlier in comments[..position].iter().filter(|earlier| !earlier.deleted) {
+        if let Some(member_id) = &earlier.member_id {
+            if !concerned.contains(member_id) {
+                concerned.push(member_id.clone());
+            }
+        }
+    }
+    let mut mails = Vec::new();
+    for person_id in concerned {
+        if comment.member_id.as_deref() == Some(person_id.as_str()) {
+            continue;
+        }
+        let person: Option<(String, bool)> = db
+            .query_row(
+                "SELECT email, workspace_admin FROM members WHERE id = ?1 AND deactivated_at IS NULL",
+                [&person_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((email, workspace_admin)) = person else { continue };
+        let reader = Principal::Member { id: person_id.clone(), workspace_admin, session: None, token: None };
+        if permissions::role_on(&db, &reader, page_id)?.is_none() {
+            continue;
+        }
+        let language = accounts::chosen_language(&db, &person_id)?.unwrap_or(InterfaceLanguage::En);
+        let text = plain_text(&paragraphs(&db, &reader, &blocks)?);
+        let author = author_in_words(language, author);
+        let values = [("author", author.as_str()), ("page", page_title.as_str()), ("text", text.trim_end()), ("link", link.as_str())];
+        mails.push(Mail {
+            to: email,
+            subject: i18n::text(language, "mail.comment.subject", &values),
+            body: i18n::text(language, "mail.comment.body", &values),
+        });
+    }
+    Ok(mails)
+}
+
+/// A Comment's paragraphs as a plain-text mail quotes them: Page titles and
+/// names as shown, `@` before a name, a web or mail address after its text.
+fn plain_text(paragraphs: &[Vec<Piece>]) -> String {
+    let mut quoted = Vec::new();
+    for pieces in paragraphs {
+        let mut paragraph = String::new();
+        for piece in pieces {
+            match piece {
+                Piece::Text { text, link, .. } => {
+                    paragraph.push_str(text);
+                    let web = ["https:", "http:", "mailto:"];
+                    if let Some(link) = link.as_deref().filter(|link| web.iter().any(|scheme| link.starts_with(scheme))) {
+                        if link != text && link.strip_prefix("mailto:") != Some(text.as_str()) {
+                            paragraph.push_str(&format!(" <{link}>"));
+                        }
+                    }
+                }
+                Piece::PageLink { title, .. } => paragraph.push_str(title.as_deref().unwrap_or(NO_ACCESS)),
+                Piece::Mention { name, .. } => {
+                    if let Some(name) = name {
+                        paragraph.push('@');
+                        paragraph.push_str(name);
+                    }
+                }
+                Piece::Break => paragraph.push('\n'),
+            }
+        }
+        quoted.push(paragraph);
+    }
+    quoted.join("\n\n")
+}
+
+/// Who wrote a Comment, for a mail: an Agent says that it is one.
+fn author_in_words(language: InterfaceLanguage, author: &Author) -> String {
+    match author {
+        Author::Member { name, .. } => name.clone(),
+        Author::AgentForMember { name, member_name, .. } => {
+            i18n::text(language, "mail.comment.agent_for", &[("agent", name), ("person", member_name)])
+        }
+        Author::Agent { name, .. } => i18n::text(language, "mail.comment.agent", &[("agent", name)]),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mail::fake::FakeMailer;
+    use crate::ops::areas::{create_area, NewArea};
+    use crate::ops::content::{get_page_markdown, replace_page, NewContent, OfPage};
+    use crate::ops::moves::{move_entry, MoveEntry, Place};
+    use crate::ops::permissions::Holder;
+    use crate::ops::testing::{fresh, fresh_with_mail, give_role, guest, member, TestCore};
+    use crate::ops::trash::{delete_from_trash, move_to_trash, restore_from_trash, EntryId};
+    use crate::ops::tree::{create_page, NewEntry};
+    use crate::ops::versions::{list_versions, VersionsOfPage};
+    use crate::ops::{catalogue, TokenLimits};
+    use serde_json::json;
+
+    fn area(core: &Core, admin: &Principal, name: &str) -> String {
+        create_area(core, admin, NewArea { name: name.into() }).unwrap().output.id
+    }
+
+    fn page(core: &Core, writer: &Principal, area_id: &str, title: &str) -> String {
+        let entry = NewEntry { area_id: area_id.into(), parent_id: None, title: title.into() };
+        create_page(core, writer, entry.into()).unwrap().output.id
+    }
+
+    fn id_of(principal: &Principal) -> String {
+        match principal {
+            Principal::Member { id, .. } | Principal::Agent { id, .. } => id.clone(),
+            _ => panic!("nobody"),
+        }
+    }
+
+    fn comment(core: &Core, by: &Principal, page_id: &str, text: &str) -> Thread {
+        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: None };
+        add_comment(core, by, input).unwrap().output
+    }
+
+    fn reply(core: &Core, by: &Principal, page_id: &str, thread_id: &str, text: &str) -> Result<Thread, OpError> {
+        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: Some(thread_id.into()) };
+        add_comment(core, by, input).map(|reply| reply.output)
+    }
+
+    fn listed(core: &Core, reader: &Principal, page_id: &str, include_resolved: bool) -> PageComments {
+        list_comments(core, reader, CommentsOfPage { page_id: page_id.into(), include_resolved }).unwrap().output
+    }
+
+    /// Each Thread as the Markdown of its Comments, a deleted one as "(deleted)".
+    fn texts(core: &Core, reader: &Principal, page_id: &str) -> Vec<Vec<String>> {
+        listed(core, reader, page_id, true)
+            .threads
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .comments
+                    .into_iter()
+                    .map(|comment| if comment.deleted { "(deleted)".into() } else { comment.markdown.trim_end().to_string() })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn of_page(page_id: &str, thread_id: &str) -> ThreadOfPage {
+        ThreadOfPage { page_id: page_id.into(), thread_id: thread_id.into() }
+    }
+
+    fn deleting(page_id: &str, comment_id: &str) -> CommentOfPage {
+        CommentOfPage { page_id: page_id.into(), comment_id: comment_id.into() }
+    }
+
+    /// A standalone Agent holding `role` on the Area.
+    fn agent(core: &Core, area_id: &str, name: &str, role: Role) -> Principal {
+        let id = format!("agent-{}", name.to_lowercase());
+        let db = core.db();
+        db.execute("INSERT INTO agents (id, name, created_at) VALUES (?1, ?2, 0)", rusqlite::params![id, name]).unwrap();
+        let root = tree::root_of(&db, area_id).unwrap();
+        permissions::grant(&db, &root, &Holder::Agent(id.clone()), role).unwrap();
+        Principal::Agent { id, token: TokenLimits { id: format!("token-{name}"), read_only: false, areas: None } }
+    }
+
+    /// The person acting through a Token of theirs called `name`.
+    fn through_token(core: &Core, person: &Principal, name: &str, read_only: bool) -> Principal {
+        let id = id_of(person);
+        let token_id = format!("token-{}", name.to_lowercase());
+        core.db()
+            .execute(
+                "INSERT INTO tokens (id, member_id, name, secret_digest, read_only, all_areas, created_at)
+                 VALUES (?1, ?2, ?3, ?1, ?4, 1, 0)",
+                rusqlite::params![token_id, id, name, read_only],
+            )
+            .unwrap();
+        Principal::Member {
+            id,
+            workspace_admin: false,
+            session: None,
+            token: Some(TokenLimits { id: token_id, read_only, areas: None }),
+        }
+    }
+
+    struct Engineering {
+        core: TestCore,
+        grace: Principal,
+        area_id: String,
+        page_id: String,
+    }
+
+    /// Grace, Admin of the Area Engineering with the Page Deploy in it.
+    fn engineering() -> Engineering {
+        with_core(fresh())
+    }
+
+    fn with_core(core: TestCore) -> Engineering {
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let page_id = page(&core, &grace, &area_id, "Deploy");
+        Engineering { core, grace, area_id, page_id }
+    }
+
+    #[test]
+    fn members_guests_and_agents_with_read_comment_reply_and_see_each_others_comments() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let gus = guest(&core, "Gus");
+        give_role(&core, &area_id, &gus, Role::Read);
+        let reviewer = agent(&core, &area_id, "Reviewer", Role::Read);
+        let claude = through_token(&core, &ken, "Claude", false);
+
+        let started = comment(&core, &ken, &page_id, "Is the *rollback* step still right?");
+        reply(&core, &gus, &page_id, &started.id, "It was last week.").unwrap();
+        reply(&core, &reviewer, &page_id, &started.id, "Step 3 names an old host.").unwrap();
+        reply(&core, &claude, &page_id, &started.id, "I checked the hosts.").unwrap();
+
+        for reader in [&grace, &ken, &gus, &reviewer] {
+            let seen = listed(&core, reader, &page_id, false);
+            assert_eq!(seen.threads.len(), 1);
+            let authors: Vec<Option<Author>> = seen.threads[0].comments.iter().map(|comment| comment.author.clone()).collect();
+            assert_eq!(
+                authors,
+                [
+                    Some(Author::Member { id: "member-ken".into(), name: "Ken".into() }),
+                    Some(Author::Member { id: "guest-gus".into(), name: "Gus".into() }),
+                    Some(Author::Agent { id: "agent-reviewer".into(), name: "Reviewer".into() }),
+                    Some(Author::AgentForMember { name: "Claude".into(), member_id: "member-ken".into(), member_name: "Ken".into() }),
+                ]
+            );
+        }
+        assert_eq!(
+            texts(&core, &grace, &page_id),
+            [["Is the *rollback* step still right?", "It was last week.", "Step 3 names an old host.", "I checked the hosts."]]
+        );
+        let first = &listed(&core, &grace, &page_id, false).threads[0].comments[0];
+        assert_eq!(
+            first.paragraphs,
+            [vec![
+                Piece::Text { text: "Is the ".into(), bold: false, italic: false, strike: false, code: false, link: None },
+                Piece::Text { text: "rollback".into(), bold: false, italic: true, strike: false, code: false, link: None },
+                Piece::Text { text: " step still right?".into(), bold: false, italic: false, strike: false, code: false, link: None },
+            ]]
+        );
+    }
+
+    #[test]
+    fn without_read_every_comment_operation_answers_like_a_page_that_does_not_exist() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        let started = comment(&core, &grace, &page_id, "Check the hosts.");
+        let ken = member(&core, "Ken", false);
+        let comment_id = started.comments[0].id.clone();
+
+        let refusals = [
+            list_comments(&core, &ken, CommentsOfPage { page_id: page_id.clone(), include_resolved: true }).map(|_| ()),
+            add_comment(&core, &ken, NewComment { page_id: page_id.clone(), text: "".into(), thread_id: None }).map(|_| ()),
+            reply(&core, &ken, &page_id, &started.id, "Me too.").map(|_| ()),
+            resolve_thread(&core, &ken, of_page(&page_id, &started.id)).map(|_| ()),
+            reopen_thread(&core, &ken, of_page(&page_id, &started.id)).map(|_| ()),
+            delete_comment(&core, &ken, deleting(&page_id, &comment_id)).map(|_| ()),
+            list_comments(&core, &ken, CommentsOfPage { page_id: "no-such-page".into(), include_resolved: false }).map(|_| ()),
+        ];
+        for refused in refusals {
+            let refused = refused.unwrap_err();
+            assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Page."));
+        }
+        let waiting = list_waiting_threads(&core, &ken, Nothing {}).unwrap().output;
+        assert!(waiting.threads.is_empty());
+    }
+
+    #[test]
+    fn nobody_without_an_account_gets_comments_and_a_read_only_token_writes_none() {
+        let Engineering { mut core, grace, area_id, page_id } = engineering();
+        core.core.set_public(true);
+        comment(&core, &grace, &page_id, "Check the hosts.");
+        let catalogue = catalogue();
+        let link = catalogue.call(&core, &grace, "create_share_link", json!({"area_id": area_id})).unwrap().output;
+        let secret = link["address"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+        let crate::ops::share_links::Opened::Reading(share_reader) = crate::ops::share_links::open(&core, &secret, |_| None).unwrap()
+        else {
+            panic!("the Share Link does not work");
+        };
+
+        for reader in [Principal::Anonymous, Principal::PublicReader, share_reader] {
+            for (operation, input) in [
+                ("list_comments", json!({"page_id": page_id})),
+                ("list_waiting_threads", json!({})),
+                ("add_comment", json!({"page_id": page_id, "text": "Hello"})),
+            ] {
+                let refused = catalogue.call(&core, &reader, operation, input).unwrap_err();
+                assert_eq!((refused.kind(), refused.message()), ("not_permitted", "Sign in first."), "{operation}");
+            }
+        }
+        let reading = through_token(&core, &grace, "Reader", true);
+        let seen = catalogue.call(&core, &reading, "list_comments", json!({"page_id": page_id})).unwrap().output;
+        assert_eq!(seen["threads"].as_array().unwrap().len(), 1);
+        // Grace's own Thread, as an Admin, offers nothing a read-only Token could do.
+        assert_eq!((&seen["threads"][0]["may_resolve"], &seen["threads"][0]["comments"][0]["may_delete"]), (&json!(false), &json!(false)));
+        let refused = catalogue.call(&core, &reading, "add_comment", json!({"page_id": page_id, "text": "Hi"})).unwrap_err();
+        assert_eq!(refused.message(), "This Token is read-only, so it cannot change anything.");
+    }
+
+    #[test]
+    fn a_thread_is_resolved_and_reopened_by_whoever_started_it_and_by_writers_and_a_reply_reopens_it() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let (ken, linus, ada) = (member(&core, "Ken", false), member(&core, "Linus", false), member(&core, "Ada", false));
+        give_role(&core, &area_id, &ken, Role::Read);
+        give_role(&core, &area_id, &linus, Role::Read);
+        give_role(&core, &area_id, &ada, Role::Write);
+        let started = comment(&core, &ken, &page_id, "Is step 3 right?");
+        let other = comment(&core, &grace, &page_id, "Add a diagram.");
+
+        let refused = resolve_thread(&core, &linus, of_page(&page_id, &started.id)).unwrap_err();
+        assert_eq!(
+            (refused.kind(), refused.message()),
+            ("not_permitted", "Only whoever started the Thread, or someone with the Write Role on the Page, can resolve it.")
+        );
+        assert!(!listed(&core, &linus, &page_id, false).threads[0].may_resolve);
+        assert!(resolve_thread(&core, &ken, of_page(&page_id, &started.id)).unwrap().output.resolved_at.is_some());
+        let refused = reopen_thread(&core, &linus, of_page(&page_id, &started.id)).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        reopen_thread(&core, &ada, of_page(&page_id, &started.id)).unwrap();
+        resolve_thread(&core, &ada, of_page(&page_id, &started.id)).unwrap();
+        resolve_thread(&core, &grace, of_page(&page_id, &other.id)).unwrap();
+
+        let open = listed(&core, &linus, &page_id, false);
+        assert_eq!((open.threads.len(), open.resolved_left_out), (0, 2));
+        let replied = reply(&core, &linus, &page_id, &started.id, "Still wrong.").unwrap();
+        assert_eq!(replied.resolved_at, None);
+        let open = listed(&core, &linus, &page_id, false);
+        assert_eq!((open.threads.len(), open.resolved_left_out), (1, 1));
+        assert_eq!(listed(&core, &linus, &page_id, true).threads.len(), 2);
+        let elsewhere = resolve_thread(&core, &grace, of_page(&page_id, "no-such-thread")).unwrap_err();
+        assert_eq!((elsewhere.kind(), elsewhere.message()), ("not_found", "There is no such Thread on this Page."));
+    }
+
+    #[test]
+    fn a_mail_quotes_a_comment_as_plain_text() {
+        let text = |text: &str, link: Option<&str>| Piece::Text {
+            text: text.into(),
+            bold: true,
+            italic: false,
+            strike: false,
+            code: false,
+            link: link.map(Into::into),
+        };
+        let paragraphs = vec![
+            vec![
+                Piece::Mention { person_id: "member-ken".into(), name: Some("Ken".into()) },
+                text(", see ", None),
+                Piece::PageLink { page_id: "p1".into(), title: Some("Deploy".into()) },
+                text(" and ", None),
+                Piece::PageLink { page_id: "p2".into(), title: None },
+            ],
+            vec![
+                text("the docs", Some("https://example.org/docs")),
+                Piece::Break,
+                text("https://example.org", Some("https://example.org")),
+                text(" or ", None),
+                text("here", Some("/p/p1")),
+            ],
+        ];
+        assert_eq!(
+            plain_text(&paragraphs),
+            format!("@Ken, see Deploy and {NO_ACCESS}\n\nthe docs <https://example.org/docs>\nhttps://example.org or here")
+        );
+    }
+
+    #[test]
+    fn a_comment_is_deleted_by_its_author_or_an_admin_and_replies_keep_their_place() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let (ken, ada) = (member(&core, "Ken", false), member(&core, "Ada", false));
+        give_role(&core, &area_id, &ken, Role::Read);
+        give_role(&core, &area_id, &ada, Role::Write);
+        let started = comment(&core, &ken, &page_id, "Is step 3 right?");
+        let thread = reply(&core, &ada, &page_id, &started.id, "Yes.").unwrap();
+        let thread = reply(&core, &ken, &page_id, &thread.id, "Thanks.").unwrap();
+        let ids: Vec<String> = thread.comments.iter().map(|comment| comment.id.clone()).collect();
+
+        let refused = delete_comment(&core, &ada, deleting(&page_id, &ids[0])).unwrap_err();
+        assert_eq!(
+            (refused.kind(), refused.message()),
+            ("not_permitted", "Only whoever wrote the Comment, or an Admin of the Page, can delete it.")
+        );
+        let ken_sees = listed(&core, &ken, &page_id, false).threads[0].comments.iter().map(|c| c.may_delete).collect::<Vec<_>>();
+        assert_eq!(ken_sees, [true, false, true]);
+        delete_comment(&core, &ken, deleting(&page_id, &ids[0])).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), [["(deleted)", "Yes.", "Thanks."]]);
+        let placeholder = &listed(&core, &grace, &page_id, false).threads[0].comments[0];
+        assert_eq!((placeholder.author.is_none(), placeholder.markdown.as_str(), placeholder.may_delete), (true, "", false));
+        // Its author is gone with the text: Ken no longer started the Thread.
+        assert!(!listed(&core, &ken, &page_id, false).threads[0].may_resolve);
+        let kept: (Option<String>, Option<String>, String) = core
+            .db()
+            .query_row("SELECT member_id, agent_id, agent FROM comments WHERE id = ?1", [&ids[0]], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(kept, (None, None, String::new()));
+
+        delete_comment(&core, &grace, deleting(&page_id, &ids[2])).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), [["(deleted)", "Yes."]]);
+        let again = delete_comment(&core, &grace, deleting(&page_id, &ids[2])).unwrap_err();
+        assert_eq!((again.kind(), again.message()), ("not_found", "There is no such Comment on this Page."));
+        delete_comment(&core, &ada, deleting(&page_id, &ids[1])).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), Vec::<Vec<String>>::new(), "a Thread with nothing left is gone");
+    }
+
+    #[test]
+    fn a_comment_is_running_text_and_shows_page_links_and_mentions_as_its_reader_may_see_them() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let finance = area(&core, &grace, "Finance");
+        let salaries = page(&core, &grace, &finance, "Salaries");
+        let text = format!("Ask [@x](turtle:member/member-ken) about [x](turtle:{salaries}) and [the docs](https://example.org).");
+
+        comment(&core, &grace, &page_id, &text);
+
+        assert_eq!(
+            texts(&core, &grace, &page_id),
+            [[format!("Ask [@Ken](turtle:member/member-ken) about [Salaries](turtle:{salaries}) and [the docs](<https://example.org>).")]]
+        );
+        assert_eq!(
+            texts(&core, &ken, &page_id),
+            [[format!("Ask [@Ken](turtle:member/member-ken) about [No access](turtle:{salaries}) and [the docs](<https://example.org>).")]]
+        );
+        let pieces = &listed(&core, &ken, &page_id, false).threads[0].comments[0].paragraphs[0];
+        assert_eq!(pieces[1], Piece::Mention { person_id: "member-ken".into(), name: Some("Ken".into()) });
+        assert_eq!(pieces[3], Piece::PageLink { page_id: salaries.clone(), title: None });
+
+        let refused = |text: &str| {
+            add_comment(&core, &grace, NewComment { page_id: page_id.clone(), text: text.into(), thread_id: None }).unwrap_err().message().to_string()
+        };
+        let not_running_text = "A Comment holds running text in paragraphs, with links and Mentions. Leave out headings, lists, quotes, tables, code blocks, images and Attachments.";
+        assert_eq!(refused("  \n "), "Write the text of the Comment.");
+        assert_eq!(refused(&"a".repeat(10_001)), "Keep a Comment to at most 10000 characters.");
+        for text in ["# Heading", "- one\n- two", "> quoted", "![logo](https://example.org/a.png)", "[file](/api/attachments/a1)", "| a |\n|---|\n| b |"] {
+            assert_eq!(refused(text), not_running_text, "{text}");
+        }
+        assert_eq!(texts(&core, &grace, &page_id).len(), 1);
+    }
+
+    #[test]
+    fn comments_stay_with_their_page_through_the_trash_and_a_move_and_go_with_it_for_good() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        replace_page(&core, &grace, NewContent { page_id: page_id.clone(), markdown: "Run the script.".into() }).unwrap();
+        comment(&core, &grace, &page_id, "Which script?");
+        let markdown = || get_page_markdown(&core, &grace, OfPage { page_id: page_id.clone() }).unwrap().output.markdown;
+        let versions = || list_versions(&core, &grace, VersionsOfPage { page_id: page_id.clone() }).unwrap().output.versions.len();
+        assert_eq!((markdown(), versions()), ("Run the script.\n".to_string(), 1), "a Comment is no content");
+
+        move_to_trash(&core, &grace, EntryId { id: page_id.clone() }).unwrap();
+        restore_from_trash(&core, &grace, EntryId { id: page_id.clone() }).unwrap();
+        let operations = area(&core, &grace, "Operations");
+        let to = Place { area_id: operations, parent_id: None, before_id: None };
+        move_entry(&core, &grace, MoveEntry { id: page_id.clone(), to }).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), [["Which script?"]]);
+
+        move_to_trash(&core, &grace, EntryId { id: page_id.clone() }).unwrap();
+        delete_from_trash(&core, &grace, EntryId { id: page_id.clone() }).unwrap();
+        let left: i64 = core
+            .db()
+            .query_row("SELECT (SELECT count(*) FROM comment_threads) + (SELECT count(*) FROM comments)", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_deactivated_members_comments_stay_with_their_name() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        let ken = member(&core, "Ken", false);
+        crate::ops::testing::give_role(&core, &listed_area(&core, &grace, &page_id), &ken, Role::Read);
+        comment(&core, &ken, &page_id, "Done.");
+        let ada = member(&core, "Ada", true);
+        crate::ops::members::deactivate_member(&core, &ada, crate::ops::members::MemberId { id: "member-ken".into() }).unwrap();
+
+        let author = listed(&core, &grace, &page_id, false).threads[0].comments[0].author.clone();
+        assert_eq!(author, Some(Author::Member { id: "member-ken".into(), name: "Ken".into() }));
+    }
+
+    fn listed_area(core: &Core, reader: &Principal, page_id: &str) -> String {
+        crate::ops::tree::get_page(core, reader, crate::ops::tree::PageId { id: page_id.into() }).unwrap().output.area.id
+    }
+
+    #[test]
+    fn people_with_the_page_open_are_told_whenever_its_comments_change() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        let mut frames = core.live().open(&page_id).unwrap().frames.subscribe();
+
+        let started = comment(&core, &grace, &page_id, "Check.");
+        resolve_thread(&core, &grace, of_page(&page_id, &started.id)).unwrap();
+        reopen_thread(&core, &grace, of_page(&page_id, &started.id)).unwrap();
+        delete_comment(&core, &grace, deleting(&page_id, &started.comments[0].id)).unwrap();
+
+        let mut told = 0;
+        while let Ok((from, frame)) = frames.try_recv() {
+            assert_eq!((from, frame), (crate::live::FROM_TURTLE, vec![crate::live::FRAME_COMMENTS]));
+            told += 1;
+        }
+        assert_eq!(told, 4);
+    }
+
+    #[test]
+    fn a_mention_mails_the_person_in_their_language_and_a_reply_mails_the_earlier_writers() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let Engineering { core, grace, area_id, page_id } = with_core(core);
+        let (ken, ada) = (member(&core, "Ken", false), member(&core, "Ada", false));
+        member(&core, "Linus", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        give_role(&core, &area_id, &ada, Role::Read);
+        core.db().execute("UPDATE members SET language = 'de' WHERE id = 'member-ken'", []).unwrap();
+
+        // Ken is mentioned, Linus cannot read the Page, Grace wrote it.
+        let started = comment(
+            &core,
+            &grace,
+            &page_id,
+            "[@Ken](turtle:member/member-ken), [@Linus](turtle:member/member-linus) and [@Grace](turtle:member/member-grace): check step 3.",
+        );
+        let mails = mailer.sent();
+        assert_eq!(mails.len(), 1);
+        assert_eq!(mails[0].to, "member-ken@example.org");
+        assert_eq!(mails[0].subject, "Grace hat Deploy kommentiert");
+        assert_eq!(
+            mails[0].body,
+            format!(
+                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n",
+                started.comments[0].id
+            )
+        );
+
+        // A reply mails who wrote before, and whom it mentions, once each; not its author.
+        reply(&core, &ken, &page_id, &started.id, "Done.").unwrap();
+        reply(&core, &ada, &page_id, &started.id, "Thanks [@Ken](turtle:member/member-ken).").unwrap();
+        let mails = mailer.sent();
+        let to: Vec<&str> = mails[1..].iter().map(|mail| mail.to.as_str()).collect();
+        assert_eq!(to, ["member-grace@example.org", "member-ken@example.org", "member-grace@example.org"]);
+        assert_eq!(mails[3].subject, "Ada commented on Deploy");
+        assert!(mails[3].body.contains("\n\nThanks @Ken.\n\n"), "{}", mails[3].body);
+
+        // An Agent says that it is one.
+        let claude = through_token(&core, &ada, "Claude", false);
+        reply(&core, &claude, &page_id, &started.id, "Summed up.").unwrap();
+        let mails = mailer.sent();
+        let last: Vec<(&str, &str)> = mails[4..].iter().map(|mail| (mail.to.as_str(), mail.subject.as_str())).collect();
+        assert_eq!(
+            last,
+            [
+                ("member-grace@example.org", "Claude, an Agent acting for Ada commented on Deploy"),
+                ("member-ken@example.org", "Claude, ein Agent für Ada hat Deploy kommentiert"),
+            ],
+            "not to Ada, for whom Claude acts"
+        );
+    }
+
+    #[test]
+    fn without_mail_commenting_works_and_a_broken_mail_server_fails_nothing() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        comment(&core, &grace, &page_id, "Ask [@Ken](turtle:member/member-ken).");
+
+        let (core, mailer) = fresh_with_mail(FakeMailer::broken());
+        let Engineering { core, grace, area_id, page_id } = with_core(core);
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        comment(&core, &grace, &page_id, "Ask [@Ken](turtle:member/member-ken).");
+        assert_eq!(mailer.sent().len(), 1);
+        assert_eq!(texts(&core, &grace, &page_id).len(), 1);
+    }
+
+    #[test]
+    fn mail_about_a_comment_is_sent_after_commenting_has_answered() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let core = core.shared();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let page_id = page(&core, &grace, &area_id, "Deploy");
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+
+        comment(&core, &grace, &page_id, "Ask [@Ken](turtle:member/member-ken).");
+
+        assert_eq!(mailer.wait_for(1)[0].to, "member-ken@example.org");
+    }
+
+    fn waiting(core: &Core, person: &Principal) -> Vec<(String, String)> {
+        list_waiting_threads(core, person, Nothing {})
+            .unwrap()
+            .output
+            .threads
+            .into_iter()
+            .map(|waiting| (waiting.page_title, waiting.comment.markdown.trim_end().to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn the_start_screen_lists_threads_that_mention_someone_or_answer_them_until_resolved_or_replied() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let rollback = page(&core, &grace, &area_id, "Rollback");
+
+        let mentioning = comment(&core, &grace, &page_id, "[@Ken](turtle:member/member-ken), check step 3.");
+        core.advance(10);
+        let asked = comment(&core, &ken, &rollback, "Is this current?");
+        assert_eq!(waiting(&core, &ken), [("Deploy".to_string(), "[@Ken](turtle:member/member-ken), check step 3.".to_string())]);
+        assert!(waiting(&core, &grace).is_empty(), "nobody mentions Grace or answers her");
+
+        core.advance(10);
+        reply(&core, &grace, &rollback, &asked.id, "Yes.").unwrap();
+        assert_eq!(
+            waiting(&core, &ken),
+            [("Rollback".to_string(), "Yes.".to_string()), ("Deploy".to_string(), "[@Ken](turtle:member/member-ken), check step 3.".to_string())]
+        );
+        assert!(waiting(&core, &grace).is_empty(), "Grace answered last");
+
+        resolve_thread(&core, &ken, of_page(&page_id, &mentioning.id)).unwrap_err();
+        resolve_thread(&core, &grace, of_page(&page_id, &mentioning.id)).unwrap();
+        core.advance(10);
+        reply(&core, &ken, &rollback, &asked.id, "Thanks.").unwrap();
+        assert!(waiting(&core, &ken).is_empty(), "resolved, and answered");
+        assert_eq!(waiting(&core, &grace), [("Rollback".to_string(), "Thanks.".to_string())]);
+
+        crate::ops::testing::take_role(&core, &area_id, &ken);
+        reopen_thread(&core, &grace, of_page(&page_id, &mentioning.id)).unwrap();
+        assert!(waiting(&core, &ken).is_empty(), "not on a Page Ken can no longer read");
+    }
+}

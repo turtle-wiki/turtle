@@ -159,9 +159,19 @@ _Avoid_: Incoming link, inbound link, reverse link, referrer
 _German_: Rückverweis
 
 **Mention**:
-A reference in a Page's content to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. Mentioning someone does not notify them.
+A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and on their start screen; one in a Page's content notifies nobody.
 _Avoid_: User tag, user badge, @-link
 _German_: Erwähnung
+
+**Comment**:
+Running text about a Page, written by anyone who can read it, a person or an Agent, and shown after the Page's content. A Comment is not content: it is in no Markdown, Version or Export of the Page, and nobody reading without an account sees it.
+_Avoid_: Remark, annotation, note
+_German_: Kommentar
+
+**Thread**:
+A Comment and the replies to it, one level deep. A Thread is resolved once what it raised is settled, and reopened by a reply.
+_Avoid_: Discussion, conversation
+_German_: Unterhaltung
 
 ### People and agents
 

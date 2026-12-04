@@ -486,6 +486,37 @@ const MIGRATIONS: &[&str] = &[
     // that is not one, as every Page was before.
     "ALTER TABLE nodes ADD COLUMN template TEXT CHECK (template IN ('area', 'workspace'));
      CREATE INDEX templates ON nodes (template, area_id) WHERE template IS NOT NULL;",
+    // Comments on a Page, in Threads one level deep. They are not content:
+    // no Version, Markdown or Export holds them. A Thread has a table of its
+    // own, so it can later know a passage of the Page it is about. Each
+    // Comment keeps its author as a Version does; one deleted while replies
+    // follow it keeps its place with neither text nor author. The people a
+    // Comment mentions are listed, so a person finds what waits for them.
+    "CREATE TABLE comment_threads (
+         id TEXT PRIMARY KEY,
+         page_id TEXT NOT NULL REFERENCES nodes (id) ON DELETE CASCADE,
+         started_at INTEGER NOT NULL,
+         resolved_at INTEGER
+     );
+     CREATE INDEX comment_threads_by_page ON comment_threads (page_id, started_at);
+     CREATE TABLE comments (
+         id TEXT PRIMARY KEY,
+         thread_id TEXT NOT NULL REFERENCES comment_threads (id) ON DELETE CASCADE,
+         markdown TEXT NOT NULL,
+         written_at INTEGER NOT NULL,
+         member_id TEXT REFERENCES members (id) ON DELETE SET NULL,
+         agent_id TEXT REFERENCES agents (id) ON DELETE SET NULL,
+         agent TEXT NOT NULL DEFAULT '',
+         deleted_at INTEGER
+     );
+     CREATE INDEX comments_in_thread ON comments (thread_id, written_at);
+     CREATE INDEX comments_by_member ON comments (member_id);
+     CREATE TABLE comment_mentions (
+         comment_id TEXT NOT NULL REFERENCES comments (id) ON DELETE CASCADE,
+         person_id TEXT NOT NULL,
+         PRIMARY KEY (comment_id, person_id)
+     );
+     CREATE INDEX comment_mentions_by_person ON comment_mentions (person_id);",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

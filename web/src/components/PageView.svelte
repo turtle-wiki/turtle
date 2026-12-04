@@ -27,6 +27,7 @@
   import Attachments from './Attachments.svelte'
   import Backlinks from './Backlinks.svelte'
   import ConnectionStatus from './ConnectionStatus.svelte'
+  import Comments from './Comments.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
   import MarkdownView from './MarkdownView.svelte'
@@ -65,6 +66,7 @@
   let tags = $state<string[]>(untrack(() => page.tags))
 
   let attachments = $state<Attachment[]>([])
+  let comments = $state<Comments>()
 
   function loadAttachments() {
     call('list_attachments', { id })
@@ -114,16 +116,25 @@
   // Someone reading a Public Turtle without an account has no name; Turtle passes on no presence of theirs.
   const person = currentPerson(session.member?.name ?? t('page_view.unknown_person'), session.member?.id)
   const doc = new Y.Doc()
+  let missedComments = false
   const connection = new Connection(
     `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/${encodeURIComponent(id)}`,
     doc,
     next => {
+      // Comments changed while the connection was away were not heard of. It
+      // reconnects through 'connecting', so the drop is remembered until then.
+      if (next === 'disconnected') missedComments = true
+      if (next === 'connected' && missedComments) {
+        missedComments = false
+        void comments?.load()
+      }
       status = next
       if (next === 'disconnected') ondisconnect()
     },
     () => (loaded = true),
     agentChanged,
     changed => (tags = changed),
+    () => void comments?.load(),
   )
 
   /** As long as the mark holds and fades in the editor's styles. */
@@ -284,6 +295,11 @@
         onremove={attachment => void removeAttachment(attachment)}
       />
       <Backlinks pageId={id} areaId={page.area.id} />
+
+      <!-- Comments come last, and only to those signed in: they carry names. -->
+      {#if !session.reader}
+        <Comments bind:this={comments} pageId={id} />
+      {/if}
     </div>
 
     {#if markdownShown}
