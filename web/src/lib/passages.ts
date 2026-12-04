@@ -260,15 +260,38 @@ const SURROUNDINGS_LENGTH = 32
  * blocks changes none of it.
  */
 function surroundings({ text, at }: Flat, from: number, to: number): { before: string; after: string } {
+  // Read outward from the passage only as far as needed: a common word is
+  // placed at each of its occurrences, and the Page may be long.
+  const counts = (index: number) => at[index] >= 0 && !/\s/.test(text[index])
+  const first = firstAtOrAfter(at, from)
   let before = ''
-  let after = ''
-  for (let index = 0; index < text.length; index++) {
-    // Where a block ends, and whitespace, is in neither.
-    if (at[index] < 0 || /\s/.test(text[index])) continue
-    if (at[index] < from) before += text[index]
-    else if (at[index] >= to && after.length < SURROUNDINGS_LENGTH) after += text[index]
+  for (let index = first - 1; index >= 0 && before.length < SURROUNDINGS_LENGTH; index--) {
+    if (counts(index)) before = text[index] + before
   }
-  return { before: before.slice(-SURROUNDINGS_LENGTH), after }
+  let after = ''
+  for (let index = firstAtOrAfter(at, to, first); index < text.length && after.length < SURROUNDINGS_LENGTH; index++) {
+    if (counts(index)) after += text[index]
+  }
+  return { before, after }
+}
+
+/**
+ * The first index from `low` on whose position is at or after `position`.
+ * Positions rise from index to index, but for the -1 where a block ends,
+ * which is read as the position of the character before it.
+ */
+function firstAtOrAfter(at: number[], position: number, low = 0): number {
+  const positionOf = (index: number) => {
+    while (index > 0 && at[index] < 0) index--
+    return at[index]
+  }
+  let high = at.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (positionOf(middle) < position) low = middle + 1
+    else high = middle
+  }
+  return low
 }
 
 /** The Page's text in one line, with the position of each character; -1 where a block ends. */
