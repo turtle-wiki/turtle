@@ -10,6 +10,7 @@ use crate::search::{Changes, Fragment, PageDocument, Pending};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
@@ -82,46 +83,86 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         };
         (permissions::readable_through(&db, principal)?, pages)
     };
-    // The index applies the access itself, so what the caller cannot read is
-    // never among the hits, not even to be dropped later.
     let limit = input.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
-    // One more than is returned, which is how to know that there is more.
     let (words, tags) = words_and_tags(&input.query);
-    let mut hits = core.search.search(&crate::search::Search {
-        text: &words,
-        tags: &tags,
-        area_id: input.area_id.as_deref(),
-        readable: Some(&readable),
-        pages: pages.as_deref(),
-        limit: limit + 1,
-    })?;
-    let more = hits.len() > limit;
-    hits.truncate(limit);
-    let db = core.db();
+    // The index keeps out what the caller could not read when it last caught
+    // up, which is what makes a search fast; the database has the last word
+    // on each hit. When it drops some, the index is asked for more, so the
+    // results are not cut short while readable Pages are left. One more than
+    // is returned is how to know that there is more.
+    let mut asked = limit + 1;
+    // A wider round brings the hits of the one before again, which were
+    // checked then and are not asked of the database twice.
+    let mut checked = HashSet::new();
     let mut results = Vec::new();
+    loop {
+        let hits = core.search.search(&crate::search::Search {
+            text: &words,
+            tags: &tags,
+            area_id: input.area_id.as_deref(),
+            readable: Some(&readable),
+            pages: pages.as_deref(),
+            limit: asked,
+        })?;
+        let exhausted = hits.len() < asked;
+        let new = hits.into_iter().filter(|hit| checked.insert(hit.page_id.clone())).collect();
+        add_readable(&core.db(), principal, input.area_id.as_deref(), new, limit + 1, &mut results)?;
+        if results.len() > limit || exhausted {
+            let more = results.len() > limit;
+            results.truncate(limit);
+            return Ok(SearchResults { results, more }.into());
+        }
+        asked *= 2;
+    }
+}
+
+/// Adds the hits the principal may read at this moment to the results, in
+/// the order given, until there are `limit` results. Hidden like any other
+/// Page: also one removed, put in the Trash, closed to them or moved out of
+/// the Area searched since it was indexed.
+fn add_readable(
+    db: &Connection,
+    principal: &Principal,
+    area_id: Option<&str>,
+    hits: Vec<crate::search::Hit>,
+    limit: usize,
+    results: &mut Vec<SearchResult>,
+) -> Result<(), super::OpError> {
+    // The hits are mostly of a few Areas, each asked of the database once.
+    let mut areas_read: HashMap<String, Option<areas::Area>> = HashMap::new();
     for hit in hits {
-        // A Page removed since it was indexed is skipped.
-        let Some((title, area_id, area_name)) = db
-            .query_row(
-                "SELECT nodes.title, areas.id, areas.name
-                 FROM nodes JOIN areas ON areas.id = nodes.area_id
-                 WHERE nodes.id = ?1",
-                [&hit.page_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?
-        else {
-            continue;
+        if results.len() == limit {
+            break;
+        }
+        let page = match super::tree::readable_entry(db, principal, &hit.page_id, Some(super::tree::Kind::Page)) {
+            Ok(page) => page,
+            Err(super::OpError::NotFound(_)) => continue,
+            Err(error) => return Err(error),
         };
-        // Nor is one put in the Trash since.
-        if permissions::in_trash(&db, &hit.page_id)? {
+        if area_id.is_some_and(|area_id| area_id != page.area_id) {
             continue;
         }
+        if !areas_read.contains_key(&page.area_id) {
+            let area = match areas::readable_area(db, principal, &page.area_id) {
+                Ok(area) => Some(area),
+                Err(super::OpError::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            };
+            areas_read.insert(page.area_id.clone(), area);
+        }
+        let Some(area) = &areas_read[&page.area_id] else { continue };
         // Only the Folders and Pages above it that they can read are named.
-        let path = super::tree::path_to(&db, principal, &hit.page_id)?.into_iter().map(|entry| entry.title).collect();
-        results.push(SearchResult { page_id: hit.page_id, title, area_id, area_name, path, snippet: hit.snippet });
+        let path = super::tree::path_to(db, principal, &hit.page_id)?.into_iter().map(|entry| entry.title).collect();
+        results.push(SearchResult {
+            page_id: hit.page_id,
+            title: page.title,
+            area_id: area.id.clone(),
+            area_name: area.name.clone(),
+            path,
+            snippet: hit.snippet,
+        });
     }
-    Ok(SearchResults { results, more }.into())
+    Ok(())
 }
 
 /// The ordinary words of a query, and the Tags it names with a leading #.
@@ -792,6 +833,154 @@ mod tests {
 
         let input = SearchQuery { query: "budget".into(), area_id: None, limit: None };
         assert!(search(&core, &grace, input).unwrap().output.results.is_empty());
+    }
+
+    fn folder(core: &Core, writer: &Principal, area: &Area, title: &str) -> String {
+        let input = NewEntry { area_id: area.id.clone(), parent_id: None, title: title.into() };
+        create_folder(core, writer, input).unwrap().output.id
+    }
+
+    fn page_in(core: &Core, writer: &Principal, area: &Area, folder: &str, title: &str) -> String {
+        let input = NewEntry { area_id: area.id.clone(), parent_id: Some(folder.into()), title: title.into() };
+        create_page(core, writer, input.into()).unwrap().output.id
+    }
+
+    /// Gives a Folder Grants of its own and takes the Member's away there.
+    fn close_to(core: &Core, admin: &Principal, area: &Area, folder: &str, member: &Principal) {
+        use crate::ops::grants::{break_inheritance, remove_grant, GrantHolder, InheritanceOf, RemoveGrant};
+        let Principal::Member { id, .. } = member else { panic!("only a Member is shut out") };
+        break_inheritance(core, admin, InheritanceOf { entry_id: folder.into() }).unwrap();
+        let holder = GrantHolder::Member { member_id: id.clone() };
+        remove_grant(core, admin, RemoveGrant { area_id: area.id.clone(), entry_id: Some(folder.into()), holder }).unwrap();
+    }
+
+    /// What a search finds as the index is, without letting it catch up.
+    fn found_now(core: &Core, principal: &Principal, query: &str, area_id: Option<&str>, limit: Option<u32>) -> (Vec<String>, bool) {
+        let input = SearchQuery { query: query.into(), area_id: area_id.map(String::from), limit };
+        let found = search(core, principal, input).unwrap().output;
+        (found.results.into_iter().map(|result| result.title).collect(), found.more)
+    }
+
+    #[test]
+    fn a_page_closed_to_a_member_is_not_found_before_the_index_catches_up() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let linus = member(&core, "Linus", false);
+        let handbook = area(&core, &grace, "Handbook");
+        give_role(&core, &handbook.id, &linus, Role::Read);
+        let hr = folder(&core, &grace, &handbook, "HR");
+        let salaries = page_in(&core, &grace, &handbook, &hr, "Salaries");
+        write(&core, &salaries, "Pay rises in May.\n");
+        tag(&core, &grace, &salaries, "payroll");
+        assert_eq!(found(&core, &linus, "salaries"), ["Salaries"]);
+
+        close_to(&core, &grace, &handbook, &hr, &linus);
+
+        for query in ["salaries", "pay rises", "#payroll"] {
+            assert_eq!(found_now(&core, &linus, query, None, None), (vec![], false), "{query}");
+            assert_eq!(found_now(&core, &linus, query, Some(&handbook.id), None), (vec![], false), "{query}");
+        }
+        assert_eq!(found_now(&core, &grace, "salaries", None, None).0, ["Salaries"]);
+    }
+
+    #[test]
+    fn a_page_a_share_link_no_longer_shows_is_not_found_before_the_index_catches_up() {
+        use crate::ops::grants::{break_inheritance, InheritanceOf};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let handbook = area(&core, &grace, "Handbook");
+        let guides = folder(&core, &grace, &handbook, "Guides");
+        page_in(&core, &grace, &handbook, &guides, "Install");
+        let hr = create_folder(&core, &grace, NewEntry { area_id: handbook.id.clone(), parent_id: Some(guides.clone()), title: "HR".into() })
+            .unwrap()
+            .output
+            .id;
+        let salaries = page_in(&core, &grace, &handbook, &hr, "Salaries");
+        write(&core, &salaries, "Pay rises in May.\n");
+        let link = Principal::ShareReader { link_id: "link".into(), root_id: guides };
+        assert_eq!(found(&core, &link, "salaries"), ["Salaries"]);
+
+        break_inheritance(&core, &grace, InheritanceOf { entry_id: hr }).unwrap();
+
+        assert_eq!(found_now(&core, &link, "salaries", None, None), (vec![], false));
+        assert_eq!(found_now(&core, &link, "pay rises", None, None), (vec![], false));
+        assert_eq!(found_now(&core, &link, "install", None, None).0, ["Install"]);
+    }
+
+    #[test]
+    fn pages_closed_since_they_were_indexed_neither_cut_the_results_short_nor_count_as_more() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let linus = member(&core, "Linus", false);
+        let engineering = area(&core, &grace, "Engineering");
+        give_role(&core, &engineering.id, &linus, Role::Read);
+        let private = folder(&core, &grace, &engineering, "Private");
+        // Titles of one length, so none ranks above another by its length.
+        for number in 10..15 {
+            tag(&core, &grace, &page_in(&core, &grace, &engineering, &private, &format!("Runbook {number}")), "ops");
+        }
+        for number in 15..35 {
+            tag(&core, &grace, &page(&core, &grace, &engineering, &format!("Runbook {number}")), "ops");
+        }
+        core.catch_up_search().unwrap();
+
+        close_to(&core, &grace, &engineering, &private, &linus);
+
+        let open: Vec<String> = (15..35).map(|number| format!("Runbook {number}")).collect();
+        let (mut titles, more) = found_now(&core, &linus, "runbook", None, None);
+        titles.sort();
+        assert_eq!((titles, more), (open.clone(), false));
+        let (titles, more) = found_now(&core, &linus, "runbook", None, Some(19));
+        assert_eq!(titles.len(), 19);
+        assert!(titles.iter().all(|title| open.contains(title)), "{titles:?}");
+        assert!(more);
+        // In the order of their titles, the closed ones come first.
+        let first = vec!["Runbook 15".to_string(), "Runbook 16".into(), "Runbook 17".into()];
+        assert_eq!(found_now(&core, &linus, "#ops", None, Some(3)), (first, true));
+        assert_eq!(found_now(&core, &linus, "#ops", None, Some(20)), (open, false));
+    }
+
+    #[test]
+    fn a_page_moved_to_another_area_is_not_found_in_the_one_it_left_before_the_index_catches_up() {
+        use crate::ops::moves::{move_entry, MoveEntry, Place};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let sales = area(&core, &grace, "Sales");
+        let pricing = page(&core, &grace, &engineering, "Pricing");
+        assert_eq!(found_in(&core, &grace, &engineering.id, "pricing").unwrap(), ["Pricing"]);
+
+        let to = Place { area_id: sales.id.clone(), parent_id: None, before_id: None };
+        move_entry(&core, &grace, MoveEntry { id: pricing, to }).unwrap();
+
+        assert_eq!(found_now(&core, &grace, "pricing", Some(&engineering.id), None), (vec![], false));
+    }
+
+    #[test]
+    fn grants_changed_just_before_turtle_was_killed_hold_in_the_index_after_a_restart() {
+        use crate::ops::grants::{restore_inheritance, InheritanceOf};
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("turtle.db");
+        let (linus, hr);
+        {
+            let core = Core::open(&db_path).unwrap();
+            let grace = member(&core, "Grace", false);
+            linus = member(&core, "Linus", false);
+            let handbook = area(&core, &grace, "Handbook");
+            give_role(&core, &handbook.id, &linus, Role::Read);
+            hr = folder(&core, &grace, &handbook, "HR");
+            page_in(&core, &grace, &handbook, &hr, "Salaries");
+            close_to(&core, &grace, &handbook, &hr, &linus);
+            assert!(found(&core, &linus, "salaries").is_empty());
+            // The index would only ever keep a Page from someone newly let
+            // in: the database refuses whoever was shut out.
+            restore_inheritance(&core, &grace, InheritanceOf { entry_id: hr.clone() }).unwrap();
+            // Dropped without catching up or closing, as when the process is killed.
+        }
+
+        let core = Core::open(&db_path).unwrap();
+
+        assert_eq!(found(&core, &linus, "salaries"), ["Salaries"]);
     }
 
     #[test]

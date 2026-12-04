@@ -60,7 +60,9 @@ pub struct Search<'a> {
     pub tags: &'a [String],
     /// Only Pages of this Area; every Area if absent.
     pub area_id: Option<&'a str>,
-    /// Only Pages whose `access` is one of these; every Page if absent.
+    /// Only Pages whose `access` is one of these; every Page if absent. A
+    /// first filter: the index holds each Page's `access` as it was when it
+    /// last caught up, so whoever asks checks each hit against the database.
     pub readable: Option<&'a [String]>,
     /// Only these Pages; every Page if absent.
     pub pages: Option<&'a [String]>,
