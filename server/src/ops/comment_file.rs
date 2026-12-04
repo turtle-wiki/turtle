@@ -740,6 +740,27 @@ mod tests {
     }
 
     #[test]
+    fn an_imported_comment_deleted_while_replies_follow_it_keeps_no_name() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let comments = r#"{"format": 1, "threads": [{"comments": [
+            {"written_at": "2026-12-04T12:13:14Z", "author": {"kind": "member", "id": "member-ken", "name": "Ken"}, "markdown": "Old."},
+            {"written_at": "2026-12-04T12:14:14Z", "author": {"kind": "agent", "name": "Robot"}, "markdown": "Still true."}
+        ]}]}"#;
+        let imported = import_zip(&core, &grace, &area_id, zip_of(&[("Deploy.md", "Check the hosts.\n"), ("Deploy/_comments.json", comments)]));
+        let page_id = &imported.entries[0].id;
+        let first = threads(&core, &grace, page_id)[0].comments[0].id.clone();
+
+        delete_comment(&core, &grace, CommentOfPage { page_id: page_id.clone(), comment_id: first }).unwrap();
+
+        let files = unzip(&exported(&core, &grace, &area_id, true));
+        let file: serde_json::Value = serde_json::from_str(&files["Deploy/_comments.json"]).unwrap();
+        assert_eq!(file["threads"][0]["comments"][0], serde_json::json!({"written_at": "2026-12-04T12:13:14Z", "deleted": true}));
+        assert_eq!(file["threads"][0]["comments"][1]["author"], serde_json::json!({"kind": "agent", "name": "Robot"}));
+    }
+
+    #[test]
     fn a_time_is_written_in_utc_and_read_back_and_anything_else_is_no_time() {
         assert_eq!(time_written(0), "1970-01-01T00:00:00Z");
         assert_eq!(time_written(1_796_386_394), "2026-12-04T12:13:14Z");

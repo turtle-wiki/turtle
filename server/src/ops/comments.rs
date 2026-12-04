@@ -398,7 +398,7 @@ pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) 
     if first == input.comment_id && replies_follow {
         // The replies keep their place under a line saying it was deleted.
         transaction.execute(
-            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', deleted_at = ?1
+            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', author_name = NULL, deleted_at = ?1
              WHERE id = ?2",
             rusqlite::params![core.now(), input.comment_id],
         )?;
