@@ -159,7 +159,7 @@
 
 <style>
   .days {
-    width: 6rem;
+    width: calc(2 * var(--space-12));
   }
 
   .error {

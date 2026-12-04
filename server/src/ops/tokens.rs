@@ -405,10 +405,10 @@ pub enum TokenUse {
     Nobody,
 }
 
-/// Finds out who acts through a Token value, and with which limits: the
-/// Member who owns it, or the standalone Agent it is for. Nobody if the
-/// Token does not let anyone act now, whatever the reason; `token_use`
-/// tells the reasons apart.
+/// Who acts through a Token value, for the tests that ask only that: nobody
+/// if the Token does not let anyone act now, whatever the reason.
+/// `token_use` tells the reasons apart.
+#[cfg(test)]
 pub fn principal_for_token(core: &Core, value: &str) -> Result<Option<Principal>, OpError> {
     Ok(match token_use(core, value)? {
         TokenUse::Acts(principal) => Some(principal),
