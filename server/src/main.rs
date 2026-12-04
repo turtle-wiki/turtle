@@ -692,10 +692,14 @@ async fn serve_connection(
                             Err(_) => break Ok(()),
                         }
                         let Some(author) = &access.author else { continue };
-                        if let Err(error) = access.core.live().apply(&page, &data[1..], author) {
-                            break Err(error);
-                        }
+                        let moved = match access.core.live().apply(&page, &data[1..], author) {
+                            Ok(moved) => moved,
+                            Err(error) => break Err(error),
+                        };
                         let _ = page.frames.send((connection, data.to_vec()));
+                        if moved {
+                            access.core.live().passages_moved(&page);
+                        }
                     }
                     Some(&FRAME_PRESENCE) => {
                         // The first presence a connection sends is its own.

@@ -1647,7 +1647,10 @@ mod tests {
         };
         let send = || {
             let update = editor.transact().encode_state_as_update_v1(&open.doc.transact().state_vector());
-            core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap();
+            // As the editing connection does: the update is passed on first, then the editors are told.
+            if core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap() {
+                core.live().passages_moved(&open);
+            }
         };
         let mut frames = open.frames.subscribe();
         let mut told_to_fetch_comments = || std::iter::from_fn(|| frames.try_recv().ok()).filter(|(_, frame)| frame == &[crate::live::FRAME_COMMENTS]).count();

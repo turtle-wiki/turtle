@@ -278,8 +278,9 @@ pub struct FollowedPassage {
 impl Followed {
     /// Takes in the passages as stored and looks for each: one followed
     /// already stays as it is followed, since its stored positions may be
-    /// older, and one whose Thread is no longer stored is dropped.
-    pub fn take_in(&mut self, stored: Vec<Stored>, doc: &Doc) {
+    /// older, and one whose Thread is no longer stored is dropped. Says
+    /// whether one was found at new positions.
+    pub fn take_in(&mut self, stored: Vec<Stored>, doc: &Doc) -> bool {
         let mut followed: HashMap<String, FollowedPassage> =
             std::mem::take(&mut self.passages).into_iter().map(|passage| (passage.thread_id.clone(), passage)).collect();
         for (thread_id, quote, start, end) in stored {
@@ -289,7 +290,7 @@ impl Followed {
             });
             self.passages.extend(passage);
         }
-        self.look(doc);
+        self.look(doc)
     }
 
     /// Looks for each passage in the Page as it is now. Says whether one was
@@ -332,9 +333,10 @@ impl Followed {
     }
 
     /// Notes that these positions of a Thread's passage are stored.
-    pub fn saved(&mut self, thread_id: &str, start: &[u8]) {
+    /// Found again at other positions meanwhile, it stays unsaved.
+    pub fn saved(&mut self, thread_id: &str, start: &[u8], end: &[u8]) {
         for passage in &mut self.passages {
-            if passage.thread_id == thread_id && passage.anchor.encode().0 == start {
+            if passage.thread_id == thread_id && passage.anchor.encode() == (start.to_vec(), end.to_vec()) {
                 passage.unsaved = false;
             }
         }
@@ -908,8 +910,11 @@ mod tests {
         followed.look(&doc);
         let unsaved = followed.unsaved();
         let (start, end) = followed.passages()[0].anchor.encode();
-        assert_eq!(unsaved, [("1".to_string(), start.clone(), end)]);
-        followed.saved("1", &start);
+        assert_eq!(unsaved, [("1".to_string(), start.clone(), end.clone())]);
+        // Stored with the old end while a change moved it on: still unsaved.
+        followed.saved("1", &start, &find(&doc, "now").1.remove(0).anchor.encode().1);
+        assert_eq!(followed.unsaved().len(), 1);
+        followed.saved("1", &start, &end);
         assert!(followed.unsaved().is_empty());
 
         // A Thread that is no longer stored is no longer followed, and a new one is.
