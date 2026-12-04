@@ -430,7 +430,7 @@ pub(super) fn write_bundle(
 /// and records it as the import's report. Everything is created by then,
 /// so a report that cannot be is told in the answer, and the import stands.
 pub(super) fn write_report(core: &Core, principal: &Principal, import_id: &str, entry: NewEntry, markdown: String, imported: &mut Imported) -> Result<(), OpError> {
-    match tree::create_page(core, principal, tree::NewPage { entry, markdown: Some(markdown) }) {
+    match tree::create_page(core, principal, tree::NewPage::with_markdown(entry, Some(markdown))) {
         Ok(page) => {
             record::created(core, import_id, &page.output.id)?;
             record::report(core, import_id, &page.output.id)?;
@@ -917,7 +917,7 @@ mod tests {
         let guides = tree::create_folder(&core, &grace, folder).unwrap().output.id;
         let new_page = |parent: Option<&str>, title: &str, markdown: &str| {
             let entry = NewEntry { area_id: original.clone(), parent_id: parent.map(Into::into), title: title.into() };
-            tree::create_page(&core, &grace, tree::NewPage { entry, markdown: Some(markdown.into()) }).unwrap().output.id
+            tree::create_page(&core, &grace, tree::NewPage::with_markdown(entry, Some(markdown.into()))).unwrap().output.id
         };
         let set_up = new_page(Some(&guides), "Set up", "- [x] Install\n- [ ] Configure\n");
         let runbook = new_page(None, "Runbook", "");

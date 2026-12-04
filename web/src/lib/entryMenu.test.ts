@@ -1,13 +1,13 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { canManageAccess, copyLink, entryMenuItems } from './entryMenu'
+import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates } from './entryMenu'
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('svelte-sonner', () => ({ toast }))
 
 beforeEach(() => toast.mockClear())
 
-test('with Write or Admin, a Page offers creating beneath it, renaming, moving, importing beneath it, copying its link, exporting it as a PDF or as Markdown and moving it to the Trash', () => {
-  const all = ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'copy-link', 'export-pdf', 'export-markdown', 'trash']
+test('with Write or Admin, a Page offers creating beneath it, renaming, moving, importing beneath it, making it a Template, copying its link, exporting it as a PDF or as Markdown and moving it to the Trash', () => {
+  const all = ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'export-pdf', 'export-markdown', 'trash']
   expect(entryMenuItems('page', 'write')).toEqual(all)
   expect(entryMenuItems('page', 'admin')).toEqual(all)
 })
@@ -63,8 +63,29 @@ test('an Admin of the Area manages access to any Entry, an Admin of an Entry onl
 
 test('an Admin of the whole Area may share a Page or Folder, after copying its link', () => {
   expect(entryMenuItems('page', 'admin', { shares: true })).toEqual([
-    'new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
+    'new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
   ])
   expect(entryMenuItems('folder', 'admin', { shares: true })).toContain('share')
   expect(entryMenuItems('folder', 'admin')).not.toContain('share')
+})
+
+test('a Page is made a Template of its Area, and a Template stops being one', () => {
+  const changing = (template: 'area' | 'workspace' | null, workspaceTemplates = false) =>
+    entryMenuItems('page', 'write', { template, workspaceTemplates }).filter(item => item.endsWith('template'))
+  expect(changing(null)).toEqual(['make-template'])
+  expect(changing('area')).toEqual(['stop-template'])
+  expect(entryMenuItems('page', 'read', { template: 'area' })).not.toContain('stop-template')
+  expect(entryMenuItems('folder', 'write')).not.toContain('make-template')
+})
+
+test('only a Workspace Admin makes a Template of the whole Workspace, and changes one', () => {
+  const changing = (template: 'area' | 'workspace' | null, workspaceTemplates: boolean) =>
+    entryMenuItems('page', 'admin', { template, workspaceTemplates }).filter(item => item.endsWith('template'))
+  expect(changing(null, true)).toEqual(['make-template', 'make-workspace-template'])
+  expect(changing('area', true)).toEqual(['stop-template', 'make-workspace-template'])
+  expect(changing('workspace', true)).toEqual(['make-template', 'stop-template'])
+  expect(changing('workspace', false)).toEqual([])
+  expect(makesWorkspaceTemplates(true, { personal: false })).toBe(true)
+  expect(makesWorkspaceTemplates(true, { personal: true })).toBe(false)
+  expect(makesWorkspaceTemplates(false, { personal: false })).toBe(false)
 })

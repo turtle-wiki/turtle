@@ -201,6 +201,25 @@ pub(super) fn stored_of(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<
     attachments.collect()
 }
 
+/// Copies the Attachments of one Page to another, each under a new ID and
+/// holding the same stored file, and returns the new ID of each, by the old.
+/// It does not ask who may read or change either Page. Called with the
+/// database held, so removing an Attachment cannot take a file away between
+/// finding it and copying it.
+pub(super) fn copy_all(db: &Connection, from_page: &str, to_page: &str, now: i64) -> Result<std::collections::HashMap<String, String>, OpError> {
+    let mut copies = std::collections::HashMap::new();
+    for (attachment, content_hash) in stored_of(db, from_page)? {
+        let id = random_hex(16)?;
+        db.execute(
+            "INSERT INTO attachments (id, page_id, name, size, content_type, content_hash, attached_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![id, to_page, attachment.name, attachment.size as i64, attachment.content_type, content_hash, now],
+        )?;
+        copies.insert(attachment.id, id);
+    }
+    Ok(copies)
+}
+
 pub fn read_attachment(core: &Core, principal: &Principal, input: AttachmentId) -> OpResult<AttachmentContent> {
     let (attachment, content) = open_attachment(core, principal, &input.id)?;
     Ok(AttachmentContent {

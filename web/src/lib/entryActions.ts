@@ -23,11 +23,12 @@ async function showTree(areaId: string, failed: string) {
 
 /**
  * Creates a Page or Folder beneath `parent`, or at the top of the Area
- * without one, shows it in the tree, and opens it when it is a Page. Fails
- * as the operation does.
+ * without one, shows it in the tree, and opens it when it is a Page. A Page
+ * starts from the Template `templateId` when one is given. Fails as the
+ * operation does.
  */
-export async function createAndShow(kind: Kind, area: Pick<Area, 'id'>, parent: Pick<Entry, 'id'> | undefined, title: string) {
-  const created = await createEntry(kind, { area_id: area.id, parent_id: parent?.id, title })
+export async function createAndShow(kind: Kind, area: Pick<Area, 'id'>, parent: Pick<Entry, 'id'> | undefined, title: string, templateId?: string) {
+  const created = await createEntry(kind, { area_id: area.id, parent_id: parent?.id, title, template_id: templateId })
   // The new Entry is shown where it went.
   if (parent) collapsed.delete(parent.id)
   await showTree(area.id, t('common.tree_not_reloaded'))

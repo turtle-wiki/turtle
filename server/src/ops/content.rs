@@ -388,7 +388,7 @@ Open it.
         let area = create_area(&core, &grace, NewArea { name: "Engineering".into() }).unwrap().output;
 
         let entry = NewEntry { area_id: area.id, parent_id: None, title: "Runbook".into() };
-        let input = NewPage { entry, markdown: Some("# Runbook\n\nRestart it.".into()) };
+        let input = NewPage::with_markdown(entry, Some("# Runbook\n\nRestart it.".into()));
         let created = create_page(&core, &claude, input).unwrap().output;
 
         assert_eq!(markdown(&core, &grace, &created.id), "# Runbook\n\nRestart it.\n");

@@ -1,6 +1,6 @@
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import type { Entry } from './operations.gen'
-import { above, findEntry, foldable, visibleRows } from './tree'
+import { above, createEntry, findEntry, foldable, visibleRows } from './tree'
 
 const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
 const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', own_grants: false, children })
@@ -43,4 +43,22 @@ test('an Entry that is not in the tree has nothing above it', () => {
 test('an Entry is found wherever it sits in the tree', () => {
   expect(findEntry(tree, 'rollback')?.title).toBe('rollback')
   expect(findEntry(tree, 'elsewhere')).toBeUndefined()
+})
+
+afterEach(() => vi.unstubAllGlobals())
+
+test('a new Page starts from the Template chosen, and a Folder never sends one', async () => {
+  const fetch = vi.fn(async (_address: string, _init: RequestInit) => new Response(JSON.stringify({ id: 'n1' }), { status: 200, headers: { 'content-type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetch)
+
+  await createEntry('page', { area_id: 'a1', title: 'Outage', template_id: 't1' })
+  await createEntry('folder', { area_id: 'a1', title: 'Outages', template_id: 't1' })
+  await createEntry('page', { area_id: 'a1', title: 'Empty' })
+
+  const sent = fetch.mock.calls.map(([address, init]) => [address, JSON.parse(init.body as string)])
+  expect(sent).toEqual([
+    ['/api/create_page', { area_id: 'a1', title: 'Outage', template_id: 't1' }],
+    ['/api/create_folder', { area_id: 'a1', title: 'Outages' }],
+    ['/api/create_page', { area_id: 'a1', title: 'Empty' }],
+  ])
 })

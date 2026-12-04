@@ -459,7 +459,7 @@ mod tests {
         let grace = member(&core, "Grace", false);
         let area = crate::ops::areas::create_area(&core, &grace, crate::ops::areas::NewArea { name: "Handbook".into() }).unwrap().output;
         let entry = crate::ops::tree::NewEntry { area_id: area.id, parent_id: None, title: "Install".into() };
-        let page = crate::ops::tree::create_page(&core, &grace, crate::ops::tree::NewPage { entry, markdown: Some("Run it.".into()) }).unwrap().output;
+        let page = crate::ops::tree::create_page(&core, &grace, crate::ops::tree::NewPage::with_markdown(entry, Some("Run it.".into()))).unwrap().output;
         let shared = core.shared();
 
         let request = axum::http::Request::builder().uri(format!("/p/{}", page.id)).body(axum::body::Body::empty()).unwrap();

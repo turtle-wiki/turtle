@@ -43,6 +43,11 @@ A Page a Member writes straight from the start screen, without first finding a p
 _Avoid_: Note, draft, scratch, memo
 _German_: Schnellnotiz
 
+**Template**:
+A Page marked as a starting point for new Pages, for its own Area or for the whole Workspace. Someone creating a Page may start from a Template they can read: the new Page begins as a copy of its content, Attachments and Tags, and owes it nothing afterwards. A Template stays an ordinary Page, written, versioned, moved and trashed like any other; only a Workspace Admin makes one for the whole Workspace, and one in a Personal Area is for that Area only.
+_Avoid_: Blueprint, boilerplate, preset, Vorlage
+_German_: Vorlage
+
 **Folder**:
 A container in the tree of an Area that groups Pages and other Folders and has no content of its own.
 _Avoid_: Ordner, directory
@@ -115,7 +120,7 @@ _German_: PDF-Export
 
 **PDF Style**:
 A named look for PDF Exports, shared across the Workspace and managed by Workspace Admins: a logo, colours, fonts, sizes, whether there is a cover and a table of contents, a footer text and the language of the PDF's fixed labels. It fills in fixed fields of one layout and holds no code; exactly one PDF Style is the default.
-_Avoid_: Template, theme, layout, Vorlage
+_Avoid_: Template (that is a Page to start Pages from), theme, layout, Vorlage (that is a Template)
 _German_: PDF-Stil
 
 **Uploaded font**:

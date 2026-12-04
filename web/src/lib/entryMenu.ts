@@ -4,7 +4,7 @@
  */
 import { toast } from 'svelte-sonner'
 import { t } from './i18n.svelte'
-import type { Area, Entry, Kind, Role } from './operations.gen'
+import type { Area, Entry, Kind, Role, TemplateFor } from './operations.gen'
 import { pageAddress } from './routes'
 
 export type EntryMenuItem =
@@ -12,6 +12,9 @@ export type EntryMenuItem =
   | 'new-folder'
   | 'rename'
   | 'move'
+  | 'make-template'
+  | 'make-workspace-template'
+  | 'stop-template'
   | 'access'
   | 'import-markdown'
   | 'import-confluence'
@@ -28,19 +31,45 @@ export type EntryMenuItem =
  * as a PDF first, and as Markdown when `signedIn`: someone reading a Public
  * Turtle without an account gets the PDF alone. Its Grants are offered when
  * `managesAccess` (see canManageAccess), and a Share Link when `shares`
- * (see mayShare). Moving to the Trash comes last, apart from the rest.
+ * (see mayShare). A Page is made a Template, or stops being one, as
+ * templateItems says. Moving to the Trash comes last, apart from the rest.
  */
 export function entryMenuItems(
   kind: Kind,
   role: Role,
-  { signedIn = true, managesAccess = false, shares = false }: { signedIn?: boolean; managesAccess?: boolean; shares?: boolean } = {},
+  {
+    signedIn = true,
+    managesAccess = false,
+    shares = false,
+    template = null,
+    workspaceTemplates = false,
+  }: { signedIn?: boolean; managesAccess?: boolean; shares?: boolean; template?: TemplateFor | null; workspaceTemplates?: boolean } = {},
 ): EntryMenuItem[] {
   const changing: EntryMenuItem[] = role === 'read' ? [] : ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence']
+  if (kind === 'page' && role !== 'read') changing.push(...templateItems(template, workspaceTemplates))
   if (managesAccess) changing.push('access')
   const link: EntryMenuItem[] = kind === 'page' ? ['copy-link'] : []
   if (shares) link.push('share')
   const exports: EntryMenuItem[] = signedIn ? ['export-pdf', 'export-markdown'] : ['export-pdf']
   return [...changing, ...link, ...exports, ...(role === 'read' ? [] : (['trash'] as const))]
+}
+
+/**
+ * How a Page someone may change is made a Template or stops being one, by
+ * what it is now. Whoever may make Templates of the whole Workspace
+ * (`workspaceTemplates`: a Workspace Admin, outside a Personal Area) also
+ * turns one into a Template of its Area only, and is the only one who
+ * changes a Template of the whole Workspace at all.
+ */
+export function templateItems(template: TemplateFor | null, workspaceTemplates: boolean): EntryMenuItem[] {
+  if (template === 'workspace') return workspaceTemplates ? ['make-template', 'stop-template'] : []
+  const forArea: EntryMenuItem = template === 'area' ? 'stop-template' : 'make-template'
+  return workspaceTemplates ? [forArea, 'make-workspace-template'] : [forArea]
+}
+
+/** Whether someone may make Templates of the whole Workspace from Pages of an Area: a Workspace Admin, outside a Personal Area. */
+export function makesWorkspaceTemplates(workspaceAdmin: boolean, area: Pick<Area, 'personal'>): boolean {
+  return workspaceAdmin && !area.personal
 }
 
 /**

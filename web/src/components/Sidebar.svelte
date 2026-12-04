@@ -22,6 +22,7 @@
   import { session } from '../lib/session.svelte'
   import { reportFailure } from '../lib/toasts'
   import { createEntry, foldable } from '../lib/tree'
+  import { templatesFor } from '../lib/templates'
   import { collapsed, ui } from '../lib/ui.svelte'
   import AreaMark from './AreaMark.svelte'
   import Icon from './Icon.svelte'
@@ -114,16 +115,21 @@
     openMenu(newMenu, event.currentTarget as HTMLElement)
   }
 
-  function askForTitle(kind: Kind) {
+  async function askForTitle(kind: Kind) {
     newKind = kind
     newMenu.hidePopover()
-    entryDialog.open()
+    // A new Page may start from a Template; a Folder has none.
+    const area = newIn
+    const templates = kind === 'page' && area ? await templatesFor(area.id) : []
+    // Another Area's "+" may have been chosen meanwhile; its Templates would be the wrong ones.
+    if (newIn !== area || newKind !== kind) return
+    entryDialog.open('', templates)
   }
 
-  async function createAtTop(title: string) {
+  async function createAtTop(title: string, templateId?: string) {
     const area = newIn
     if (!area) return
-    const entry = await createEntry(newKind, { area_id: area.id, title })
+    const entry = await createEntry(newKind, { area_id: area.id, title, template_id: templateId })
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {

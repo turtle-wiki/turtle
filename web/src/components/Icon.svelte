@@ -41,6 +41,8 @@
     check: 'M3.5 8.5l3 3 6-7',
     // Beside a Page or Folder with access of its own, which no word fits beside a title.
     lock: 'M4.5 7.5h7v6h-7zM5.75 7.5V5.75a2.25 2.25 0 0 1 4.5 0V7.5',
+    // Beside a Page that is a Template: a sheet with lines ruled in, ready to fill.
+    template: 'M4 2.5h8v11H4zM6 5h4M6 7.5h4M6 10h2',
     person: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 13.5c.6-2.3 2.6-3.5 5-3.5s4.4 1.2 5 3.5',
     // Dots drawn as strokes of almost no length, so they need a thicker stroke to show.
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',

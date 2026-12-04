@@ -449,7 +449,7 @@ mod tests {
     fn page(core: &Core, writer: &Principal, area_id: &str, parent: Option<&str>, title: &str, markdown: &str) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: parent.map(Into::into), title: title.into() };
         let markdown = (!markdown.is_empty()).then(|| markdown.to_string());
-        create_page(core, writer, NewPage { entry, markdown }).unwrap().output.id
+        create_page(core, writer, NewPage::with_markdown(entry, markdown)).unwrap().output.id
     }
 
     fn pdf_of(export: &PdfExport) -> pdf_extract::Document {
