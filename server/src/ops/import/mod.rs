@@ -754,6 +754,18 @@ mod tests {
             format!("Start with [Set up](turtle:{set_up}), not [this](<Missing.md>).\n")
         );
         assert_eq!(markdown_of(&core, &grace, set_up), format!("Then read [Runbook](turtle:{runbook}).\n"));
+
+        // Found as Backlinks like links typed in the editor.
+        core.save_changed_pages().unwrap();
+        core.catch_up_search().unwrap();
+        let of = |page_id: &str| {
+            let input = crate::ops::links::BacklinksOfPage { page_id: page_id.into() };
+            let listed = crate::ops::links::list_backlinks(&core, &grace, input).unwrap().output.pages;
+            listed.into_iter().map(|page| page.title).collect::<Vec<_>>()
+        };
+        // The report of the import links to the Runbook as well, for its link to Missing.md.
+        assert_eq!(of(runbook), ["Import report: Markdown files (2023-11-14)", "Set up"]);
+        assert_eq!(of(set_up), ["Runbook"]);
     }
 
     /// Each Attachment of a Page as its name and content.

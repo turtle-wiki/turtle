@@ -8,6 +8,7 @@
    * it, or onto its middle to go beneath it.
    */
   import { untrack } from 'svelte'
+  import { areaName } from '../lib/areaName'
   import { entryMenuItems } from '../lib/entryMenu'
   import { t } from '../lib/i18n.svelte'
   import { dropPlace, moveEntry, type DropZone } from '../lib/move'
@@ -111,7 +112,7 @@
   }
 </script>
 
-<ul aria-label={t('sidebar_tree.label', { area: area.name })}>
+<ul aria-label={t('sidebar_tree.label', { area: areaName(area) })}>
   {#each rows as { entry, depth, open } (entry.id)}
     {@const address = pageAddress(entry.id, entry.title)}
     <li

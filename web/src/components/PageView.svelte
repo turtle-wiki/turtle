@@ -6,6 +6,7 @@
    * the connection's state is the only signal about saving.
    */
   import type { Editor as TipTap } from '@tiptap/core'
+  import { areaName } from '../lib/areaName'
   import { onDestroy, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import * as Y from 'yjs'
@@ -24,6 +25,7 @@
   import { reportFailure } from '../lib/toasts'
   import { authorName } from '../lib/versions'
   import Attachments from './Attachments.svelte'
+  import Backlinks from './Backlinks.svelte'
   import ConnectionStatus from './ConnectionStatus.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
@@ -194,7 +196,7 @@
 <article class="page">
   <header class="bar">
     <nav class="path" aria-label={t('page_view.path_label')}>
-      <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{page.area.name}</a>
+      <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{areaName(page.area)}</a>
       {#each page.path as entry (entry.id)}
         <span class="separator" aria-hidden="true">/</span>
         {#if entry.kind === 'page'}
@@ -281,6 +283,7 @@
       <Attachments {attachments} writable={editable} onattach={files => files.forEach(file => void attachFile(file))}
         onremove={attachment => void removeAttachment(attachment)}
       />
+      <Backlinks pageId={id} areaId={page.area.id} />
     </div>
 
     {#if markdownShown}

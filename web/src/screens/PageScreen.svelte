@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { onDestroy, untrack } from 'svelte'
   import PageView from '../components/PageView.svelte'
   import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
@@ -137,6 +137,14 @@
   // The sidebar shows the tree of the Area the Page is in.
   $effect(() => {
     if (page) ui.openArea = page.area.id
+  })
+
+  // The command palette offers the Area's commands even before that tree has loaded.
+  $effect(() => {
+    if (page) ui.openPage = { id: page.id, areaId: page.area.id }
+  })
+  onDestroy(() => {
+    if (ui.openPage?.id === id) ui.openPage = null
   })
 
   $effect(() => {

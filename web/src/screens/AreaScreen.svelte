@@ -1,5 +1,6 @@
 <script lang="ts">
   import { session } from '../lib/session.svelte'
+  import { areaName } from '../lib/areaName'
   /*
    * An Area on its own: its name, the Role the person holds there, and its
    * top-level Entries, each with the Entry menu. An empty Area offers the one
@@ -88,7 +89,23 @@
   }
 
   $effect(() => {
-    if (area) document.title = t('document.title', { screen: area.name })
+    if (area) document.title = t('document.title', { screen: areaName(area) })
+  })
+
+  /**
+   * The name the list of Areas last gave this Area. When it changes, the Area
+   * was renamed elsewhere, as from the command palette, and the screen follows.
+   * A list loaded before the Area is no newer than it, so its name is not taken.
+   */
+  let nameInList: string | undefined
+  $effect(() => {
+    const name = navigation.areas?.find(listed => listed.id === id)?.name
+    untrack(() => {
+      if (area && name !== undefined && nameInList !== undefined && name !== nameInList && name !== area.name) {
+        area = { ...area, name }
+      }
+      nameInList = name
+    })
   })
 
   $effect(() => {
@@ -177,14 +194,14 @@
   async function importIntoArea() {
     if (!area) return
     const file = await chooseZip()
-    if (file && (await importFromFile({ area_id: id }, file, area.name))) await reload()
+    if (file && (await importFromFile({ area_id: id }, file, areaName(area)))) await reload()
   }
 
   /** Imports a Confluence space at the top of the Area, from what the person gives in the dialog. */
   async function importConfluenceIntoArea() {
     if (!area) return
-    const source = await confluenceDialog?.ask(area.name)
-    if (source && (await importConfluenceFromFile({ area_id: id }, source.file, area.name, source.confluenceUrl))) await reload()
+    const source = await confluenceDialog?.ask(areaName(area))
+    if (source && (await importConfluenceFromFile({ area_id: id }, source.file, areaName(area), source.confluenceUrl))) await reload()
   }
 
   /** A Folder has no screen of its own: it opens in the sidebar's tree. */
@@ -211,7 +228,7 @@
       <div class="head">
         <div class="name">
           <AreaMark {area} large />
-          <h1>{area.name}</h1>
+          <h1>{areaName(area)}</h1>
         </div>
         <div class="actions">
           {#if writable}
@@ -223,13 +240,13 @@
             type="button"
             class="btn icon-only"
             title={t('area_screen.more')}
-            aria-label={t('area_screen.more_for', { name: area.name })}
+            aria-label={t('area_screen.more_for', { name: areaName(area) })}
             aria-haspopup="menu"
             onclick={event => openMenu(moreMenu, event.currentTarget)}
           >
             <Icon name="more" size={16} />
           </button>
-          <div class="menu" role="menu" tabindex="-1" aria-label={t('area_screen.more_for', { name: area.name })} popover bind:this={moreMenu} onkeydown={menuKeys}>
+          <div class="menu" role="menu" tabindex="-1" aria-label={t('area_screen.more_for', { name: areaName(area) })} popover bind:this={moreMenu} onkeydown={menuKeys}>
             <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && pdfDialog?.open(id, undefined, area.name))}>
               {t('area_screen.export_pdf')}
             </button>
@@ -267,7 +284,7 @@
       {/if}
 
       {#if entries && entries.length > 0}
-        <ul class="entries" aria-label={t('area_screen.entries_label', { name: area.name })}>
+        <ul class="entries" aria-label={t('area_screen.entries_label', { name: areaName(area) })}>
           {#each entries as entry (entry.id)}
             <li class:menu-open={menuFor === entry.id} oncontextmenu={event => openFromRow(event, trigger => showMenu(entry, trigger))}>
               {#if entry.kind === 'page'}
@@ -317,7 +334,7 @@
   <NameDialog bind:this={renameDialog} label={t('area_screen.name_label')} action={t('common.rename')} onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}
-    label={entries?.length ? t('area_screen.new_page_title', { name: area?.name ?? '' }) : t('area_screen.first_page_title')}
+    label={entries?.length ? t('area_screen.new_page_title', { name: area ? areaName(area) : '' }) : t('area_screen.first_page_title')}
     action={t('area_screen.create_page')}
     onsubmit={createPage}
   />

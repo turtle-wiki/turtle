@@ -588,6 +588,17 @@ mod tests {
     }
 
     #[test]
+    fn an_address_that_is_not_one_creates_nobody_though_it_ends_in_an_allowed_domain() {
+        let core = with_provider();
+        let admin = ada(&core);
+        allow(&core, &admin, &["example.org"]);
+        for email in ["evil@elsewhere.test@example.org", "@example.org", "no one@example.org"] {
+            assert!(matches!(admit(&core, person("subject-x", email)), Err(Refusal::UnverifiedEmail)), "{email}");
+        }
+        assert_eq!(entries(&core, &admin).len(), 1, "nobody was created");
+    }
+
+    #[test]
     fn an_address_the_provider_does_not_vouch_for_links_nothing_and_creates_nothing() {
         let core = with_provider();
         let admin = ada(&core);
