@@ -32,8 +32,10 @@ jobs:
   # CONTRIBUTING.md. Commits already on the base branch are not checked.
   # Dependabot cannot sign off, so on its own pull requests its commits are
   # left out. The agent of cloud sessions does not sign off either: whoever
-  # merges its work signs it off in the squash commit. Anyone else's commit
-  # is still checked.
+  # merges its work signs it off in the squash commit. Its commits are left
+  # out only on a pull request from a branch of this repository, which only
+  # those who may push here can open; from a fork anyone could name it as
+  # author. Anyone else's commit is still checked.
   sign-off:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -43,10 +45,14 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
       - run: |
-          exempt="Claude <noreply@anthropic.com>"
+          exempt=""
+          if [ "$HEAD_REPOSITORY" = "$GITHUB_REPOSITORY" ]; then
+            exempt="Claude <noreply@anthropic.com>"
+          fi
           if [ "$PULL_REQUEST_AUTHOR" = "dependabot[bot]" ]; then
             exempt+=$'\n'"dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>"
           fi
           SIGN_OFF_EXEMPT_AUTHOR="$exempt" scripts/check-sign-off.sh "origin/$GITHUB_BASE_REF" HEAD
         env:
           PULL_REQUEST_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}

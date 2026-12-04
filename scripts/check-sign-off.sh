@@ -7,9 +7,9 @@
 # A bot cannot sign off, and an agent's sign-off would certify nothing.
 # SIGN_OFF_EXEMPT_AUTHOR holds authors whose commits are left out, one
 # "Name <email>" per line. CI names Dependabot only on pull requests it
-# opened, and the agent of cloud sessions on every one: whoever merges signs
-# off its work in the squash commit (CONTRIBUTING.md). Anyone else's commits
-# are still checked.
+# opened, and the agent of cloud sessions on those from a branch of this
+# repository: whoever merges signs off its work in the squash commit
+# (CONTRIBUTING.md). Anyone else's commits are still checked.
 #
 #   scripts/check-sign-off.sh origin/main HEAD
 set -euo pipefail

@@ -56,7 +56,7 @@ Then push again with `git push --force-with-lease`.
 
 ### Work by an agent
 
-An agent working alone in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: an agent cannot certify the Developer Certificate of Origin, so the check leaves its commits out. The maintainer who merges its pull request certifies it instead. They merge with **Squash and merge** on GitHub and add their own line to the squash commit's message:
+An agent working alone in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: an agent cannot certify the Developer Certificate of Origin, so the check leaves its commits out on a pull request from a branch of this repository. On a pull request from a fork it checks them like anyone's, since anyone can name that author. The maintainer who merges its pull request certifies it instead. They merge with **Squash and merge** on GitHub and add their own line to the squash commit's message:
 
 ```
 Signed-off-by: Your Name <you@example.com>
