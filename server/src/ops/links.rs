@@ -19,6 +19,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
             get_page_titles,
         )
         .changes = false;
+    catalogue
+        .add(
+            "list_backlinks",
+            "Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change.",
+            list_backlinks,
+        )
+        .changes = false;
 }
 
 /// The most Pages one call asks about, a generous number for one Page's links.
@@ -55,6 +62,78 @@ pub fn get_page_titles(core: &Core, principal: &Principal, input: PagesToTitle) 
         }
     }
     Ok(PageTitles { pages }.into())
+}
+
+/// The most Backlinks one call lists.
+const MAX_BACKLINKS: usize = 500;
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct BacklinksOfPage {
+    /// The ID of the Page that is linked to.
+    pub page_id: String,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Backlinks {
+    /// The Pages the caller can read that link to the Page, in the order of
+    /// their titles, at most 500.
+    pub pages: Vec<Backlink>,
+}
+
+/// A Page whose content links to the Page asked about.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Backlink {
+    /// The ID of the linking Page, which opens with `get_page`.
+    pub id: String,
+    pub title: String,
+    /// The Area the linking Page is in.
+    pub area: areas::Area,
+}
+
+pub fn list_backlinks(core: &Core, principal: &Principal, input: BacklinksOfPage) -> OpResult<Backlinks> {
+    areas::reading(principal)?;
+    // A Share Link shows its Pages, not who links to them from elsewhere.
+    if matches!(principal, Principal::ShareReader { .. }) {
+        return Err(super::OpError::NotPermitted("Sign in first.".into()));
+    }
+    let readable = {
+        let db = core.db();
+        super::tree::readable_entry(&db, principal, &input.page_id, Some(Kind::Page))?;
+        permissions::readable_through(&db, principal)?
+    };
+    // The index knows which Pages link where, and keeps out what the caller
+    // cannot read; the database has the last word on each. When it drops
+    // some, the index is asked for more, so the list is not cut short while
+    // readable Backlinks are left.
+    let mut asked = MAX_BACKLINKS;
+    loop {
+        let linking = core.search.linking_to(&input.page_id, &readable, asked)?;
+        let exhausted = linking.len() < asked;
+        let mut pages = readable_backlinks(&core.db(), principal, linking)?;
+        if pages.len() >= MAX_BACKLINKS || exhausted {
+            pages.truncate(MAX_BACKLINKS);
+            return Ok(Backlinks { pages }.into());
+        }
+        asked *= 2;
+    }
+}
+
+/// The linking Pages the principal may read, in the order given. Hidden like
+/// any other Page: also one put in the Trash or out of reach since it was
+/// indexed.
+fn readable_backlinks(db: &Connection, principal: &Principal, linking: Vec<String>) -> Result<Vec<Backlink>, super::OpError> {
+    let mut pages = Vec::new();
+    for id in linking {
+        let Some(title) = readable_title(db, principal, &id)? else { continue };
+        let area_id: String = db.query_row("SELECT area_id FROM nodes WHERE id = ?1", [&id], |row| row.get(0))?;
+        let area = match areas::readable_area(db, principal, &area_id) {
+            Ok(area) => area,
+            Err(super::OpError::NotFound(_)) => continue,
+            Err(error) => return Err(error),
+        };
+        pages.push(Backlink { id, title, area });
+    }
+    Ok(pages)
 }
 
 /// The title a Page link to the given Page shows the principal: the Page's
@@ -294,5 +373,177 @@ mod tests {
         let for_ada: Vec<String> = titles(&ada).pages.into_iter().map(|page| page.title).collect();
         assert_eq!(for_ada, ["Layoffs", "Setup"]);
         assert_eq!(titles(&grace).pages.len(), 3, "her own Diary too");
+    }
+    /// The titles of the Pages linking to a Page, once what was written is
+    /// saved and the index has caught up.
+    fn backlinks(core: &Core, reader: &Principal, page_id: &str) -> Vec<String> {
+        core.save_changed_pages().unwrap();
+        core.catch_up_search().unwrap();
+        let listed = list_backlinks(core, reader, BacklinksOfPage { page_id: page_id.into() }).unwrap().output;
+        listed.pages.into_iter().map(|page| page.title).collect()
+    }
+
+    #[test]
+    fn a_page_lists_the_pages_that_link_to_it_and_follows_their_content() {
+        use crate::ops::trash::restore_from_trash;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let handbook = page(&core, &grace, &engineering, "Handbook");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let other = page(&core, &grace, &engineering, "Other");
+        write(&core, &grace, &handbook, &format!("Read [Setup](turtle:{setup}), then [it](turtle:{setup}) again."));
+        write(&core, &grace, &faq, &format!("- See [x](turtle:{setup})"));
+        // A link in a code block is no link, and a Page does not list itself.
+        write(&core, &grace, &other, &format!("```\n[x](turtle:{setup})\n```"));
+        write(&core, &grace, &setup, &format!("[Here](turtle:{setup})"));
+
+        assert_eq!(backlinks(&core, &grace, &setup), ["FAQ", "Handbook"]);
+        assert!(backlinks(&core, &grace, &handbook).is_empty());
+
+        write(&core, &grace, &faq, "Nothing to see.");
+        assert_eq!(backlinks(&core, &grace, &setup), ["Handbook"]);
+
+        move_to_trash(&core, &grace, EntryId { id: handbook.clone() }).unwrap();
+        assert!(backlinks(&core, &grace, &setup).is_empty());
+        restore_from_trash(&core, &grace, EntryId { id: handbook }).unwrap();
+        assert_eq!(backlinks(&core, &grace, &setup), ["Handbook"]);
+    }
+
+    #[test]
+    fn a_backlink_names_the_area_of_the_linking_page_and_follows_a_rename_and_a_move() {
+        use crate::ops::moves::{move_entry, MoveEntry, Place};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let support = area(&core, &grace, "Support");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        write(&core, &grace, &faq, &format!("[x](turtle:{setup})"));
+        backlinks(&core, &grace, &setup);
+
+        rename_page(&core, &grace, RenameEntry { id: faq.clone(), title: "Questions".into() }).unwrap();
+        move_entry(&core, &grace, MoveEntry { id: faq.clone(), to: Place { area_id: support.clone(), parent_id: None, before_id: None } }).unwrap();
+        core.catch_up_search().unwrap();
+        let listed = list_backlinks(&core, &grace, BacklinksOfPage { page_id: setup }).unwrap().output.pages;
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].id.as_str(), listed[0].title.as_str()), (faq.as_str(), "Questions"));
+        assert_eq!((listed[0].area.id.as_str(), listed[0].area.name.as_str()), (support.as_str(), "Support"));
+    }
+
+    #[test]
+    fn a_linking_page_the_reader_cannot_read_is_not_listed() {
+        use crate::ops::testing::guest;
+        use crate::ops::tokens::{create_token, principal_for_token, NewToken};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let gus = guest(&core, "Gus");
+        let engineering = area(&core, &grace, "Engineering");
+        let board = area(&core, &grace, "Board");
+        give_role(&core, &engineering, &ken, Role::Read);
+        give_role(&core, &engineering, &gus, Role::Read);
+        give_role(&core, &board, &ken, Role::Read);
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let minutes = page(&core, &grace, &board, "Minutes");
+        let diary = page(&core, &grace, &personal_area(&core, &grace), "Diary");
+        for linking in [&faq, &minutes, &diary] {
+            write(&core, &grace, linking, &format!("[x](turtle:{setup})"));
+        }
+
+        assert_eq!(backlinks(&core, &grace, &setup), ["Diary", "FAQ", "Minutes"]);
+        assert_eq!(backlinks(&core, &ken, &setup), ["FAQ", "Minutes"]);
+        assert_eq!(backlinks(&core, &gus, &setup), ["FAQ"]);
+        // A Workspace Admin reads every Area but the Personal Areas of others.
+        assert_eq!(backlinks(&core, &member(&core, "Ada", true), &setup), ["FAQ", "Minutes"]);
+
+        let limited = NewToken { name: "Claude".into(), read_only: true, area_ids: Some(vec![engineering.clone()]), expires_at: None, agent_id: None };
+        let value = create_token(&core, &ken, limited).unwrap().output.value;
+        let agent = principal_for_token(&core, &value).unwrap().unwrap();
+        assert_eq!(backlinks(&core, &agent, &setup), ["FAQ"]);
+
+        // Nobody signed in to a Public Turtle reads no Personal Area.
+        assert_eq!(backlinks(&core, &Principal::PublicReader, &setup), ["FAQ", "Minutes"]);
+    }
+
+    #[test]
+    fn a_linking_page_behind_its_own_grants_is_listed_only_to_those_it_lets_read() {
+        use crate::ops::grants::{break_inheritance, remove_grant, GrantHolder, InheritanceOf, RemoveGrant};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let engineering = area(&core, &grace, "Engineering");
+        give_role(&core, &engineering, &ken, Role::Read);
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let salaries = page(&core, &grace, &engineering, "Salaries");
+        write(&core, &grace, &salaries, &format!("[x](turtle:{setup})"));
+        assert_eq!(backlinks(&core, &ken, &setup), ["Salaries"]);
+
+        // Its own Grants start as a copy of the Area's; Ken's is then taken away.
+        break_inheritance(&core, &grace, InheritanceOf { entry_id: salaries.clone() }).unwrap();
+        let ken_holder = GrantHolder::Member { member_id: "member-ken".into() };
+        remove_grant(&core, &grace, RemoveGrant { area_id: engineering, entry_id: Some(salaries), holder: ken_holder }).unwrap();
+        assert!(backlinks(&core, &ken, &setup).is_empty());
+        assert_eq!(backlinks(&core, &grace, &setup), ["Salaries"]);
+    }
+
+    #[test]
+    fn backlinks_of_a_page_the_caller_cannot_read_are_refused_like_a_missing_page() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let board = area(&core, &grace, "Board");
+        let minutes = page(&core, &grace, &board, "Minutes");
+        let ask = |page_id: &str| list_backlinks(&core, &ken, BacklinksOfPage { page_id: page_id.into() }).unwrap_err();
+
+        let (hidden, missing) = (ask(&minutes), ask("no-such-page"));
+        assert_eq!((hidden.kind(), hidden.message()), (missing.kind(), missing.message()));
+        assert_eq!(hidden.kind(), "not_found");
+    }
+    #[test]
+    fn links_written_by_restoring_a_version_are_found_like_any_other() {
+        use crate::ops::versions::{restore_version, VersionOfPage};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        write(&core, &grace, &faq, &format!("[x](turtle:{setup})"));
+        write(&core, &grace, &faq, "No link.");
+        assert!(backlinks(&core, &grace, &setup).is_empty());
+
+        restore_version(&core, &grace, VersionOfPage { page_id: faq, number: 1 }).unwrap();
+        assert_eq!(backlinks(&core, &grace, &setup), ["FAQ"]);
+    }
+
+    #[test]
+    fn an_index_left_by_an_older_turtle_shows_the_links_it_did_not_hold() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("turtle.db");
+        let (grace, setup);
+        {
+            let core = Core::open(&db_path).unwrap();
+            grace = member(&core, "Grace", false);
+            let engineering = area(&core, &grace, "Engineering");
+            setup = page(&core, &grace, &engineering, "Setup");
+            let faq = page(&core, &grace, &engineering, "FAQ");
+            write(&core, &grace, &faq, &format!("[x](turtle:{setup})"));
+            core.save_changed_pages().unwrap();
+            core.close_search().unwrap();
+        }
+        // The index as the Turtle before Backlinks left it: without links.
+        let search = dir.path().join("search");
+        std::fs::remove_dir_all(&search).unwrap();
+        std::fs::create_dir_all(&search).unwrap();
+        let mut schema = tantivy::schema::Schema::builder();
+        schema.add_text_field("page_id", tantivy::schema::STRING | tantivy::schema::STORED);
+        tantivy::Index::create_in_dir(&search, schema.build()).unwrap();
+        std::fs::write(search.join("turtle-search-version"), "3").unwrap();
+        std::fs::write(search.join("turtle-search-closed-cleanly"), "").unwrap();
+
+        let core = Core::open(&db_path).unwrap();
+        assert_eq!(backlinks(&core, &grace, &setup), ["FAQ"]);
     }
 }

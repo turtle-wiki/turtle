@@ -3,6 +3,7 @@
  * dialog offers, and moving it with a toast that offers to move it back.
  */
 import { toast } from 'svelte-sonner'
+import { areaName } from './areaName'
 import { t } from './i18n.svelte'
 import { call } from './ops'
 import type { Area, Entry, MovedEntry, PathEntry, Place } from './operations.gen'
@@ -64,15 +65,15 @@ export function writableAreas(areas: Area[]): Area[] {
 
 /** What a move did to who can read an Entry, in words; `undefined` when nothing changed. */
 export function accessAfterMove(moved: Pick<MovedEntry, 'area' | 'dropped_own_grants' | 'readers'>): string | undefined {
-  const dropped = moved.dropped_own_grants ? t('move.dropped_grants', { area: moved.area.name }) : ''
+  const dropped = moved.dropped_own_grants ? t('move.dropped_grants', { area: areaName(moved.area) }) : ''
   const readers = moved.readers ? t('move.readers', { readers: moved.readers.join(', ') }) : ''
   return [dropped, readers].filter(Boolean).join(' ') || undefined
 }
 
 /** The place an Entry was moved to, in words: its Area and what it is beneath. */
 export function newPlace(moved: { area: Area; path: PathEntry[] }): string {
-  if (moved.path.length === 0) return t('move.top_of', { area: moved.area.name })
-  return [moved.area.name, ...moved.path.map(step => step.title)].join(' / ')
+  if (moved.path.length === 0) return t('move.top_of', { area: areaName(moved.area) })
+  return [areaName(moved.area), ...moved.path.map(step => step.title)].join(' / ')
 }
 
 /**

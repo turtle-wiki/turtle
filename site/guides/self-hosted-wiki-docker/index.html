@@ -109,7 +109,7 @@
               <tr><td>Containers in the reference setup</td><td>1 (Turtle)</td><td>3 (app, PostgreSQL, Redis)</td><td>3 (app, PostgreSQL, Redis), plus a TLS proxy in the example</td><td>2 (app, MySQL or MariaDB), community images only</td><td>2 (app, PostgreSQL)</td></tr>
               <tr><td>Database</td><td>SQLite, built in</td><td>PostgreSQL</td><td>PostgreSQL</td><td>MySQL 8.0+ or MariaDB 10.6+</td><td>PostgreSQL recommended, also MySQL, MariaDB, MS SQL, SQLite</td></tr>
               <tr><td>Files and attachments</td><td>Data directory</td><td>Not documented</td><td>Local storage volume</td><td>Not documented</td><td>Not documented</td></tr>
-              <tr><td>Sign-in options</td><td>Email and password. Invitations and password-reset links by email via SMTP. No OIDC or SSO yet</td><td>Email and password. SSO (SAML, OIDC, LDAP) and MFA listed in the paid Business plan</td><td>No built-in email and password. SSO providers such as Slack, Google Workspace or OIDC, or email magic link via SMTP</td><td>Email and password, LDAP, SAML 2.0, OIDC, social logins</td><td>Local accounts plus LDAP, SAML 2.0, generic OIDC/OAuth2 and many social providers</td></tr>
+              <tr><td>Sign-in options</td><td>Email and password. Invitations and password-reset links by email via SMTP. OIDC since 0.5, no SAML or LDAP</td><td>Email and password. SSO (SAML, OIDC, LDAP) and MFA listed in the paid Business plan</td><td>No built-in email and password. SSO providers such as Slack, Google Workspace or OIDC, or email magic link via SMTP</td><td>Email and password, LDAP, SAML 2.0, OIDC, social logins</td><td>Local accounts plus LDAP, SAML 2.0, generic OIDC/OAuth2 and many social providers</td></tr>
               <tr><td>Licence</td><td>AGPL-3.0, no paid edition</td><td>AGPL-3.0 core, enterprise features under a commercial licence</td><td>Business Source License 1.1 (converts to Apache 2.0 later)</td><td>MIT</td><td>AGPL-3.0</td></tr>
             </tbody>
           </table>
@@ -148,7 +148,7 @@
         <figure class="shot">
           <img src="/assets/screenshots/05-area-overview-start-here.webp" alt="Area overview in Turtle showing the start page and the member's role" width="1450" height="840" loading="lazy" decoding="async">
         </figure>
-        <p>Not available yet: groups and OIDC/SSO (planned for 0.5). Page and folder permissions, guests and read-only share links came with 0.4. If you need groups or SSO today, Turtle is not ready for you.</p>
+        <p>Not available yet: comments (planned for 0.6), SAML and LDAP. Page and folder permissions, guests and read-only share links came with 0.4, groups and OIDC sign-in with 0.5.</p>
         <h3>Other ways to run Turtle</h3>
         <p>If you prefer not to use Docker, <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">prebuilt binaries</a> exist for Linux (x86-64 and ARM64) and macOS on Apple Silicon. You can also build from source.</p>
 
@@ -177,7 +177,7 @@ docker compose up -d</code></pre>
         <p>Self-hosting is a good fit when you have someone who owns the server and a reason to keep data on your own infrastructure. It is a poor fit in these cases:</p>
         <ul>
           <li>Nobody on the team wants to own updates, backups and certificates.</li>
-          <li>Your company requires SSO and an audit trail from day one. Turtle has no OIDC yet. Check the paid plans of Docmost and Outline, or the free SSO options in BookStack and Wiki.js.</li>
+          <li>Your company requires SAML or LDAP sign-in and an audit trail from day one. Turtle signs in over OIDC since 0.5, but not with SAML or LDAP. Check the paid plans of Docmost and Outline, or the free SSO options in BookStack and Wiki.js.</li>
           <li>You need a wiki that is stable for years without data format changes. Turtle has not reached 1.0.</li>
           <li>You need Confluence-style macros, whiteboards or databases. Turtle will not add content that cannot be expressed as Markdown.</li>
         </ul>
@@ -193,7 +193,7 @@ docker compose up -d</code></pre>
         <h3>Do I need PostgreSQL for a self-hosted knowledge base?</h3>
         <p>Not always. Docmost and Outline require PostgreSQL and Redis. BookStack needs MySQL or MariaDB. Turtle stores everything in SQLite inside its data directory.</p>
         <h3>Can I use single sign-on with a self-hosted wiki?</h3>
-        <p>Yes, with most of them. BookStack and Wiki.js support SAML 2.0 and OIDC in their open source editions. Outline relies on SSO providers or email magic links. Docmost lists SSO in its paid Business plan. Turtle has no OIDC or SSO yet. It is planned for version 0.5.</p>
+        <p>Yes, with most of them. BookStack and Wiki.js support SAML 2.0 and OIDC in their open source editions. Outline relies on SSO providers or email magic links. Docmost lists SSO in its paid Business plan. Turtle supports OIDC since version 0.5, but not SAML.</p>
         <h3>How do I back up a Turtle wiki?</h3>
         <p>Stop Turtle, copy the data directory, and start it again. The data directory holds the SQLite database and all attachments.</p>
         <h3>Can AI assistants use a self-hosted Turtle wiki?</h3>

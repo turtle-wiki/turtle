@@ -10,21 +10,18 @@ The MVP is complete: Areas, Pages and Folders, live editing, Versions and the Tr
 
 - **[0.3](https://github.com/turtle-wiki/turtle/milestone/3): Moving in.** A team can bring its documentation from Confluence and learn Turtle without asking anyone: an import of a Confluence space ([#85](https://github.com/turtle-wiki/turtle/issues/85)) and a first version of the user documentation ([#131](https://github.com/turtle-wiki/turtle/issues/131)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.3.0).
 - **[0.4](https://github.com/turtle-wiki/turtle/milestone/4): Sharing beyond the team.** Access can be narrower and wider than a whole Area: a Page or Folder with Grants of its own ([#132](https://github.com/turtle-wiki/turtle/issues/132)), Guests ([#133](https://github.com/turtle-wiki/turtle/issues/133)), Share Links ([#134](https://github.com/turtle-wiki/turtle/issues/134)), Confluence imports linked both ways ([#151](https://github.com/turtle-wiki/turtle/issues/151)) and a Page's Markdown for AI assistants ([#155](https://github.com/turtle-wiki/turtle/issues/155)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.4.0).
+- **[0.5](https://github.com/turtle-wiki/turtle/milestone/5): Larger teams.** Turtle fits an organisation's sign-in and language: Groups as recipients of Grants ([#135](https://github.com/turtle-wiki/turtle/issues/135)), filled from the Identity Provider if wished ([#178](https://github.com/turtle-wiki/turtle/issues/178)), OIDC sign-in ([#136](https://github.com/turtle-wiki/turtle/issues/136)), a German interface ([#84](https://github.com/turtle-wiki/turtle/issues/84)) with emails and refusals in a person's language ([#176](https://github.com/turtle-wiki/turtle/issues/176)), and handing over a deactivated Member's Personal Area ([#40](https://github.com/turtle-wiki/turtle/issues/40)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.5.0).
 
 ## Next: one milestone per Release
 
 Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts.
 
-- **[0.5](https://github.com/turtle-wiki/turtle/milestone/5): Larger teams.** Turtle fits an organisation's sign-in and language.
-  - Groups as recipients of Grants ([#135](https://github.com/turtle-wiki/turtle/issues/135))
-  - OIDC sign-in ([#136](https://github.com/turtle-wiki/turtle/issues/136))
-  - A German interface ([#84](https://github.com/turtle-wiki/turtle/issues/84))
-  - Hand over a deactivated Member's Personal Area ([#40](https://github.com/turtle-wiki/turtle/issues/40))
 - **[0.6](https://github.com/turtle-wiki/turtle/milestone/6): Working together.** Pages talk to each other and to the people writing them.
   - Comments, inline and at the end of a Page ([#137](https://github.com/turtle-wiki/turtle/issues/137))
   - Backlinks: which Pages link to this one ([#138](https://github.com/turtle-wiki/turtle/issues/138))
   - Templates, as ordinary Pages that are copied ([#139](https://github.com/turtle-wiki/turtle/issues/139))
   - The command palette: a leading `>` in the search runs the operations MCP exposes ([#140](https://github.com/turtle-wiki/turtle/issues/140))
+  - Stopping a Member's Tokens when the Identity Provider disables them ([#179](https://github.com/turtle-wiki/turtle/issues/179))
 - **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises.
   - The data format and the API stay compatible within 1.x ([#141](https://github.com/turtle-wiki/turtle/issues/141))
   - Every update from 0.6 on is tested against real data directories ([#142](https://github.com/turtle-wiki/turtle/issues/142))

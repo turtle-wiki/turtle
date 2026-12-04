@@ -98,7 +98,7 @@
       <div class="col prose">
         <h2 id="short-answer">Short answer: is Turtle a good Confluence alternative?</h2>
         <p>Yes, if you want a wiki you fully control. Turtle is AGPL-3.0, runs as one binary with SQLite, and can import spaces from Confluence Data Center and Cloud.</p>
-        <p>It is not a good fit yet if you rely on page-level restrictions, comments, SSO or Marketplace apps. Turtle is in an early phase, and the data format and API may change before 1.0.</p>
+        <p>It is not a good fit yet if you rely on comments, SAML or Marketplace apps. Turtle is in an early phase, and the data format and API may change before 1.0.</p>
 
         <dl class="facts">
           <div><dt>Licence</dt><dd>AGPL-3.0, no enterprise edition, no CLA</dd></div>
@@ -116,7 +116,7 @@
               <tr><td>Hosting</td><td>Self-hosted. Hosted version announced</td><td>Atlassian Cloud. Data Center until 28 March 2029</td></tr>
               <tr><td>Pricing</td><td>Free, all features in the repository</td><td>Per user per month in Cloud, plus metered Rovo credits and automation steps from 3 December 2026. Free plan up to 10 users</td></tr>
               <tr><td>Permissions</td><td>Roles per workspace, area, page and folder (since 0.4)</td><td>Global, space and content permissions on paid plans</td></tr>
-              <tr><td>SSO</td><td>Planned (OIDC, 0.5)</td><td>Atlassian Guard, included in Enterprise</td></tr>
+              <tr><td>SSO</td><td>OIDC since 0.5</td><td>Atlassian Guard, included in Enterprise</td></tr>
               <tr><td>Comments</td><td>Planned (0.6)</td><td>Page and inline comments</td></tr>
               <tr><td>AI</td><td>Built-in MCP server. Bring your own client, such as Claude</td><td>Rovo included in paid Cloud plans. 25 credits per user per month on Standard, then $0.01 per credit</td></tr>
               <tr><td>Extensions</td><td>No plugin marketplace. Content stays Markdown</td><td>Atlassian Marketplace apps and macros</td></tr>
@@ -150,7 +150,7 @@
         <p>Timing matters on Data Center. Atlassian stopped selling it to new customers on 30 March 2026. Existing customers can buy or expand until 30 March 2028. On 28 March 2029 it reaches end of life and becomes read-only. Server support already ended on 15 February 2024. See the <a href="/guides/confluence-data-center-end-of-life">Confluence Data Center end-of-life guide</a> and the <a href="/guides/migrate-from-confluence">migration guide</a>.</p>
 
         <h3>When Confluence is the better choice</h3>
-        <p>Confluence wins today on macros and Marketplace apps, which Turtle will not add because it only stores what Markdown can express. It also has page and inline comments (Turtle: planned for 0.6), groups and SSO through Atlassian Guard (planned for 0.5).</p>
+        <p>Confluence wins today on macros and Marketplace apps, which Turtle will not add because it only stores what Markdown can express. It also has page and inline comments (Turtle: planned for 0.6) and SAML through Atlassian Guard, where Turtle offers OIDC.</p>
         <p>Pick Confluence if you need these now, want a vendor-run cloud with an uptime SLA, or rely on Jira and Rovo.</p>
 
         <h2 id="answered">Turtle vs Confluence, answered</h2>

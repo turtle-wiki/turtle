@@ -1,5 +1,6 @@
 <script lang="ts">
   import ProfilePicture from '../components/ProfilePicture.svelte'
+  import { areaName } from '../lib/areaName'
   import SignInSettings from '../components/SignInSettings.svelte'
   import { ask } from '../lib/confirm.svelte'
   import { handoverQuestion, handoverTargets } from '../lib/handover'
@@ -190,7 +191,7 @@
         <strong>{t('members_screen.handed_over', { name: handedOver.name })}</strong>
         <p>
           {t('members_screen.handed_over_where_before_area', { title: handedOver.to.title })}
-          <a href={areaAddress(area.id, area.name)} onclick={event => router.follow(event, areaAddress(area.id, area.name))}>{area.name}</a>{t('members_screen.handed_over_where_after_area')}
+          <a href={areaAddress(area.id, area.name)} onclick={event => router.follow(event, areaAddress(area.id, area.name))}>{areaName(area)}</a>{t('members_screen.handed_over_where_after_area')}
         </p>
       </section>
     {/if}

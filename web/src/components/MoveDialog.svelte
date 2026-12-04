@@ -5,6 +5,7 @@
    * what is beneath it. It goes last there; the toast offers to move it back.
    */
   import { t } from '../lib/i18n.svelte'
+  import { areaName } from '../lib/areaName'
   import { moveEntry, placesBeneath, writableAreas } from '../lib/move'
   import { navigation } from '../lib/navigation.svelte'
   import { OperationError } from '../lib/ops'
@@ -21,7 +22,7 @@
   const areas = $derived(writableAreas(navigation.areas ?? []))
   const tree = $derived(navigation.tree(areaId))
   const places = $derived(moving && tree ? placesBeneath(tree, moving.id) : [])
-  const areaName = $derived(areas.find(area => area.id === areaId)?.name ?? '')
+  const chosenArea = $derived(areas.find(area => area.id === areaId))
 
   $effect(() => {
     if (areaId) void navigation.showTree(areaId)
@@ -67,7 +68,7 @@
       <span>{t('move_dialog.area')}</span>
       <select bind:value={areaId} onchange={chooseArea}>
         {#each areas as area (area.id)}
-          <option value={area.id}>{area.name}</option>
+          <option value={area.id}>{areaName(area)}</option>
         {/each}
       </select>
     </label>
@@ -76,7 +77,7 @@
       <div class="places">
         <label class="place">
           <input type="radio" name="place" value="" bind:group={parentId} />
-          <span>{t('move_dialog.top_of', { area: areaName })}</span>
+          <span>{t('move_dialog.top_of', { area: chosenArea ? areaName(chosenArea) : '' })}</span>
         </label>
         {#each places as { entry, depth } (entry.id)}
           <label class="place" style:--depth={depth + 1}>

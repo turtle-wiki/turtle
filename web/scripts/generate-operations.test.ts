@@ -43,7 +43,7 @@ test('a titled output becomes a named type, and a type that contains itself refe
     $defs: { Kind: { type: 'string', enum: ['page', 'folder'] } },
   }
   const generated = generate([
-    { name: 'create_page', description: 'Creates a Page.', browser_only: false, input: { type: 'object' }, output },
+    { name: 'create_page', description: 'Creates a Page.', browser_only: false, changes: true, input: { type: 'object' }, output },
   ])
 
   expect(generated).toContain('export type Entry = {\n  children: Entry[]\n  kind: Kind\n}')
@@ -54,7 +54,7 @@ test('a titled output becomes a named type, and a type that contains itself refe
 
 test('an untitled output stays inline', () => {
   const generated = generate([
-    { name: 'sign_out', description: 'Signs out.', browser_only: true, input: { type: 'object' }, output: { type: 'null' } },
+    { name: 'sign_out', description: 'Signs out.', browser_only: true, changes: true, input: { type: 'object' }, output: { type: 'null' } },
   ])
   expect(generated).toContain('    output: null')
 })
@@ -71,8 +71,8 @@ test('two different types of the same name are refused, naming both', () => {
   const trash = restored({ id: { type: 'string' } })
   expect(() =>
     generate([
-      { name: 'restore_version', description: 'Restores a Version.', browser_only: false, input: { type: 'object' }, output: versions },
-      { name: 'restore_from_trash', description: 'Restores from the Trash.', browser_only: false, input: { type: 'object' }, output: trash },
+      { name: 'restore_version', description: 'Restores a Version.', browser_only: false, changes: true, input: { type: 'object' }, output: versions },
+      { name: 'restore_from_trash', description: 'Restores from the Trash.', browser_only: false, changes: true, input: { type: 'object' }, output: trash },
     ]),
   ).toThrow(/Restored.*number: number.*id: string/s)
 })
@@ -80,14 +80,24 @@ test('two different types of the same name are refused, naming both', () => {
 test('the same type reached from several operations is generated once', () => {
   const area = { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] }
   const generated = generate([
-    { name: 'get_area', description: 'Gets an Area.', browser_only: false, input: { type: 'object' }, output: { title: 'Area', ...area } },
+    { name: 'get_area', description: 'Gets an Area.', browser_only: false, changes: false, input: { type: 'object' }, output: { title: 'Area', ...area } },
     {
       name: 'list_areas',
       description: 'Lists the Areas.',
       browser_only: false,
+      changes: false,
       input: { type: 'object' },
       output: { type: 'array', items: { $ref: '#/$defs/Area' }, $defs: { Area: area } },
     },
   ])
   expect(generated.match(/export type Area =/g)).toHaveLength(1)
+})
+
+test('whether an operation is browser-only and whether it changes something are kept beside the types', () => {
+  const generated = generate([
+    { name: 'sign_out', description: 'Signs out.', browser_only: true, changes: true, input: { type: 'object' }, output: { type: 'null' } },
+    { name: 'list_tags', description: 'Lists Tags.', browser_only: false, changes: false, input: { type: 'object' }, output: { type: 'null' } },
+  ])
+  expect(generated).toContain('  sign_out: { browser_only: true, changes: true },')
+  expect(generated).toContain('  list_tags: { browser_only: false, changes: false },')
 })

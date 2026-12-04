@@ -1,6 +1,7 @@
 <script lang="ts">
   /* The Pages edited last, by anyone, among those the person can read: where the work is going on. */
   import { t } from '../lib/i18n.svelte'
+  import { areaName } from '../lib/areaName'
   import { call } from '../lib/ops'
   import type { RecentPage } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
@@ -42,7 +43,7 @@
             <AreaMark area={page.area} />
             <span class="title">{page.title}</span>
             <span class="side">
-              <span class="area">{page.area.name}</span>
+              <span class="area">{areaName(page.area)}</span>
               <time datetime={new Date(page.last_edited.at * 1000).toISOString()}>{relativeTime(page.last_edited.at, now)}</time>
             </span>
           </a>

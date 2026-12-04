@@ -75,6 +75,20 @@ export type Author = {
   name: string
 }
 
+export type Backlink = {
+  /** The Area the linking Page is in. */
+  area: Area
+  /** The ID of the linking Page, which opens with `get_page`. */
+  id: string
+  title: string
+}
+
+export type Backlinks = {
+  /** The Pages the caller can read that link to the Page, in the order of
+their titles, at most 500. */
+  pages: Backlink[]
+}
+
 export type CallingAgent = {
   id: string
   name: string
@@ -2172,6 +2186,14 @@ kept for an hour, and an import uses it up. */
     }
     output: PageTitles
   }
+  /** Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change. */
+  list_backlinks: {
+    input: {
+      /** The ID of the Page that is linked to. */
+      page_id: string
+    }
+    output: Backlinks
+  }
   /** Makes a Share Link: a public address through which anyone reads an Area, or a Page or Folder with what is beneath it, as it is now, without an account. It leaves out the Subtrees beneath with Grants of their own. Optionally with a label, a password and an expiry date. Needs the Admin Role on the whole Area; not in a Personal Area or a Demo. */
   create_share_link: {
     input: {
@@ -2323,4 +2345,134 @@ things too. */
     }
     output: ConnectionRedirect
   }
+}
+
+/**
+ * What the catalogue says of every operation besides its types: whether it
+ * only makes sense in a browser, so MCP gives it no tool, and whether it
+ * changes something, so a read-only Token cannot call it.
+ */
+export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; changes: boolean } } = {
+  get_session: { browser_only: false, changes: false },
+  create_first_account: { browser_only: true, changes: true },
+  sign_in: { browser_only: true, changes: true },
+  sign_out: { browser_only: true, changes: true },
+  set_language: { browser_only: false, changes: true },
+  create_agent: { browser_only: false, changes: true },
+  list_agents: { browser_only: false, changes: false },
+  rename_agent: { browser_only: false, changes: true },
+  deactivate_agent: { browser_only: false, changes: true },
+  attach_file: { browser_only: false, changes: true },
+  remove_attachment: { browser_only: false, changes: true },
+  list_attachments: { browser_only: false, changes: false },
+  read_attachment: { browser_only: false, changes: false },
+  invite_member: { browser_only: false, changes: true },
+  accept_invitation: { browser_only: true, changes: true },
+  list_members: { browser_only: false, changes: false },
+  deactivate_member: { browser_only: false, changes: true },
+  set_workspace_admin: { browser_only: false, changes: true },
+  make_member: { browser_only: false, changes: true },
+  create_password_reset: { browser_only: false, changes: true },
+  request_password_reset: { browser_only: true, changes: true },
+  reset_password: { browser_only: true, changes: true },
+  hand_over_personal_area: { browser_only: false, changes: true },
+  get_sign_in_settings: { browser_only: false, changes: false },
+  set_allowed_email_domains: { browser_only: false, changes: true },
+  set_member_password_sign_in: { browser_only: false, changes: true },
+  get_profile: { browser_only: false, changes: false },
+  list_profiles: { browser_only: false, changes: false },
+  get_mentioned_people: { browser_only: false, changes: false },
+  set_profile_picture: { browser_only: false, changes: true },
+  remove_profile_picture: { browser_only: false, changes: true },
+  read_profile_picture: { browser_only: false, changes: false },
+  create_area: { browser_only: false, changes: true },
+  get_area: { browser_only: false, changes: false },
+  list_areas: { browser_only: false, changes: false },
+  rename_area: { browser_only: false, changes: true },
+  list_grants: { browser_only: false, changes: false },
+  set_grant: { browser_only: false, changes: true },
+  remove_grant: { browser_only: false, changes: true },
+  break_inheritance: { browser_only: false, changes: true },
+  restore_inheritance: { browser_only: false, changes: true },
+  list_groups: { browser_only: false, changes: false },
+  get_group: { browser_only: false, changes: false },
+  create_group: { browser_only: false, changes: true },
+  rename_group: { browser_only: false, changes: true },
+  delete_group: { browser_only: false, changes: true },
+  add_group_member: { browser_only: false, changes: true },
+  remove_group_member: { browser_only: false, changes: true },
+  tie_group: { browser_only: false, changes: true },
+  invite_guest: { browser_only: false, changes: true },
+  withdraw_guest_invitation: { browser_only: false, changes: true },
+  create_page: { browser_only: false, changes: true },
+  create_folder: { browser_only: false, changes: true },
+  rename_page: { browser_only: false, changes: true },
+  rename_folder: { browser_only: false, changes: true },
+  get_page: { browser_only: false, changes: false },
+  get_tree: { browser_only: false, changes: false },
+  move_to_trash: { browser_only: false, changes: true },
+  get_trash: { browser_only: false, changes: false },
+  restore_from_trash: { browser_only: false, changes: true },
+  delete_from_trash: { browser_only: false, changes: true },
+  delete_area: { browser_only: false, changes: true },
+  list_deleted_areas: { browser_only: false, changes: false },
+  restore_area: { browser_only: false, changes: true },
+  create_quick_note: { browser_only: false, changes: true },
+  list_quick_notes: { browser_only: false, changes: false },
+  list_recent_pages: { browser_only: false, changes: false },
+  search: { browser_only: false, changes: true },
+  list_tags: { browser_only: false, changes: false },
+  add_tag: { browser_only: false, changes: true },
+  remove_tag: { browser_only: false, changes: true },
+  list_comments: { browser_only: false, changes: false },
+  add_comment: { browser_only: false, changes: true },
+  resolve_thread: { browser_only: false, changes: true },
+  reopen_thread: { browser_only: false, changes: true },
+  delete_comment: { browser_only: false, changes: true },
+  list_waiting_threads: { browser_only: false, changes: false },
+  list_versions: { browser_only: false, changes: true },
+  get_version: { browser_only: false, changes: true },
+  compare_versions: { browser_only: false, changes: true },
+  restore_version: { browser_only: false, changes: true },
+  move_entry: { browser_only: false, changes: true },
+  get_page_markdown: { browser_only: false, changes: false },
+  replace_page: { browser_only: false, changes: true },
+  replace_section: { browser_only: false, changes: true },
+  append_to_page: { browser_only: false, changes: true },
+  export: { browser_only: false, changes: false },
+  import: { browser_only: false, changes: true },
+  start_import: { browser_only: false, changes: true },
+  get_import_progress: { browser_only: false, changes: false },
+  check_confluence_import: { browser_only: false, changes: true },
+  import_confluence: { browser_only: false, changes: true },
+  start_import_confluence: { browser_only: false, changes: true },
+  list_imports: { browser_only: false, changes: false },
+  undo_import: { browser_only: false, changes: true },
+  export_pdf: { browser_only: false, changes: false },
+  list_pdf_styles: { browser_only: false, changes: false },
+  create_pdf_style: { browser_only: false, changes: true },
+  update_pdf_style: { browser_only: false, changes: true },
+  set_default_pdf_style: { browser_only: false, changes: true },
+  delete_pdf_style: { browser_only: false, changes: true },
+  set_pdf_style_logo: { browser_only: false, changes: true },
+  remove_pdf_style_logo: { browser_only: false, changes: true },
+  list_fonts: { browser_only: false, changes: false },
+  upload_font: { browser_only: false, changes: true },
+  delete_font: { browser_only: false, changes: true },
+  get_page_titles: { browser_only: false, changes: false },
+  list_backlinks: { browser_only: false, changes: false },
+  create_share_link: { browser_only: false, changes: true },
+  describe_sharing: { browser_only: false, changes: false },
+  list_share_links: { browser_only: false, changes: false },
+  change_share_link: { browser_only: false, changes: true },
+  revoke_share_link: { browser_only: false, changes: true },
+  set_share_links: { browser_only: false, changes: true },
+  create_token: { browser_only: true, changes: true },
+  list_tokens: { browser_only: true, changes: false },
+  list_members_tokens: { browser_only: true, changes: false },
+  revoke_token: { browser_only: true, changes: true },
+  describe_connecting: { browser_only: true, changes: false },
+  describe_connection_request: { browser_only: true, changes: false },
+  set_connecting_ai: { browser_only: true, changes: true },
+  answer_connection_request: { browser_only: true, changes: true },
 }

@@ -5,6 +5,7 @@
    * of the sidebar, the same on every screen.
    */
   import { shortcut } from '../lib/format'
+  import { areaName } from '../lib/areaName'
   import QuickNotes from '../components/QuickNotes.svelte'
   import AreaMark from '../components/AreaMark.svelte'
   import RecentPages from '../components/RecentPages.svelte'
@@ -44,7 +45,7 @@
           {#each navigation.areas as area (area.id)}
             {@const address = areaAddress(area.id, area.name)}
             <li>
-              <a href={address} onclick={event => router.follow(event, address)}><AreaMark {area} /> {area.name}</a>
+              <a href={address} onclick={event => router.follow(event, address)}><AreaMark {area} /> {areaName(area)}</a>
             </li>
           {/each}
         </ul>

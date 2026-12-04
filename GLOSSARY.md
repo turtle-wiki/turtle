@@ -148,6 +148,11 @@ A link in a Page's content to another Page by its ID, shown with that Page's cur
 _Avoid_: Internal link, wiki link, reference
 _German_: Seitenlink
 
+**Backlink**:
+A Page whose content holds a Page link to another Page, as that other Page lists it under "Linked from", so a reader can follow a subject both ways. Only Pages the reader may read are listed, none in the Trash, and a Page link in a code block does not make one.
+_Avoid_: Incoming link, inbound link, reverse link, referrer
+_German_: Rückverweis
+
 **Mention**:
 A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and on their start screen; one in a Page's content notifies nobody.
 _Avoid_: User tag, user badge, @-link
@@ -243,3 +248,8 @@ _German_: Rolle (Lesen, Schreiben, Admin)
 The passage of a Page's content shown with a search result, with the words that matched highlighted. When only the file name of one of the Page's Attachments matched, that file name.
 _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
+
+**Command palette**:
+The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
+_Avoid_: Command bar, quick actions, launcher
+_German_: Befehlspalette
