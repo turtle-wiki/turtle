@@ -161,6 +161,15 @@
     }
   }
 
+  /** The menu stays open, so the tick shows the choice was taken. */
+  async function toggleCommentMails() {
+    try {
+      await session.chooseCommentMails(!session.commentMails)
+    } catch (caught) {
+      reportFailure(caught, t('sidebar.comment_mails_not_saved'))
+    }
+  }
+
   async function signOut() {
     accountMenu.hidePopover()
     try {
@@ -396,6 +405,13 @@
     {/each}
   </div>
   <hr />
+  {#if session.member && session.sendsMail}
+    <button type="button" class="menu-item choice" role="menuitemcheckbox" aria-checked={session.commentMails} onclick={toggleCommentMails}>
+      {t('sidebar.comment_mails')}
+      {#if session.commentMails}<Icon name="check" size={14} />{/if}
+    </button>
+    <hr />
+  {/if}
   <button type="button" class="menu-item" role="menuitem" onclick={signOut}>{t('sidebar.sign_out')}</button>
   {#if session.release}
     {@const { number, notes } = session.release}

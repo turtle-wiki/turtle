@@ -716,6 +716,8 @@
   "sidebar.area_tree_not_reloaded": "The tree of this Area could not be loaded again. Reload the page to see the change.",
   "sidebar.areas": "Areas",
   "sidebar.areas_not_loaded": "The Areas could not be loaded. Reload the page to try again.",
+  "sidebar.comment_mails": "Mails about Comments",
+  "sidebar.comment_mails_not_saved": "Your choice could not be saved. Try again.",
   "sidebar.connect_ai": "Connect AI",
   "sidebar.connected_apps": "Connected apps",
   "sidebar.create_area": "Create Area",
