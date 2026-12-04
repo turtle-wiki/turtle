@@ -79,7 +79,7 @@
       const restored = await call('restore_from_trash', { id: entry.id })
       await changed()
       const said = restored.to_top
-        ? t('trash_screen.restored_to_top', { title: restored.title, area: area?.name ?? '' })
+        ? t('trash_screen.restored_to_top', { title: restored.title, area: area ? areaName(area) : '' })
         : t('trash_screen.restored', { title: restored.title })
       const address = restored.kind === 'page' ? pageAddress(restored.id, restored.title) : null
       toast(said, address ? { action: { label: t('trash_screen.open'), onClick: () => router.navigate(address) } } : undefined)
