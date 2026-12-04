@@ -80,6 +80,7 @@
       title: t('sign_in_settings.tokens_set_title', { days: wanted }),
       message: t('sign_in_settings.tokens_set_message', { provider }),
       action: t('sign_in_settings.tokens_set'),
+      destructive: true,
     })
     if (!sure) return
     await attempt(async () => show(await call('set_tokens_need_sign_in', { days: wanted })))
