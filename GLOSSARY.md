@@ -44,7 +44,7 @@ _Avoid_: Note, draft, scratch, memo
 _German_: Schnellnotiz
 
 **Template**:
-A Page marked as a starting point for new Pages, for its own Area or for the whole Workspace. Someone creating a Page may start from a Template they can read: the new Page begins as a copy of its content, Attachments and Tags, and owes it nothing afterwards. A Template stays an ordinary Page, written, versioned, moved and trashed like any other; only a Workspace Admin makes one for the whole Workspace, and one in a Personal Area is for that Area only. An Admin of an Area may choose one of the Templates offered there as its default Template: a new Page created there in the web app starts from it unless the person picks an empty Page or another Template.
+A Page marked as a starting point for new Pages, for its own Area or for the whole Workspace. Someone creating a Page may start from a Template they can read: the new Page begins as a copy of its content, Attachments and Tags, and owes it nothing afterwards. A Template stays an ordinary Page, written, versioned, moved and trashed like any other; only a Workspace Admin makes one for the whole Workspace, and one in a Personal Area is for that Area only. An Admin of an Area may choose one of the Templates offered there as its default Template: where the web app asks what a new Page there starts from, it is chosen to begin with, and the person may pick an empty Page or another Template instead. A Page created without being asked, as from the command palette or by an Agent, starts empty.
 _Avoid_: Blueprint, boilerplate, preset, Vorlage
 _German_: Vorlage
 
