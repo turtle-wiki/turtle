@@ -149,8 +149,9 @@
   async function edit(comment: Comment, text: string): Promise<boolean> {
     try {
       await call('edit_comment', { page_id: id, comment_id: comment.id, text })
-      editing = null
+      // The field stays until the new text is there, so the old one never shows again.
       await load()
+      editing = null
       return true
     } catch (caught) {
       reportFailure(caught, t('comments.not_edited'))
