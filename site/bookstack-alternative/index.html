@@ -99,7 +99,7 @@
       <div class="col prose">
 <h2 id="short-answer">Short answer: is Turtle a good BookStack alternative?</h2>
         <p>Yes, if your team writes pages together, wants a structure without fixed levels, or wants AI agents such as Claude to work in the wiki.</p>
-        <p>Not yet, if you need SAML, OIDC or LDAP login, groups or comments. BookStack has all three. Turtle plans them for versions 0.5 and 0.6, and its data format and API can change until 1.0. Page and folder permissions came with 0.4.</p>
+        <p>Not yet, if you need SAML or LDAP login, or comments. BookStack has them. Turtle plans comments for version 0.6, and its data format and API can change until 1.0. Page and folder permissions came with 0.4, groups and OIDC sign-in with 0.5.</p>
         <dl class="facts">
           <div><dt>Licence</dt><dd>AGPL-3.0, no paid edition</dd></div>
           <div><dt>Hosting</dt><dd>Self-hosted, one binary or Docker</dd></div>
@@ -116,7 +116,7 @@
               <tr><td>Stack</td><td>One Rust binary, SQLite</td><td>PHP 8.2+, MySQL 8.0+ or MariaDB 10.6+</td></tr>
               <tr><td>Structure</td><td>Areas with a free tree of pages and folders</td><td>Shelves, books, chapters, pages</td></tr>
               <tr><td>Editing together</td><td>Live co-editing, autosave</td><td>Warning when someone else is editing</td></tr>
-              <tr><td>SSO</td><td>Planned for 0.5</td><td>OIDC, SAML 2.0, LDAP, MFA</td></tr>
+              <tr><td>SSO</td><td>OIDC since 0.5</td><td>OIDC, SAML 2.0, LDAP, MFA</td></tr>
               <tr><td>Permissions</td><td>Roles per area, page and folder (since 0.4)</td><td>Roles plus overrides per shelf, book, chapter, page</td></tr>
               <tr><td>Comments</td><td>Planned for 0.6</td><td>Threads, inline comments, mentions</td></tr>
               <tr><td>AI agents and API</td><td>Built-in MCP server, HTTP API</td><td>REST API, community MCP servers</td></tr>
@@ -156,7 +156,7 @@
 
         <h3>When BookStack is the better choice</h3>
         <ul>
-          <li>You need single sign-on through SAML 2.0, OIDC or LDAP now, or MFA enforced per role.</li>
+          <li>You need single sign-on through SAML 2.0 or LDAP, or MFA enforced per role.</li>
           <li>You need permissions on individual books, chapters or pages.</li>
           <li>Your reviews depend on comments, inline comments and mentions.</li>
           <li>You want page templates, drawings and a long release history.</li>
@@ -169,7 +169,7 @@
         <h3>Does BookStack support real-time collaborative editing?</h3>
         <p>BookStack does not list live co-editing among its features. It shows a warning when another user has started editing the same page. Turtle is built around live co-editing.</p>
         <h3>Does Turtle support SSO like BookStack?</h3>
-        <p>Not yet. OIDC/SSO and groups are planned for version 0.5. Until then, you invite members by email through your SMTP server.</p>
+        <p>Partly. Since version 0.5, people sign in through your identity provider over OpenID Connect, such as Microsoft Entra ID, Google, Keycloak or Authentik, and groups can follow the provider's groups. SAML and LDAP are not supported.</p>
         <h3>Can I connect Claude to BookStack?</h3>
         <p>Not out of the box. You can use BookStack's REST API or a community MCP server. Turtle ships its MCP server in the same binary.</p>
 

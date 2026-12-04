@@ -99,7 +99,7 @@
       <div class="col prose">
         <h2 id="short-answer">Short answer</h2>
         <p>We build Turtle, so this list is not neutral. Turtle comes first because it is our own product, not because it won a test. The other six follow the order we were asked to cover them in. For each one we checked the licence, what sits behind a paid tier, the stack you have to run and how you get Confluence content in.</p>
-        <p>If you want a fully open-source wiki with a built-in Confluence importer and no paid edition, look at Turtle, and at XWiki if you need deep permissions. If you need SSO, page-level permissions and a mature product today, Docmost and Outline cover that in their paid tiers. Note that Outline is source-available, not open source.</p>
+        <p>If you want a fully open-source wiki with a built-in Confluence importer and no paid edition, look at Turtle, and at XWiki if you need deep permissions. If you need SAML and a mature product today, Docmost and Outline cover that in their paid tiers. Note that Outline is source-available, not open source.</p>
 
         <h2 id="at-a-glance">At a glance</h2>
         <div class="table">
@@ -127,7 +127,7 @@
 
         <h3>1. Turtle</h3>
         <p><strong>Licence:</strong> AGPL-3.0. No paid edition, no enterprise edition, no CLA.</p>
-        <p><a href="/">Turtle</a> is a self-hosted wiki where people and AI agents write documentation together. It ships as one Rust binary with the web app built in and stores data in SQLite plus a data directory, so you run no database server. Live editing, versions, Markdown export and a built-in MCP server are included. Turtle imports Confluence spaces from Data Center and Cloud, and you can try it in the demo. Export the space as CSV or XML with attachments. The tree, attachments, page links, labels and mentions come across, some macros only approximately, and every import leaves an Import report and can be undone. Turtle is early. Per-page permissions, guests, groups, SSO, comments and templates are on the roadmap, not in the product. The data format may change before 1.0.</p>
+        <p><a href="/">Turtle</a> is a self-hosted wiki where people and AI agents write documentation together. It ships as one Rust binary with the web app built in and stores data in SQLite plus a data directory, so you run no database server. Live editing, versions, Markdown export and a built-in MCP server are included. Turtle imports Confluence spaces from Data Center and Cloud, and you can try it in the demo. Export the space as CSV or XML with attachments. The tree, attachments, page links, labels and mentions come across, some macros only approximately, and every import leaves an Import report and can be undone. Turtle is early. Per-page permissions and guests came with 0.4, groups and OIDC sign-in with 0.5. Comments and templates are on the roadmap, and SAML is not supported. The data format may change before 1.0.</p>
         <figure class="shot">
           <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with page tree, toolbar and tags" width="1450" height="840" decoding="async">
         </figure>
@@ -160,7 +160,7 @@
         <p>Every tool on this list does less than Confluence in some areas. Check these three before you commit.</p>
         <p><strong>Macros.</strong> Confluence pages often depend on macros for status labels, page includes, Jira issues and dynamic lists. Outline's importer skips macros, comments and authorship. Docmost lists formatting, page tree, links, images and draw.io diagrams as preserved. XWiki's paid migrator converts macros and can keep Confluence-specific ones with a prefix. Turtle will never support content that cannot be expressed in Markdown, so macros, whiteboards and databases stay out.</p>
         <p><strong>Marketplace.</strong> Confluence has a large app marketplace. XWiki has about 900 community extensions. The others have integrations or APIs but no marketplace on that scale. Turtle has no plugin marketplace and none is planned. It offers an HTTP API and an MCP server instead.</p>
-        <p><strong>Deep permissions.</strong> Confluence supports space permissions, page restrictions and groups. XWiki's migrator can bring those across. Docmost and Outline put page-level permissions or SAML behind paid tiers. Turtle has roles (Read, Write, Admin) per Area and, since 0.4, per page or folder, guests and read-only share links. Groups are planned for 0.5.</p>
+        <p><strong>Deep permissions.</strong> Confluence supports space permissions, page restrictions and groups. XWiki's migrator can bring those across. Docmost and Outline put page-level permissions or SAML behind paid tiers. Turtle has roles (Read, Write, Admin) per Area and, since 0.4, per page or folder, guests and read-only share links, and since 0.5 groups.</p>
         <figure class="shot narrow">
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle Area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>
