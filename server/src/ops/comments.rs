@@ -995,7 +995,11 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str, concerned: Concerne
     let Some(author) = &comment.author else { return Ok(Vec::new()) };
     let blocks = crate::markdown::from_markdown(&comment.markdown);
     let concerned = match concerned {
-        Concerned::Only(people) => people,
+        // The Comment may have been edited again since: only whom it still mentions.
+        Concerned::Only(people) => {
+            let mentioned = crate::model::mentioned_people(&blocks);
+            people.into_iter().filter(|person_id| mentioned.contains(person_id)).collect()
+        }
         Concerned::ByANewComment => {
             let mut concerned: Vec<String> = crate::model::mentioned_people(&blocks);
             for earlier in comments[..position].iter().filter(|earlier| !earlier.deleted) {
