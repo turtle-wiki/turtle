@@ -40,7 +40,9 @@
   <p class="hint">{t('command_palette.hint')}</p>
 {:else if empty}
   <p class="message" role="status">
-    {#if step}
+    {#if step?.kind === 'choice' && step.empty && step.choices.length === 0}
+      {step.empty}
+    {:else if step}
       {t('search_box.nothing_matches', { query: filter.trim() })}
     {:else if available === 0}
       {t('command_palette.no_command_here')}
