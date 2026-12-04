@@ -10,7 +10,7 @@ use crate::search::{Changes, Fragment, PageDocument, Pending};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
@@ -91,6 +91,10 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
     // results are not cut short while readable Pages are left. One more than
     // is returned is how to know that there is more.
     let mut asked = limit + 1;
+    // A wider round brings the hits of the one before again, which were
+    // checked then and are not asked of the database twice.
+    let mut checked = HashSet::new();
+    let mut results = Vec::new();
     loop {
         let hits = core.search.search(&crate::search::Search {
             text: &words,
@@ -101,7 +105,8 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
             limit: asked,
         })?;
         let exhausted = hits.len() < asked;
-        let mut results = readable_results(&core.db(), principal, input.area_id.as_deref(), hits, limit + 1)?;
+        let new = hits.into_iter().filter(|hit| checked.insert(hit.page_id.clone())).collect();
+        add_readable(&core.db(), principal, input.area_id.as_deref(), new, limit + 1, &mut results)?;
         if results.len() > limit || exhausted {
             let more = results.len() > limit;
             results.truncate(limit);
@@ -111,18 +116,18 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
     }
 }
 
-/// The hits the principal may read at this moment, in the order given and at
-/// most `limit` of them. Hidden like any other Page: also one removed, put in
-/// the Trash, closed to them or moved out of the Area searched since it was
-/// indexed.
-fn readable_results(
+/// Adds the hits the principal may read at this moment to the results, in
+/// the order given, until there are `limit` results. Hidden like any other
+/// Page: also one removed, put in the Trash, closed to them or moved out of
+/// the Area searched since it was indexed.
+fn add_readable(
     db: &Connection,
     principal: &Principal,
     area_id: Option<&str>,
     hits: Vec<crate::search::Hit>,
     limit: usize,
-) -> Result<Vec<SearchResult>, super::OpError> {
-    let mut results = Vec::new();
+    results: &mut Vec<SearchResult>,
+) -> Result<(), super::OpError> {
     // The hits are mostly of a few Areas, each asked of the database once.
     let mut areas_read: HashMap<String, Option<areas::Area>> = HashMap::new();
     for hit in hits {
@@ -157,7 +162,7 @@ fn readable_results(
             snippet: hit.snippet,
         });
     }
-    Ok(results)
+    Ok(())
 }
 
 /// The ordinary words of a query, and the Tags it names with a leading #.
