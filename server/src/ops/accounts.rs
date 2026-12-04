@@ -77,9 +77,9 @@ pub struct Session {
     /// nobody is signed in or they follow their browser.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<InterfaceLanguage>,
-    /// Whether Turtle mails the signed-in Member about Comments, when it
-    /// sends mail: `set_comment_mails` changes it. Null when nobody is
-    /// signed in.
+    /// Whether Turtle mails the signed-in Member or Guest about Comments,
+    /// when it sends mail: `set_comment_mails` changes it. Null for anyone
+    /// else, such as a standalone Agent or someone not signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment_mails: Option<bool>,
     /// The standalone Agent calling through one of its Tokens, if it is one.

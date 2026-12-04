@@ -924,9 +924,9 @@ specific query then finds what is missing. */
 export type Session = {
   /** The standalone Agent calling through one of its Tokens, if it is one. */
   agent?: CallingAgent | null
-  /** Whether Turtle mails the signed-in Member about Comments, when it
-sends mail: `set_comment_mails` changes it. Null when nobody is
-signed in. */
+  /** Whether Turtle mails the signed-in Member or Guest about Comments,
+when it sends mail: `set_comment_mails` changes it. Null for anyone
+else, such as a standalone Agent or someone not signed in. */
   comment_mails?: boolean | null
   /** Present when this Turtle is a Demo, which is reset from time to time. */
   demo?: Demo | null
