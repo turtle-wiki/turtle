@@ -517,6 +517,13 @@ const MIGRATIONS: &[&str] = &[
          PRIMARY KEY (comment_id, person_id)
      );
      CREATE INDEX comment_mentions_by_person ON comment_mentions (person_id);",
+    // The passage of its Page a Thread is about, for one started on a
+    // passage: the text it held then, and where it is, as two Yjs relative
+    // positions in the Page's collaborative document that move with its
+    // text. It is not content: nothing of it is written into the Page.
+    "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
+     ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
+     ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

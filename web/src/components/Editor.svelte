@@ -6,6 +6,7 @@
   import type { Awareness } from 'y-protocols/awareness'
   import type * as Y from 'yjs'
   import { AgentChanges } from '../lib/agent-changes'
+  import { CommentPassages } from '../lib/passages'
   import { contentExtensions } from '../lib/extensions'
   import { t } from '../lib/i18n.svelte'
   import type { ImageOptions } from '../lib/image'
@@ -22,6 +23,7 @@
     placeholder = '',
     attach,
     pageId = null,
+    onpassage = () => {},
     onready,
   }: {
     doc: Y.Doc
@@ -42,6 +44,8 @@
     attach: ImageOptions['attach']
     /** The Page the content is in; absent for content in no Page yet. */
     pageId?: string | null
+    /** Called with the Thread whose highlighted passage someone chose. */
+    onpassage?: (threadId: string) => void
     /** Called with the editor once it runs. It lives exactly as long as this component. */
     onready: (editor: Editor) => void
   } = $props()
@@ -78,6 +82,7 @@
           }),
         }),
         AgentChanges,
+        CommentPassages.configure({ onchoose: threadId => onpassage(threadId) }),
         ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ],
       editable,
@@ -468,6 +473,18 @@
 
   .editor :global(.remote-selection) {
     background: color-mix(in srgb, var(--person) var(--mix-selection), transparent);
+  }
+
+  /* A passage an open Thread is about. Choosing it shows its Thread. */
+  .editor :global(.comment-passage) {
+    border-bottom: var(--line-thick) solid var(--color-comment);
+    background: var(--color-comment-soft);
+    cursor: pointer;
+    transition: background var(--dur-fast) var(--ease-out);
+  }
+
+  .editor :global(.comment-passage.chosen) {
+    background: var(--color-comment-chosen);
   }
 
   /* An Agent's change: a tinted band with a rule on the left and the Agent's

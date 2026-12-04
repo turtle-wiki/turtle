@@ -173,6 +173,11 @@ A Comment and the replies to it, one level deep. A Thread is resolved once what 
 _Avoid_: Discussion, conversation
 _German_: Unterhaltung
 
+**Passage**:
+Text of a Page that a Thread is about, chosen by selecting it or, for an Agent, by quoting it. It is not content: the Page holds no trace of it, so someone who can only read the Page can comment on one. It keeps to its text while the Page is edited; once all of its text is deleted, the Thread stays with the text it quoted, no longer in the Page.
+_Avoid_: Excerpt, quotation
+_German_: Stelle
+
 ### People and agents
 
 **Member**:

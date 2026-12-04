@@ -13,6 +13,7 @@ mod model;
 mod oauth;
 mod oidc;
 mod ops;
+mod passage;
 mod pdf;
 mod public_turtle;
 mod public_url;

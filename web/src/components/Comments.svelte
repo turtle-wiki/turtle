@@ -17,7 +17,20 @@
   import CommentField from './CommentField.svelte'
   import CommentText from './CommentText.svelte'
 
-  const { pageId }: { pageId: string } = $props()
+  const {
+    pageId,
+    placed = null,
+    onthreads = () => {},
+    onpassage = () => {},
+  }: {
+    pageId: string
+    /** The Threads whose passage is in the Page now, as the editor finds them; none until it runs. */
+    placed?: ReadonlySet<string> | null
+    /** Called with the Threads each time they are loaded. */
+    onthreads?: (threads: Thread[]) => void
+    /** Shows a Thread's passage in the Page. */
+    onpassage?: (threadId: string) => void
+  } = $props()
   const id = untrack(() => pageId)
 
   let threads = $state.raw<Thread[] | null>(null)
@@ -44,6 +57,7 @@
       if (mine !== asked) return
       threads = listed.threads
       resolvedLeftOut = listed.resolved_left_out
+      onthreads(listed.threads)
       goToPointedComment()
     } catch (caught) {
       if (mine === asked) reportFailure(caught, t('comments.not_loaded'))
@@ -65,6 +79,21 @@
     }
     pointedAt = wanted
     requestAnimationFrame(() => document.getElementById(`comment-${wanted}`)?.scrollIntoView({ block: 'center' }))
+  }
+
+  /** The Thread whose passage was chosen in the Page. */
+  let shownThread = $state<string | null>(null)
+
+  /** Brings a Thread into view, as when its passage is chosen in the Page. */
+  export function show(threadId: string) {
+    shownThread = threadId
+    requestAnimationFrame(() => document.getElementById(`thread-${threadId}`)?.scrollIntoView({ block: 'center' }))
+  }
+
+  /** Whether a Thread's passage is still in the Page: as the editor finds it while it shows the passage. */
+  function inPage(thread: Thread) {
+    if (!thread.passage) return false
+    return placed && thread.resolved_at == null ? placed.has(thread.id) : thread.passage.in_page
   }
 
   function toggleResolved() {
@@ -126,7 +155,25 @@
     {/if}
     <ol class="threads">
       {#each threads as thread (thread.id)}
-        <li class="thread" class:resolved={thread.resolved_at != null} aria-label={t('comments.thread_label', { author: author(thread.comments[0]) })}>
+        <li
+          class="thread"
+          id="thread-{thread.id}"
+          class:resolved={thread.resolved_at != null}
+          class:shown={shownThread === thread.id}
+          aria-label={t('comments.thread_label', { author: author(thread.comments[0]) })}
+        >
+          {#if thread.passage}
+            <div class="passage">
+              <blockquote class="quote" aria-label={t('comments.quote_label')}>{thread.passage.quote}</blockquote>
+              {#if inPage(thread)}
+                {#if thread.resolved_at == null}
+                  <button type="button" class="btn ghost" onclick={() => onpassage(thread.id)}>{t('comments.show_passage')}</button>
+                {/if}
+              {:else}
+                <span class="hint gone">{t('comments.passage_gone')}</span>
+              {/if}
+            </div>
+          {/if}
           <ol class="thread-comments">
             {#each thread.comments as comment (comment.id)}
               <li class="comment" id="comment-{comment.id}" class:pointed={pointedAt === comment.id}>
@@ -224,6 +271,38 @@
 
   .thread.resolved {
     opacity: 0.75;
+  }
+
+  .thread.shown {
+    border-color: var(--color-comment);
+  }
+
+  .passage {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  /* The passage as it read when the Thread was started, a few lines of it at most. */
+  .quote {
+    flex: 1 1 var(--width-menu);
+    margin: 0;
+    padding-left: var(--space-3);
+    border-left: var(--line-thick) solid var(--color-comment);
+    color: var(--color-text-2);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    white-space: pre-line;
+  }
+
+  .resolved .quote,
+  .passage:has(.gone) .quote {
+    border-left-color: var(--color-line-strong);
   }
 
   .thread-comments {

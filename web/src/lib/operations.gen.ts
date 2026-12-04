@@ -13,6 +13,13 @@ export type AgentList = {
   agents: AgentEntry[]
 }
 
+export type Anchor = {
+  /** Sticks to the passage's last character. */
+  end: string
+  /** Sticks to the passage's first character. */
+  start: string
+}
+
 export type Area = {
   id: string
   name: string
@@ -682,6 +689,17 @@ export type PageTitles = {
   pages: PageTitle[]
 }
 
+export type Passage = {
+  /** Where it is, for the editor to show it: where it starts and ends in
+the Page's collaborative document. */
+  anchor: Anchor
+  /** Whether any of its text is still in the Page. Once it is deleted, the
+Thread stays, about the text it quoted. */
+  in_page: boolean
+  /** The text it held when the Thread was started. */
+  quote: string
+}
+
 export type PasswordChange = "keep" | "remove" | {
   set: string
 }
@@ -1031,6 +1049,8 @@ export type Thread = {
   id: string
   /** Whether the caller may resolve and reopen it. */
   may_resolve: boolean
+  /** The passage of the Page it is about; none for a Thread about the whole Page. */
+  passage?: Passage | null
   /** When it was resolved, in seconds since the Unix epoch; none while it is open. */
   resolved_at?: number | null
 }
@@ -1783,7 +1803,7 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
     }
     output: Page
   }
-  /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
+  /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
     input: {
       /** Whether to list the resolved Threads too. False when left out. */
@@ -1792,10 +1812,28 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
     }
     output: PageComments
   }
-  /** Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role. */
+  /** Writes a Comment on a Page: one that starts a Thread, or a reply to a Thread. A Thread can be about a passage of the Page, given by quoting it exactly as it reads; the passage is not changed. A reply to a resolved Thread reopens it. Each person the Comment mentions and, for a reply, each person who wrote earlier in the Thread is told by mail when Turtle sends mail, and finds the Thread on their start screen. Needs the Read Role. */
   add_comment: {
     input: {
+      /** Where the quoted passage is, as the editor sends it beside the quote.
+Agents leave it out. */
+      anchor?: Anchor | null
       page_id: string
+      /** For a Comment that starts a Thread about a passage of the Page: the
+passage, exactly as it reads, without Markdown formatting, such as
+"rollback step" for `the **rollback** step`. Spaces and line breaks,
+also between paragraphs, may be any whitespace. A Mention, a Page link
+or a Status inside the passage is not part of it: quote the text
+before or after one. It has to occur once
+in the Page, or once in the Section given. */
+      quote?: string | null
+      /** The heading of the Section the quote is in, without the leading `#`s,
+as `replace_section` takes it. Needed only when the quote occurs more
+than once in the Page. */
+      section?: string | null
+      /** Which of the Sections with that heading, counting from 1 at the top
+of the Page. Needed only when several Sections have it. */
+      section_occurrence?: number | null
       /** Running text as Markdown, in paragraphs: bold, italic, code, links,
 Page links (`[title](turtle:<Page ID>)`) and Mentions
 (`[@Name](turtle:member/<ID>)`). No headings, lists, quotes, tables,

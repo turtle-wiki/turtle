@@ -202,6 +202,11 @@ fn is_checked<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> bool {
     }
 }
 
+/// The running text of an element holding it, such as a heading.
+pub fn inlines_of<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> Vec<Inline> {
+    read_inlines(txn, element)
+}
+
 fn read_inlines<T: ReadTxn>(txn: &T, element: &XmlElementRef) -> Vec<Inline> {
     let mut inlines = Vec::new();
     for child in element.children(txn) {

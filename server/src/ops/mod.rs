@@ -301,12 +301,21 @@ impl Core {
         self.search.page_changed(page_id);
     }
 
+    /// What follows when an open Page's changed content was saved: search
+    /// learns of it, and passages of its Threads found again keep their place.
+    fn page_saved(&self, page_id: &str) {
+        self.page_changed(page_id);
+        if let Err(error) = comments::keep_passages(self, page_id) {
+            eprintln!("keeping the passages of Page {page_id} failed: {error:#}");
+        }
+    }
+
     /// Saves a Page that was just written and lets go of it, unless someone
     /// has it open: what writes many Pages at once, as an import does, would
     /// otherwise leave every one of them in memory.
     pub(crate) fn let_go_of_page(&self, page_id: &str) -> anyhow::Result<()> {
         if self.live.let_go(page_id)? {
-            self.page_changed(page_id);
+            self.page_saved(page_id);
         }
         Ok(())
     }
@@ -321,7 +330,7 @@ impl Core {
     /// lets go of the open Pages nobody uses any more.
     pub fn save_changed_pages(&self) -> anyhow::Result<usize> {
         // Recording does not wait for saving: a Version holds its own content.
-        let saved = self.live.save_changed(|id| self.page_changed(id));
+        let saved = self.live.save_changed(|id| self.page_saved(id));
         let recorded = self.live.record_due();
         // Also after a failure: a Page that failed is kept for the next round,
         // while the others need not be.
@@ -332,7 +341,7 @@ impl Core {
 
     /// Saves every open Page and records its unrecorded changes, as Turtle stops.
     pub fn save_before_stopping(&self) -> anyhow::Result<()> {
-        self.live.save_changed(|id| self.page_changed(id))?;
+        self.live.save_changed(|id| self.page_saved(id))?;
         self.live.record_all()
     }
 
