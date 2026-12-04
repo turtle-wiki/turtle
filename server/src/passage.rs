@@ -94,6 +94,8 @@ impl<'d> Reading<'d> {
     /// where the quote stands once in the Page, read as `find` reads it, if
     /// its positions are lost or the quote stands again from where it starts,
     /// as after a split; else at its positions while any of its text is left.
+    /// `Followed` places a passage so when it first takes it in.
+    #[cfg(test)]
     pub fn place(&self, anchor: &Anchor, quote: &str) -> Placed {
         self.place_seen(anchor, quote, None)
     }
@@ -250,6 +252,9 @@ struct Seen {
     stood_once: bool,
 }
 
+/// A Thread's passage as stored: the Thread, its quote and its two positions.
+pub type Stored = (String, String, Vec<u8>, Vec<u8>);
+
 /// The passages of a Page's Threads, followed while the Page is open in
 /// memory: looked for after every change to the Page, with what was seen of
 /// each before it.
@@ -271,11 +276,10 @@ pub struct FollowedPassage {
 }
 
 impl Followed {
-    /// Takes in the passages as stored (the Thread, its quote, its two
-    /// positions) and looks for each: one followed already stays as it is
-    /// followed, since its stored positions may be older, and one whose
-    /// Thread is no longer stored is dropped.
-    pub fn take_in(&mut self, stored: Vec<(String, String, Vec<u8>, Vec<u8>)>, doc: &Doc) {
+    /// Takes in the passages as stored and looks for each: one followed
+    /// already stays as it is followed, since its stored positions may be
+    /// older, and one whose Thread is no longer stored is dropped.
+    pub fn take_in(&mut self, stored: Vec<Stored>, doc: &Doc) {
         let mut followed: HashMap<String, FollowedPassage> =
             std::mem::take(&mut self.passages).into_iter().map(|passage| (passage.thread_id.clone(), passage)).collect();
         for (thread_id, quote, start, end) in stored {

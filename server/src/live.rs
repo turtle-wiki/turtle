@@ -315,8 +315,8 @@ impl Pages {
         following
     }
 
-    /// The passages of a Page's Threads as stored: the Thread, its quote and its two positions.
-    fn stored_passages(&self, page_id: &str) -> rusqlite::Result<Vec<(String, String, Vec<u8>, Vec<u8>)>> {
+    /// The passages of a Page's Threads as stored.
+    fn stored_passages(&self, page_id: &str) -> rusqlite::Result<Vec<crate::passage::Stored>> {
         let db = self.db.lock().unwrap();
         let mut statement = db.prepare(
             "SELECT id, quote, passage_start, passage_end FROM comment_threads

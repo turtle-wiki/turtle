@@ -556,11 +556,8 @@ fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, O
     Ok(passages)
 }
 
-/// A passage of a Thread as stored: the Thread, the quote, and where it was.
-type StoredPassage = (String, String, Vec<u8>, Vec<u8>);
-
 /// The passages of a Page's Threads as stored.
-fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<StoredPassage>> {
+fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<crate::passage::Stored>> {
     let mut statement = db.prepare(
         "SELECT id, quote, passage_start, passage_end FROM comment_threads
          WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
