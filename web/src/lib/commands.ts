@@ -5,21 +5,29 @@
  * Agent can do from there, a person can do from the keyboard. Running them
  * is the palette's (palette.svelte.ts); this module decides only what is listed.
  */
+import { makesWorkspaceTemplates, templateItems } from './entryMenu'
 import type { MessageKey } from './i18n.svelte'
 import type { Area, Entry, Member } from './operations.gen'
 import type { OperationName } from './ops'
 
 export type CommandId =
   | 'new-page'
+  | 'new-page-from-template'
   | 'new-folder'
   | 'rename'
   | 'move'
+  | 'make-template'
+  | 'make-workspace-template'
+  | 'stop-template'
   | 'add-tag'
+  | 'comment'
+  | 'resolve-thread'
   | 'export-markdown'
   | 'export-pdf'
   | 'copy-markdown'
   | 'trash'
   | 'new-page-at-top'
+  | 'new-page-at-top-from-template'
   | 'new-folder-at-top'
   | 'rename-area'
   | 'export-area-markdown'
@@ -48,15 +56,27 @@ export type Command = {
  */
 export const COMMANDS: readonly Command[] = [
   { id: 'new-page', scope: 'page', operation: 'create_page', name: 'entry_menu.new_page' },
+  { id: 'new-page-from-template', scope: 'page', operation: 'create_page', name: 'command_palette.new_page_from_template' },
   { id: 'new-folder', scope: 'page', operation: 'create_folder', name: 'entry_menu.new_folder' },
   { id: 'rename', scope: 'page', operation: 'rename_page', name: 'entry_menu.rename' },
   { id: 'move', scope: 'page', operation: 'move_entry', name: 'entry_menu.move' },
+  { id: 'make-template', scope: 'page', operation: 'set_template', name: 'templates.make' },
+  { id: 'make-workspace-template', scope: 'page', operation: 'set_template', name: 'templates.make_workspace' },
+  { id: 'stop-template', scope: 'page', operation: 'set_template', name: 'templates.stop' },
   { id: 'add-tag', scope: 'page', operation: 'add_tag', name: 'command_palette.add_tag' },
+  { id: 'comment', scope: 'page', operation: 'add_comment', name: 'command_palette.comment' },
+  { id: 'resolve-thread', scope: 'page', operation: 'resolve_thread', name: 'command_palette.resolve_thread' },
   { id: 'export-markdown', scope: 'page', operation: 'export', name: 'entry_menu.export_markdown' },
   { id: 'export-pdf', scope: 'page', operation: 'export_pdf', name: 'entry_menu.export_pdf' },
   { id: 'copy-markdown', scope: 'page', operation: 'get_page_markdown', name: 'copy_page_menu.copy_markdown' },
   { id: 'trash', scope: 'page', operation: 'move_to_trash', name: 'entry_menu.trash' },
   { id: 'new-page-at-top', scope: 'area', operation: 'create_page', name: 'command_palette.new_page_at_top' },
+  {
+    id: 'new-page-at-top-from-template',
+    scope: 'area',
+    operation: 'create_page',
+    name: 'command_palette.new_page_at_top_from_template',
+  },
   { id: 'new-folder-at-top', scope: 'area', operation: 'create_folder', name: 'command_palette.new_folder_at_top' },
   { id: 'rename-area', scope: 'area', operation: 'rename_area', name: 'entry_menu.rename' },
   { id: 'export-area-markdown', scope: 'area', operation: 'export', name: 'area_screen.export_markdown' },
@@ -73,14 +93,17 @@ export type Here = {
   member: Pick<Member, 'guest' | 'workspace_admin'> | null
   /** The Area being looked at, or the one the open Page is in. */
   area?: Pick<Area, 'role' | 'personal'>
-  /** The open Page, as its Area's tree has it, with the Role held on it. */
-  page?: Pick<Entry, 'role'>
+  /** The open Page, as its Area's tree has it, with the Role held on it and whether it is a Template. */
+  page?: Pick<Entry, 'role'> & Partial<Pick<Entry, 'template'>>
 }
 
 /**
  * The commands the person may run where they are, by the rules the menus
  * follow (entryMenu.ts and what the screens check): changing the open Page
- * needs Write on it, and so does creating at the top of an Area; renaming an
+ * needs Write on it, and so does creating at the top of an Area; a Page is
+ * made a Template, or stops being one, as its menu offers it (templateItems);
+ * anyone signed in who reads a Page comments on it, and the Threads they may
+ * resolve are told when they ask; renaming an
  * Area needs its Admin, and a Personal Area is never renamed; a Guest
  * creates no Area and has no Personal Area for a Quick Note; inviting and
  * Groups are for a Workspace Admin. Someone without an account gets none.
@@ -95,17 +118,30 @@ export function availableCommands(here: Here): Command[] {
 function offered(id: CommandId, member: NonNullable<Here['member']>, { area, page }: Here): boolean {
   switch (id) {
     case 'new-page':
+    case 'new-page-from-template':
     case 'new-folder':
     case 'rename':
     case 'move':
     case 'add-tag':
     case 'trash':
       return page !== undefined && page.role !== 'read'
+    case 'make-template':
+    case 'make-workspace-template':
+    case 'stop-template':
+      return (
+        page !== undefined &&
+        area !== undefined &&
+        page.role !== 'read' &&
+        templateItems(page.template ?? null, makesWorkspaceTemplates(member.workspace_admin, area)).includes(id)
+      )
+    case 'comment':
+    case 'resolve-thread':
     case 'export-markdown':
     case 'export-pdf':
     case 'copy-markdown':
       return page !== undefined
     case 'new-page-at-top':
+    case 'new-page-at-top-from-template':
     case 'new-folder-at-top':
       return area !== undefined && area.role !== 'read'
     case 'rename-area':
