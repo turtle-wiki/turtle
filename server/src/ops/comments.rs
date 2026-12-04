@@ -909,12 +909,14 @@ fn paragraphs(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite
 /// The text of a Comment as content, refused when it is blank, too long or
 /// more than running text in paragraphs.
 fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
-    if text.chars().count() > MAX_COMMENT_LENGTH {
+    let blocks = crate::markdown::from_markdown(text.trim());
+    // Counted as it is kept, without what Page links and Mentions say: an
+    // edit sends them back with the titles and names they were shown with.
+    if crate::markdown::to_markdown(&blocks).chars().count() > MAX_COMMENT_LENGTH {
         return Err(OpError::InvalidInput(format!(
             "Keep a Comment to at most {MAX_COMMENT_LENGTH} characters."
         )));
     }
-    let blocks = crate::markdown::from_markdown(text.trim());
     if blocks.is_empty() {
         return Err(OpError::InvalidInput("Write the text of the Comment.".into()));
     }
@@ -1709,6 +1711,18 @@ mod tests {
         assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Comment on this Page."));
         let deleted = &listed(&core, &ken, &page_id, false).threads[0].comments[0];
         assert_eq!((deleted.edited_at, deleted.may_edit), (None, false));
+    }
+
+    #[test]
+    fn a_comment_near_the_limit_is_edited_as_it_is_shown_with_its_link_texts() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let long = page(&core, &grace, &area_id, &"Runbook ".repeat(20));
+        let started = comment(&core, &grace, &page_id, &format!("{} see [](turtle:{long}).", "a".repeat(9_900)));
+        // As the edit field holds it: the link with the Page's title, past the limit.
+        let shown = started.comments[0].markdown.trim_end().to_string();
+        assert!(shown.chars().count() > MAX_COMMENT_LENGTH);
+        let edited = edit_comment(&core, &grace, editing(&page_id, &started.comments[0].id, &format!("{shown} Done."))).unwrap().output;
+        assert!(edited.comments[0].edited_at.is_some());
     }
 
     #[test]
