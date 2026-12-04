@@ -6,6 +6,7 @@
    * Admin of a Page or Folder with Grants of its own changes them.
    */
   import { ask } from '../lib/confirm.svelte'
+  import { areaName } from '../lib/areaName'
   import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { isAdminOfArea } from '../lib/entryMenu'
@@ -68,7 +69,7 @@
     const { entry, area } = target
     const yes = await ask({
       title: t('access_dialog.restore_title', { title: entry.title }),
-      message: t('access_dialog.restore_message', { area: area.name }),
+      message: t('access_dialog.restore_message', { area: areaName(area) }),
       action: t('access_dialog.restore'),
     })
     if (yes) await run(() => call('restore_inheritance', { entry_id: entry.id }), false)
@@ -86,12 +87,12 @@
     <div class="dialog-body">
       <p class="heading">{t('access_dialog.heading', { title: target.entry.title })}</p>
       {#if own}
-        <p class="muted">{t('access_dialog.own', { area: target.area.name })}</p>
+        <p class="muted">{t('access_dialog.own', { area: areaName(target.area) })}</p>
         {#key shown}
           <Grants areaId={target.area.id} entryId={target.entry.id} onrolechange={lostAdmin} />
         {/key}
       {:else}
-        <p class="muted">{t('access_dialog.inherits', { area: target.area.name })}</p>
+        <p class="muted">{t('access_dialog.inherits', { area: areaName(target.area) })}</p>
       {/if}
       {#if error}
         <p class="error" role="alert">{error}</p>

@@ -8,6 +8,7 @@
  */
 import { toast } from 'svelte-sonner'
 import { availableCommands, commandFilter, listCommands, matches, readRecent, rememberRun, type Command, type CommandId } from './commands'
+import { areaName } from './areaName'
 import { copyMarkdown } from './copyPage'
 import { createAndShow, renameAndShow, trashAndLeave } from './entryActions'
 import { exportPdfToFile, exportToFile } from './exporting'
@@ -131,9 +132,9 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
   if (area) {
     switch (id) {
       case 'new-page-at-top':
-        return text(t('sidebar.new_page_label', { area: area.name }), title => createAndShow('page', area, undefined, title.trim()))
+        return text(t('sidebar.new_page_label', { area: areaName(area) }), title => createAndShow('page', area, undefined, title.trim()))
       case 'new-folder-at-top':
-        return text(t('sidebar.new_folder_label', { area: area.name }), title => createAndShow('folder', area, undefined, title.trim()))
+        return text(t('sidebar.new_folder_label', { area: areaName(area) }), title => createAndShow('folder', area, undefined, title.trim()))
       case 'rename-area':
         return text(
           t('area_screen.name_label'),
@@ -185,10 +186,10 @@ function moving(entry: Entry): Step {
     const beneath = placesBeneath(tree, entry.id).map(({ entry: there }) => ({
       key: there.id,
       name: there.title,
-      detail: place({ area_name: area.name, path: above(tree, there.id).map(id => findEntry(tree, id)?.title ?? '') }),
+      detail: place({ area_name: areaName(area), path: above(tree, there.id).map(id => findEntry(tree, id)?.title ?? '') }),
       pick: moveTo({ area_id: area.id, parent_id: there.id }),
     }))
-    return [{ key: `top:${area.id}`, name: t('move_dialog.top_of', { area: area.name }), pick: moveTo({ area_id: area.id }) }, ...beneath]
+    return [{ key: `top:${area.id}`, name: t('move_dialog.top_of', { area: areaName(area) }), pick: moveTo({ area_id: area.id }) }, ...beneath]
   })
   return {
     kind: 'choice',
@@ -309,7 +310,7 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       const { recent: first, rest } = listCommands(commands, filter, nameOf, recent)
       const headings = {
         page: here.page?.title ?? '',
-        area: here.area?.name ?? '',
+        area: here.area ? areaName(here.area) : '',
         workspace: t('command_palette.everywhere'),
       }
       const item = (command: Command) => ({ key: command.id, name: nameOf(command), choose: () => void choose(command) })

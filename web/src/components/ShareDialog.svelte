@@ -5,6 +5,7 @@
    * new one with an optional label, password and last day.
    */
   import { call, OperationError } from '../lib/ops'
+  import { areaName } from '../lib/areaName'
   import { t } from '../lib/i18n.svelte'
   import type { Area, Entry, Sharing } from '../lib/operations.gen'
   import { expiryFromDate, MIN_PASSWORD } from '../lib/shareLinks'
@@ -23,7 +24,7 @@
   let error = $state<string | null>(null)
   const today = new Date().toISOString().slice(0, 10)
 
-  const title = $derived(target ? (target.entry?.title ?? target.area.name) : '')
+  const title = $derived(target ? (target.entry?.title ?? areaName(target.area)) : '')
 
   /** Opens the dialog for an Area, or for one of its Pages or Folders. */
   export function open(area: Area, entry?: Entry) {
