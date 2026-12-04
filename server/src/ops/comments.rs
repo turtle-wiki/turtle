@@ -7,7 +7,9 @@
 //! A Thread may be about a passage of the Page (`crate::passage`): kept
 //! beside it as two positions that move with the Page's text, with the text
 //! it held then. Nothing of it is written into the Page, so someone who can
-//! only read the Page can comment on a passage.
+//! only read the Page can comment on a passage. The open Page follows its
+//! passages through every change (`live::Pages::passages`), so one whose
+//! paragraph is split or joined, which loses its positions, keeps its place.
 
 use super::accounts::{self, InterfaceLanguage, Nothing};
 use super::links::NO_ACCESS;
@@ -535,82 +537,35 @@ fn thread(
 }
 
 /// The passage of each Thread of a Page about one, by Thread, as it is now.
-/// Only reads: positions found again are kept by `keep_passages`, as the
-/// Page is saved. The Page's document is read once, and not while the
-/// database is held, so neither waits for the other.
+/// Only reads: the open Page follows its passages (`passage::Followed`) and
+/// stores the positions of those it finds again as it is saved. Not asked
+/// while the database is held, so neither waits for the other.
 fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, OpError> {
     let stored = stored_passages(&core.db(), page_id)?;
     if stored.is_empty() {
         return Ok(HashMap::new());
     }
     let open = core.live().open(page_id)?;
-    let reading = crate::passage::Reading::of(&open.doc);
+    let mut now: HashMap<String, (bool, Vec<u8>, Vec<u8>)> =
+        core.live().passages(&open).into_iter().map(|(thread_id, in_page, start, end)| (thread_id, (in_page, start, end))).collect();
     let mut passages = HashMap::new();
     for (thread_id, quote, start, end) in stored {
-        let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
-            Some(anchor) => match reading.place(&anchor, &quote) {
-                crate::passage::Placed::Kept => (true, start, end),
-                crate::passage::Placed::Gone => (false, start, end),
-                crate::passage::Placed::Moved(moved) => {
-                    let (start, end) = moved.encode();
-                    (true, start, end)
-                }
-            },
-            None => (false, start, end),
-        };
+        // One whose stored positions cannot be read is not followed.
+        let (in_page, start, end) = now.remove(&thread_id).unwrap_or((false, start, end));
         let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
         passages.insert(thread_id, Passage { quote, in_page, anchor });
     }
     Ok(passages)
 }
 
-/// A passage of a Thread as stored: the Thread, the quote, and where it was.
-type StoredPassage = (String, String, Vec<u8>, Vec<u8>);
-
 /// The passages of a Page's Threads as stored.
-fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<StoredPassage>> {
+fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<crate::passage::Stored>> {
     let mut statement = db.prepare(
         "SELECT id, quote, passage_start, passage_end FROM comment_threads
          WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
     )?;
     let rows = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
     rows.collect()
-}
-
-/// Keeps the positions of the passages of a saved Page that were found
-/// again where their quote stands, as after a split, so later edits move
-/// them from there. Called as changed Pages are saved, never by an
-/// operation that only reads.
-pub(crate) fn keep_passages(core: &Core, page_id: &str) -> anyhow::Result<()> {
-    let stored = stored_passages(&core.db(), page_id)?;
-    if stored.is_empty() {
-        return Ok(());
-    }
-    let open = core.live().open(page_id)?;
-    let moved: Vec<(String, Vec<u8>, Vec<u8>)> = {
-        let reading = crate::passage::Reading::of(&open.doc);
-        stored
-            .into_iter()
-            .filter_map(|(thread_id, quote, start, end)| {
-                let anchor = crate::passage::Anchor::decode(&start, &end)?;
-                match reading.place(&anchor, &quote) {
-                    crate::passage::Placed::Moved(moved) => {
-                        let (start, end) = moved.encode();
-                        Some((thread_id, start, end))
-                    }
-                    crate::passage::Placed::Kept | crate::passage::Placed::Gone => None,
-                }
-            })
-            .collect()
-    };
-    let db = core.db();
-    for (thread_id, start, end) in moved {
-        db.execute(
-            "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
-            rusqlite::params![start, end, thread_id],
-        )?;
-    }
-    Ok(())
 }
 
 /// The passage a new Comment starts a Thread about, with the text it quotes:
@@ -1651,6 +1606,91 @@ mod tests {
         crate::ops::versions::restore_version(&core, &grace, restore).unwrap();
         assert_eq!(passages(&core, &grace, &page_id), [Some(("on Monday".into(), false)), Some(("the backups".into(), false))]);
         assert_eq!(texts(&core, &grace, &page_id).len(), 2);
+    }
+
+    #[test]
+    fn a_passage_of_a_word_that_stands_several_times_keeps_its_place_when_its_paragraph_is_split_and_joined_in_the_editor() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{GetString, ReadTxn, Text, Transact, XmlElementPrelim, XmlFragment, XmlOut, XmlTextPrelim};
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, "Run it now. Then Run it again. And Run it later.");
+        let open = core.live().open(&page_id).unwrap();
+        // The positions of the second "Run", as the Page says it now.
+        let second = || {
+            let (start, end) = crate::passage::find(&open.doc, "Run").1.remove(1).anchor.encode();
+            Anchor { start: BASE64.encode(start), end: BASE64.encode(end) }
+        };
+        let selected = NewComment { page_id: page_id.clone(), text: "Twice?".into(), quote: Some("Run".into()), anchor: Some(second()), ..NewComment::default() };
+        add_comment(&core, &grace, selected).unwrap();
+        // The Thread's passage as listed: whether it is in the Page, and where.
+        let passage = || {
+            let passage = listed(&core, &grace, &page_id, false).threads.remove(0).passage.unwrap();
+            assert_eq!(passage.quote, "Run");
+            (passage.in_page, passage.anchor.start, passage.anchor.end)
+        };
+        let at_second = || {
+            let Anchor { start, end } = second();
+            (true, start, end)
+        };
+        assert_eq!(passage(), at_second());
+
+        // An editor with the Page open, and what it sends as its text changes.
+        let editor = yrs::Doc::new();
+        let state = open.doc.transact().encode_state_as_update_v1(&Default::default());
+        editor.transact_mut().apply_update(yrs::Update::decode_v1(&state).unwrap()).unwrap();
+        let fragment = editor.get_or_insert_xml_fragment("default");
+        let text_of = |block: u32| {
+            let txn = editor.transact();
+            let Some(XmlOut::Element(paragraph)) = fragment.get(&txn, block) else { panic!("no paragraph") };
+            let Some(XmlOut::Text(text)) = paragraph.get(&txn, 0) else { panic!("no text") };
+            text
+        };
+        let send = || {
+            let update = editor.transact().encode_state_as_update_v1(&open.doc.transact().state_vector());
+            // As the editing connection does: the update is passed on first, then the editors are told.
+            if core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap() {
+                core.live().passages_moved(&open);
+            }
+        };
+        let mut frames = open.frames.subscribe();
+        let mut told_to_fetch_comments = || std::iter::from_fn(|| frames.try_recv().ok()).filter(|(_, frame)| frame == &[crate::live::FRAME_COMMENTS]).count();
+
+        // Enter before "Then": the editor moves the rest into a new paragraph, made of new text.
+        {
+            let text = text_of(0);
+            let mut txn = editor.transact_mut();
+            text.remove_range(&mut txn, 12, 36);
+            let moved = fragment.insert(&mut txn, 1, XmlElementPrelim::empty("paragraph"));
+            moved.insert(&mut txn, 0, XmlTextPrelim::new("Then Run it again. And Run it later."));
+        }
+        send();
+        assert_eq!(passage(), at_second());
+        assert_eq!(told_to_fetch_comments(), 1, "the editors fetch the new positions");
+
+        // The new positions are stored with the content, so they are there when the Page is opened anew.
+        let stored = || -> (Vec<u8>, Vec<u8>) {
+            core.db().query_row("SELECT passage_start, passage_end FROM comment_threads", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap()
+        };
+        assert_ne!(BASE64.encode(stored().0), second().start);
+        core.save_changed_pages().unwrap();
+        assert_eq!((BASE64.encode(stored().0), BASE64.encode(stored().1)), (second().start, second().end));
+
+        // Backspace at the start of the new paragraph: its text is made anew at the end of the one before.
+        {
+            let (before, joined) = (text_of(0), text_of(1));
+            let mut txn = editor.transact_mut();
+            let words = joined.get_string(&txn);
+            before.insert(&mut txn, 12, &words);
+            fragment.remove_range(&mut txn, 1, 1);
+        }
+        send();
+        assert_eq!(passage(), at_second());
+
+        // Deleted with the sentence it is in, it is no longer in the Page, though "Run" still stands twice.
+        text_of(0).remove_range(&mut editor.transact_mut(), 12, 19);
+        send();
+        assert_eq!(get_page_markdown(&core, &grace, OfPage { page_id: page_id.clone() }).unwrap().output.markdown, "Run it now. And Run it later.\n");
+        assert!(!passage().0);
     }
 
     #[test]
