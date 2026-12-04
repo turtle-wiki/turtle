@@ -194,8 +194,10 @@ fn read_thread(thread: FileThread) -> Result<Option<IncomingThread>, String> {
         if comment.deleted && index > 0 {
             continue;
         }
+        // A reply is dated no earlier than what it answers, so the Thread keeps the file's order.
+        let written_at = time(&comment.written_at)?.max(read.last().map_or(i64::MIN, |before: &IncomingComment| before.written_at));
         read.push(IncomingComment {
-            written_at: time(&comment.written_at)?,
+            written_at,
             author: comment.author.filter(|_| !comment.deleted),
             deleted: comment.deleted,
             content: if comment.deleted { Vec::new() } else { crate::markdown::from_markdown(comment.markdown.trim()) },
@@ -758,6 +760,24 @@ mod tests {
         let file: serde_json::Value = serde_json::from_str(&files["Deploy/_comments.json"]).unwrap();
         assert_eq!(file["threads"][0]["comments"][0], serde_json::json!({"written_at": "2026-12-04T12:13:14Z", "deleted": true}));
         assert_eq!(file["threads"][0]["comments"][1]["author"], serde_json::json!({"kind": "agent", "name": "Robot"}));
+    }
+
+    #[test]
+    fn an_imported_thread_keeps_the_order_of_its_file_though_a_reply_is_dated_earlier() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let comments = r#"{"format": 1, "threads": [{"comments": [
+            {"written_at": "2026-06-01T00:00:00Z", "markdown": "First."},
+            {"written_at": "2026-01-01T00:00:00Z", "markdown": "Reply."}
+        ]}]}"#;
+
+        let imported = import_zip(&core, &grace, &area_id, zip_of(&[("Deploy.md", "Check the hosts.\n"), ("Deploy/_comments.json", comments)]));
+
+        let thread = threads(&core, &grace, &imported.entries[0].id).remove(0);
+        let read: Vec<(&str, i64)> = thread.comments.iter().map(|comment| (comment.markdown.as_str(), comment.written_at)).collect();
+        // The reply is dated no earlier than what it answers.
+        assert_eq!(read, [("First.\n", 1_780_272_000), ("Reply.\n", 1_780_272_000)]);
     }
 
     #[test]
