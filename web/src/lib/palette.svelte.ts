@@ -268,9 +268,11 @@ async function resolving(page: Entry): Promise<Step> {
       .map(thread => {
         const [first] = thread.comments
         const begins = first.deleted ? t('comments.deleted') : oneLine(first.paragraphs, t('page_link.no_access'))
+        // Cut by characters, not UTF-16 units, so an emoji is not split in two.
+        const characters = Array.from(begins)
         return {
           key: thread.id,
-          name: begins.length > THREAD_BEGINNING ? `${begins.slice(0, THREAD_BEGINNING).trimEnd()}…` : begins,
+          name: characters.length > THREAD_BEGINNING ? `${characters.slice(0, THREAD_BEGINNING).join('').trimEnd()}…` : begins,
           detail: first.author ? authorName(first.author) : undefined,
           pick: async () => {
             // The Thread goes from the Page once its connection reports it, as when someone else resolves one.

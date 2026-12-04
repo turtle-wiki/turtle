@@ -330,3 +330,11 @@ test('Threads that cannot be listed say nothing once the palette was left meanwh
 
   expect(field.palette.error).toBeNull()
 })
+
+test('a Thread is cut by characters, so an emoji at the cut stays whole', async () => {
+  threads = [thread('th1', [written(`${'a'.repeat(79)}😀 and more after it`)])]
+  const field = await searching()
+  await field.take('>resolve a thread')
+
+  expect(field.options()).toEqual([`${'a'.repeat(79)}😀… | Ada`])
+})
