@@ -1,9 +1,9 @@
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
-  import { OperationError } from '../lib/ops'
+  import { call, OperationError } from '../lib/ops'
   import type { Area, OfferedTemplate } from '../lib/operations.gen'
   import { areaName } from '../lib/areaName'
-  import { setDefaultTemplate, startsFrom, templatesFor } from '../lib/templates'
+  import { setDefaultTemplate, startsFrom } from '../lib/templates'
   import TemplateSelect from './TemplateSelect.svelte'
 
   /**
@@ -21,11 +21,19 @@
   let error = $state<string | null>(null)
 
   export async function open(of: Area) {
-    const offered = await templatesFor(of.id)
+    // Not templatesFor, which answers none when they cannot be listed: here
+    // that would tell the Admin there is no Template to choose.
+    let offered: OfferedTemplate[] = []
+    let failed: string | null = null
+    try {
+      offered = (await call('list_templates', { area_id: of.id })).templates
+    } catch (caught) {
+      failed = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+    }
     area = of
     templates = offered
     templateId = startsFrom(offered)
-    error = null
+    error = failed
     dialog.showModal()
   }
 
@@ -55,7 +63,9 @@
       <p class="hint">{t('templates.default_hint')}</p>
     {:else}
       <p class="heading">{t('templates.default_heading', { name: area ? areaName(area) : '' })}</p>
-      <p class="hint">{t('templates.default_none')}</p>
+      {#if !error}
+        <p class="hint">{t('templates.default_none')}</p>
+      {/if}
     {/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
