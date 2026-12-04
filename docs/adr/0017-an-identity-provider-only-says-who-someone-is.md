@@ -34,7 +34,7 @@ A Workspace Admin may turn off password sign-in for Members once the provider wo
 ## Consequences
 
 - A Group that a Workspace Admin ties to a group at the provider follows the groups claim of the ID token, read at each sign-in like everything else in it (#178); Turtle never creates Groups from it. A token without the claim changes no Group, since Entra ID leaves the claim out for someone in many groups.
-- Groups from the provider are as old as the Member's last sign-in through it, and their Tokens act on them. Where Tokens need a recent sign-in, a Token therefore never acts on Groups older than the time the Workspace set; where they do not, it acts on them until the account is deactivated.
+- Groups from the provider are as old as the Member's last sign-in through it whose ID token held the groups claim, and their Tokens act on them. Where Tokens need a recent sign-in, a Token never acts on Groups older than the time the Workspace set, as long as the provider sends the claim at every sign-in; a sign-in without it brings the Tokens back but leaves the Groups as an earlier one left them. Where Tokens do not need a recent sign-in, a Token acts on its Member's Groups until the account is deactivated.
 - A Member disabled at the provider is not deactivated in Turtle: their account, Grants and Tokens stay, stopped, and a Workspace Admin still deactivates them to end it for good.
 - Signing out of Turtle does not sign out of the provider, and the provider cannot sign anyone out of Turtle.
 - An account made through the provider has no password; a password reset gives it one, unless password sign-in for Members is off.
