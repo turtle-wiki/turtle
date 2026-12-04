@@ -275,3 +275,37 @@ test('Threads that cannot be listed are said in the palette, which stays at the 
   expect(field.palette.step).toBeNull()
   expect(field.value).toBe('>resolve a thread')
 })
+
+test('Escape while a title is being sent does not step back to the Templates', async () => {
+  templates = [offeredTemplate('t1', 'Retrospective', 'area')]
+  const field = await searching()
+  await field.take('>new page from a template')
+  await field.press('Enter')
+  let answer!: (created: unknown) => void
+  call.mockImplementationOnce(() => new Promise(resolve => (answer = resolve)))
+  field.type('March')
+  field.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+
+  field.palette.keydown({ key: 'Escape', preventDefault() {} } as KeyboardEvent)
+  expect(field.palette.step?.kind).toBe('text')
+
+  answer({ id: 'new', kind: 'page', title: 'March', children: [] })
+  await vi.waitFor(() => expect(field.palette.active).toBe(false))
+})
+
+test('a Comment refused after the palette was left is said in a toast, and the field is left alone', async () => {
+  const field = await searching()
+  await field.take('>comment on this page')
+  let refuse!: (refusal: Error) => void
+  call.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)))
+  field.type('Is step 3 still right?')
+  field.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+  field.palette.cancel()
+  field.type('deploy')
+
+  refuse(new OperationError('not_found', 'There is no such Page.'))
+  await vi.waitFor(() => expect(toast.error).toHaveBeenCalledWith('There is no such Page.'))
+  expect(field.palette.error).toBeNull()
+  expect(field.value).toBe('deploy')
+  expect(field.finished).not.toHaveBeenCalled()
+})

@@ -474,14 +474,18 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     const leftBefore = left
     try {
       const next = await run()
+      // As with a command left while it was beginning, an answer left meanwhile asks for nothing
+      // more, and leaves the field and the focus to what the person went on to.
+      if (left !== leftBefore) return
       if (!next) done()
-      // As with a command left while it was beginning, an answer left meanwhile asks for nothing more.
-      else if (left === leftBefore) {
+      else {
         answered.push(from)
         ask(next)
       }
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      // Left meanwhile, the palette no longer shows a refusal, so a toast says it.
+      if (left !== leftBefore) reportFailure(caught, t('common.something_went_wrong'))
+      else error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -536,6 +540,8 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       if (event.key === 'Escape') {
         if (!step) return false
         event.preventDefault()
+        // An answer being run is not taken back: stepping back now would let it finish in a step it no longer belongs to.
+        if (busy) return true
         const before = answered.pop()
         if (before) {
           error = null
