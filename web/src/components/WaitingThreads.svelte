@@ -47,6 +47,9 @@
                 {relativeTime(thread.comment.written_at, now)}
               </time>
             </span>
+            {#if thread.quote != null}
+              <q class="quote" aria-label={t('comments.quote_label')}>{thread.quote}</q>
+            {/if}
             <span class="said">
               <span class="author" class:agent={thread.comment.author != null && thread.comment.author.kind !== 'member'}>
                 {thread.comment.author ? authorName(thread.comment.author) : t('comments.author_gone')}:</span>
@@ -108,6 +111,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The passage the Thread is about, in the colour passages have in a Page. */
+  .quote {
+    padding-left: var(--space-2);
+    border-left: var(--line-thick) solid var(--color-comment);
+    overflow: hidden;
+    color: var(--color-text-2);
+    font-size: var(--text-s);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    quotes: none;
   }
 
   .author {
