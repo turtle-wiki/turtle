@@ -2333,6 +2333,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   upload_font: { browser_only: false, changes: true },
   delete_font: { browser_only: false, changes: true },
   get_page_titles: { browser_only: false, changes: false },
+  list_backlinks: { browser_only: false, changes: false },
   create_share_link: { browser_only: false, changes: true },
   describe_sharing: { browser_only: false, changes: false },
   list_share_links: { browser_only: false, changes: false },
