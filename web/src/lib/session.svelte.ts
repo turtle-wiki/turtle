@@ -88,6 +88,7 @@ export const session = {
     member = null
     release = null
     limits = null
+    commentMails = true
     setAccountLanguage(null)
   },
   /**
