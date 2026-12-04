@@ -148,6 +148,11 @@ A link in a Page's content to another Page by its ID, shown with that Page's cur
 _Avoid_: Internal link, wiki link, reference
 _German_: Seitenlink
 
+**Backlink**:
+A Page whose content holds a Page link to another Page, as that other Page lists it under "Linked from", so a reader can follow a subject both ways. Only Pages the reader may read are listed, none in the Trash, and a Page link in a code block does not make one.
+_Avoid_: Incoming link, inbound link, reverse link, referrer
+_German_: Rückverweis
+
 **Mention**:
 A reference in a Page's content to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. Mentioning someone does not notify them.
 _Avoid_: User tag, user badge, @-link

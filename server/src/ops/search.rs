@@ -182,13 +182,15 @@ fn document(db: &Connection, page_id: &str) -> anyhow::Result<Option<PageDocumen
     }
     let access = permissions::governing_node(db, page_id)?
         .ok_or_else(|| anyhow::anyhow!("Page {page_id} is in no Area"))?;
-    let text = match state {
-        Some(state) => crate::model::plain_text(&crate::ydoc::read_state(&state)?),
-        None => String::new(),
+    let blocks = match state {
+        Some(state) => crate::ydoc::read_state(&state)?,
+        None => Vec::new(),
     };
+    let text = crate::model::plain_text(&blocks);
+    let links = crate::model::linked_pages(&blocks);
     let tags = tags::tags_of(db, page_id)?;
     let attachment_names = attachments::names_of(db, page_id)?;
-    Ok(Some(PageDocument { page_id: page_id.to_string(), area_id, access, title, text, tags, attachment_names }))
+    Ok(Some(PageDocument { page_id: page_id.to_string(), area_id, access, title, text, tags, attachment_names, links }))
 }
 
 #[cfg(test)]
