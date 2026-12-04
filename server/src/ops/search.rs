@@ -10,6 +10,7 @@ use crate::search::{Changes, Fragment, PageDocument, Pending};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
@@ -122,6 +123,8 @@ fn readable_results(
     limit: usize,
 ) -> Result<Vec<SearchResult>, super::OpError> {
     let mut results = Vec::new();
+    // The hits are mostly of a few Areas, each asked of the database once.
+    let mut areas_read: HashMap<String, Option<areas::Area>> = HashMap::new();
     for hit in hits {
         if results.len() == limit {
             break;
@@ -134,18 +137,22 @@ fn readable_results(
         if area_id.is_some_and(|area_id| area_id != page.area_id) {
             continue;
         }
-        let area = match areas::readable_area(db, principal, &page.area_id) {
-            Ok(area) => area,
-            Err(super::OpError::NotFound(_)) => continue,
-            Err(error) => return Err(error),
-        };
+        if !areas_read.contains_key(&page.area_id) {
+            let area = match areas::readable_area(db, principal, &page.area_id) {
+                Ok(area) => Some(area),
+                Err(super::OpError::NotFound(_)) => None,
+                Err(error) => return Err(error),
+            };
+            areas_read.insert(page.area_id.clone(), area);
+        }
+        let Some(area) = &areas_read[&page.area_id] else { continue };
         // Only the Folders and Pages above it that they can read are named.
         let path = super::tree::path_to(db, principal, &hit.page_id)?.into_iter().map(|entry| entry.title).collect();
         results.push(SearchResult {
             page_id: hit.page_id,
             title: page.title,
-            area_id: area.id,
-            area_name: area.name,
+            area_id: area.id.clone(),
+            area_name: area.name.clone(),
             path,
             snippet: hit.snippet,
         });
