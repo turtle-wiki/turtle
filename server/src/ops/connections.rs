@@ -9,6 +9,7 @@
 //! endpoints) is spoken by `crate::oauth`; what is decided is decided here.
 
 use super::accounts::{digest, random_hex, Nothing};
+use super::identity_provider::{stopped_tokens, StoppedTokens};
 use super::tokens::{readable_areas, VALUE_PREFIX};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use base64::Engine;
@@ -482,6 +483,10 @@ pub enum GrantRefusal {
     /// A Workspace Admin has turned connecting AI off. Nothing was used up,
     /// so the same request works once it is on again.
     TurnedOff,
+    /// The Member's Tokens are stopped until they sign in through the
+    /// Identity Provider again. Nothing was used up, so the same request
+    /// works once they have.
+    Stopped(StoppedTokens),
     Failed(OpError),
 }
 
@@ -574,6 +579,10 @@ pub fn exchange_code(core: &Core, input: CodeExchange) -> Result<IssuedAccess, G
         db.execute("DELETE FROM authorization_codes WHERE digest = ?1", [&code_digest])?;
         return Err(GrantRefusal::InvalidGrant);
     };
+    // A connection made now could not act; the app is told why instead.
+    if let Some(stopped) = stopped_tokens(core, &db, &code.member_id, now)? {
+        return Err(GrantRefusal::Stopped(stopped));
+    }
 
     let token_id = random_hex(16)?;
     // The connection's own secret is never handed out; the client holds
@@ -621,16 +630,24 @@ pub fn refresh_connection(core: &Core, input: RefreshExchange) -> Result<IssuedA
     let transaction = db.transaction()?;
     let found = transaction
         .query_row(
-            "SELECT tokens.id, tokens.client_id, refresh_tokens.used_at IS NOT NULL, members.deactivated_at IS NULL
+            "SELECT tokens.id, tokens.client_id, refresh_tokens.used_at IS NOT NULL, members.deactivated_at IS NULL, members.id
              FROM refresh_tokens
              JOIN tokens ON tokens.id = refresh_tokens.token_id
              JOIN members ON members.id = tokens.member_id
              WHERE refresh_tokens.digest = ?1",
             [digest(&input.refresh_token)],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?, row.get::<_, bool>(2)?, row.get::<_, bool>(3)?)),
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, bool>(2)?,
+                    row.get::<_, bool>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
         )
         .optional()?;
-    let Some((token_id, client_id, used, active)) = found else { return Err(GrantRefusal::InvalidGrant) };
+    let Some((token_id, client_id, used, active, member_id)) = found else { return Err(GrantRefusal::InvalidGrant) };
     // A refresh token is bound to its client; another one presenting it
     // proves nothing about who holds the connection.
     if client_id.as_deref() != Some(input.client_id.as_str()) || !active {
@@ -642,6 +659,10 @@ pub fn refresh_connection(core: &Core, input: RefreshExchange) -> Result<IssuedA
         drop(db);
         core.access_changed();
         return Err(GrantRefusal::InvalidGrant);
+    }
+    // A stopped connection keeps its refresh token for when it works again.
+    if let Some(stopped) = stopped_tokens(core, &transaction, &member_id, now)? {
+        return Err(GrantRefusal::Stopped(stopped));
     }
     transaction.execute(
         "UPDATE refresh_tokens SET used_at = ?1 WHERE digest = ?2",

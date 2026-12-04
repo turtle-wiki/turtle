@@ -103,7 +103,7 @@ async fn receive(State(mcp): State<Arc<Mcp>>, headers: HeaderMap, body: Result<S
         Ok(Ok(Some(answer))) => Json(answer).into_response(),
         // A notification or a response arrived, which gets no answer.
         Ok(Ok(None)) => StatusCode::ACCEPTED.into_response(),
-        Ok(Err(Refusal::InvalidToken)) => with_challenge(Refusal::InvalidToken.into_response(), &core, true),
+        Ok(Err(refused @ (Refusal::InvalidToken | Refusal::StoppedToken(_)))) => with_challenge(refused.into_response(), &core, true),
         Ok(Err(refused)) => refused.into_response(),
         Err(error) => error_response(OpError::Internal(error.into())),
     }
