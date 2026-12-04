@@ -754,5 +754,163 @@ mod tests {
         crate::ydoc::write(&doc, &from_markdown("We deploy on Mon."));
         assert_eq!(placed_text(&doc, &anchor, "on Monday").as_deref(), Some("on Mon"));
     }
-}
 
+    /// Follows the passages at these occurrences of `quote`, counted from 0, as Threads named after them.
+    fn following(doc: &Doc, quote: &str, occurrences: &[usize]) -> Followed {
+        let (_, found) = find(doc, quote);
+        let stored = occurrences.iter().map(|&at| {
+            let (start, end) = found[at].anchor.encode();
+            (at.to_string(), quote.to_string(), start, end)
+        });
+        let mut followed = Followed::default();
+        followed.take_in(stored.collect(), doc);
+        followed
+    }
+
+    /// Which occurrence of its quote, counted from 0, each followed passage is at now; none for one no longer in the Page.
+    fn at_occurrences(doc: &Doc, followed: &Followed) -> Vec<Option<usize>> {
+        let reading = Reading::of(doc);
+        let at = |passage: &FollowedPassage| {
+            let start = reading.flat.position(&reading.txn, &passage.anchor.start);
+            let found = reading.find(&passage.quote);
+            found.iter().position(|occurrence| passage.in_page && Some(occurrence.from) == start && reading.says(&passage.anchor, &passage.quote))
+        };
+        followed.passages().iter().map(at).collect()
+    }
+
+    #[test]
+    fn a_followed_passage_of_a_word_that_stands_several_times_keeps_its_place_through_splits_and_joins() {
+        let doc = page("Run it now. Then Run it again. And Run it later.");
+        let mut followed = following(&doc, "Run", &[1, 2]);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1), Some(2)]);
+
+        // Enter before "Then": both move into a new paragraph, made of new text.
+        split(&doc, 0, 12);
+        assert!(text(&doc, &followed.passages()[0].anchor).is_none(), "the positions alone lost it");
+        assert!(followed.look(&doc), "found at new positions");
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1), Some(2)]);
+        assert!(!followed.look(&doc), "and they hold from then on");
+
+        // Enter before "And", in the paragraph of the first and after it: only the second moves.
+        split(&doc, 1, 19);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1), Some(2)]);
+
+        // Backspace at the start of each new paragraph joins them again.
+        join(&doc, 1);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1), Some(2)]);
+        join(&doc, 1);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1), Some(2)]);
+        assert_eq!(text_of_block(&doc, 0).get_string(&doc.transact()), "Run it now. Then Run it again. And Run it later.");
+    }
+
+    #[test]
+    fn a_followed_passage_keeps_its_place_while_two_people_edit_at_once() {
+        // One presses Enter before "Then" while the other writes another "Run" at the start of the Page.
+        let edited_at_once = || {
+            let doc = page("Run it now. Then Run it again. And Run it later.");
+            let followed = following(&doc, "Run", &[1]);
+            let (splitting, typing) = (copy(&doc), copy(&doc));
+            split(&splitting, 0, 12);
+            text_of_block(&typing, 0).insert(&mut typing.transact_mut(), 0, "Run first. ");
+            (doc, followed, splitting, typing)
+        };
+        let (doc, mut followed, splitting, typing) = edited_at_once();
+        sync(&splitting, &doc);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1)]);
+        sync(&typing, &doc);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(2)], "the same place, now after one more Run");
+        assert_eq!(text_of_block(&doc, 0).get_string(&doc.transact()), "Run first. Run it now. ");
+
+        // In the other order as well.
+        let (doc, mut followed, splitting, typing) = edited_at_once();
+        sync(&typing, &doc);
+        followed.look(&doc);
+        sync(&splitting, &doc);
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(2)]);
+    }
+
+    #[test]
+    fn a_followed_passage_that_is_deleted_is_gone_though_its_word_stands_elsewhere() {
+        // Two more places say it.
+        let doc = page("Run it now. Then Run it again. And Run it later.");
+        let mut followed = following(&doc, "Run", &[1]);
+        text_of_block(&doc, 0).remove_range(&mut doc.transact_mut(), 12, 19);
+        assert_eq!(text_of_block(&doc, 0).get_string(&doc.transact()), "Run it now. And Run it later.");
+        assert!(!followed.look(&doc));
+        assert_eq!(at_occurrences(&doc, &followed), [None]);
+
+        // One more place says it: someone who had not followed the passage would take that place for it.
+        let doc = page("Run it now. Then Run it again.");
+        let mut followed = following(&doc, "Run", &[1]);
+        let anchor = find(&doc, "Run").1.remove(1).anchor;
+        text_of_block(&doc, 0).remove_range(&mut doc.transact_mut(), 12, 18);
+        assert!(matches!(place(&doc, &anchor, "Run"), Placed::Moved(_)));
+        followed.look(&doc);
+        assert_eq!(at_occurrences(&doc, &followed), [None]);
+
+        // Written again where it was, as when the deletion is undone, it is found by what stood around it.
+        text_of_block(&doc, 0).insert(&mut doc.transact_mut(), 12, "Then Run it again.");
+        assert!(followed.look(&doc));
+        assert_eq!(at_occurrences(&doc, &followed), [Some(1)]);
+    }
+
+    #[test]
+    fn a_followed_passage_whose_surroundings_stand_twice_is_gone_rather_than_at_the_wrong_place() {
+        // Sixteen times the same sentence: around the eighth "Run" stands what stands around the seventh and the ninth.
+        let doc = page(vec!["Run it."; 16].join(" ").as_str());
+        let mut followed = following(&doc, "Run", &[7]);
+        assert_eq!(at_occurrences(&doc, &followed), [Some(7)]);
+        split(&doc, 0, 8);
+        assert!(!followed.look(&doc));
+        assert_eq!(at_occurrences(&doc, &followed), [None]);
+    }
+
+    #[test]
+    fn a_followed_passage_whose_text_stood_once_is_found_wherever_it_stands_once_again() {
+        // Split before it and, in the same change, new text right before it.
+        let doc = page("We deploy on Monday after the review.");
+        let mut followed = following(&doc, "Monday after the review", &[0]);
+        let editor = copy(&doc);
+        split(&editor, 0, 13);
+        text_of_block(&editor, 1).insert(&mut editor.transact_mut(), 0, "next ");
+        sync(&editor, &doc);
+        assert!(followed.look(&doc));
+        assert_eq!(text(&doc, &followed.passages()[0].anchor).as_deref(), Some("Monday after the review"));
+    }
+
+    #[test]
+    fn a_followed_passage_split_through_its_middle_is_found_from_the_end_that_is_left() {
+        let doc = page("Run it now. Then Run it again.");
+        let mut followed = following(&doc, "Run it", &[1]);
+        // Enter between "Run" and "it": its start keeps its position, its end is lost.
+        split(&doc, 0, 21);
+        assert_eq!(text(&doc, &followed.passages()[0].anchor).as_deref(), Some("Run"));
+        assert!(followed.look(&doc));
+        assert_eq!(text(&doc, &followed.passages()[0].anchor).as_deref(), Some("Run \nit"));
+    }
+
+    #[test]
+    fn positions_found_again_are_unsaved_until_they_are_stored() {
+        let doc = page("Run it now. Then Run it again.");
+        let mut followed = following(&doc, "Run", &[1]);
+        assert!(followed.unsaved().is_empty());
+        split(&doc, 0, 12);
+        followed.look(&doc);
+        let unsaved = followed.unsaved();
+        let (start, end) = followed.passages()[0].anchor.encode();
+        assert_eq!(unsaved, [("1".to_string(), start.clone(), end)]);
+        followed.saved("1", &start);
+        assert!(followed.unsaved().is_empty());
+
+        // A Thread that is no longer stored is no longer followed, and a new one is.
+        let (other_start, other_end) = find(&doc, "now").1.remove(0).anchor.encode();
+        followed.take_in(vec![("now".into(), "now".into(), other_start, other_end)], &doc);
+        assert_eq!(followed.passages().iter().map(|passage| passage.thread_id.as_str()).collect::<Vec<_>>(), ["now"]);
+    }
+}

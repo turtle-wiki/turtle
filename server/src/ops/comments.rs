@@ -1610,6 +1610,88 @@ mod tests {
     }
 
     #[test]
+    fn a_passage_of_a_word_that_stands_several_times_keeps_its_place_when_its_paragraph_is_split_and_joined_in_the_editor() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{GetString, ReadTxn, Text, Transact, XmlElementPrelim, XmlFragment, XmlOut, XmlTextPrelim};
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, "Run it now. Then Run it again. And Run it later.");
+        let open = core.live().open(&page_id).unwrap();
+        // The positions of the second "Run", as the Page says it now.
+        let second = || {
+            let (start, end) = crate::passage::find(&open.doc, "Run").1.remove(1).anchor.encode();
+            Anchor { start: BASE64.encode(start), end: BASE64.encode(end) }
+        };
+        let selected = NewComment { page_id: page_id.clone(), text: "Twice?".into(), quote: Some("Run".into()), anchor: Some(second()), ..NewComment::default() };
+        add_comment(&core, &grace, selected).unwrap();
+        // The Thread's passage as listed: whether it is in the Page, and where.
+        let passage = || {
+            let passage = listed(&core, &grace, &page_id, false).threads.remove(0).passage.unwrap();
+            assert_eq!(passage.quote, "Run");
+            (passage.in_page, passage.anchor.start, passage.anchor.end)
+        };
+        let at_second = || {
+            let Anchor { start, end } = second();
+            (true, start, end)
+        };
+        assert_eq!(passage(), at_second());
+
+        // An editor with the Page open, and what it sends as its text changes.
+        let editor = yrs::Doc::new();
+        let state = open.doc.transact().encode_state_as_update_v1(&Default::default());
+        editor.transact_mut().apply_update(yrs::Update::decode_v1(&state).unwrap()).unwrap();
+        let fragment = editor.get_or_insert_xml_fragment("default");
+        let text_of = |block: u32| {
+            let txn = editor.transact();
+            let Some(XmlOut::Element(paragraph)) = fragment.get(&txn, block) else { panic!("no paragraph") };
+            let Some(XmlOut::Text(text)) = paragraph.get(&txn, 0) else { panic!("no text") };
+            text
+        };
+        let send = || {
+            let update = editor.transact().encode_state_as_update_v1(&open.doc.transact().state_vector());
+            core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap();
+        };
+        let mut frames = open.frames.subscribe();
+        let mut told_to_fetch_comments = || std::iter::from_fn(|| frames.try_recv().ok()).filter(|(_, frame)| frame == &[crate::live::FRAME_COMMENTS]).count();
+
+        // Enter before "Then": the editor moves the rest into a new paragraph, made of new text.
+        {
+            let text = text_of(0);
+            let mut txn = editor.transact_mut();
+            text.remove_range(&mut txn, 12, 36);
+            let moved = fragment.insert(&mut txn, 1, XmlElementPrelim::empty("paragraph"));
+            moved.insert(&mut txn, 0, XmlTextPrelim::new("Then Run it again. And Run it later."));
+        }
+        send();
+        assert_eq!(passage(), at_second());
+        assert_eq!(told_to_fetch_comments(), 1, "the editors fetch the new positions");
+
+        // The new positions are stored with the content, so they are there when the Page is opened anew.
+        let stored = || -> (Vec<u8>, Vec<u8>) {
+            core.db().query_row("SELECT passage_start, passage_end FROM comment_threads", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap()
+        };
+        assert_ne!(BASE64.encode(stored().0), second().start);
+        core.save_changed_pages().unwrap();
+        assert_eq!((BASE64.encode(stored().0), BASE64.encode(stored().1)), (second().start, second().end));
+
+        // Backspace at the start of the new paragraph: its text is made anew at the end of the one before.
+        {
+            let (before, joined) = (text_of(0), text_of(1));
+            let mut txn = editor.transact_mut();
+            let words = joined.get_string(&txn);
+            before.insert(&mut txn, 12, &words);
+            fragment.remove_range(&mut txn, 1, 1);
+        }
+        send();
+        assert_eq!(passage(), at_second());
+
+        // Deleted with the sentence it is in, it is no longer in the Page, though "Run" still stands twice.
+        text_of(0).remove_range(&mut editor.transact_mut(), 12, 19);
+        send();
+        assert_eq!(get_page_markdown(&core, &grace, OfPage { page_id: page_id.clone() }).unwrap().output.markdown, "Run it now. And Run it later.\n");
+        assert!(!passage().0);
+    }
+
+    #[test]
     fn the_editor_sends_where_the_passage_is_beside_its_quote() {
         let Engineering { core, grace, area_id, page_id } = engineering();
         let area_of = |_: &Core, _: &Principal, _: &str| area_id.clone();
