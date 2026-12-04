@@ -87,6 +87,9 @@ export type Backlink = {
   area: Area
   /** The ID of the linking Page, which opens with `get_page`. */
   id: string
+  /** Whether the link is in none of the Page's content, only in a Comment
+of an open Thread, which `list_comments` shows. */
+  only_in_comments: boolean
   title: string
 }
 
@@ -2268,7 +2271,7 @@ kept for an hour, and an import uses it up. */
     }
     output: PageTitles
   }
-  /** Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change. */
+  /** Lists the Pages that link to the given Page in their content or in a Comment, its Backlinks, in the order of their titles: each once, with its Area, and saying when the link is only in a Comment. Only Pages the caller can read are listed, and none in the Trash; a link in a code block, in a resolved Thread or in a deleted Comment does not count. The list follows the content and the Comments within a few seconds of a change. */
   list_backlinks: {
     input: {
       /** The ID of the Page that is linked to. */
