@@ -18,6 +18,12 @@ Turtle is a self-hosted wiki where people and AI agents write documentation toge
 
 ![A runbook being edited in Turtle, last changed by "Ada Example via Claude"](docs/screenshot.png)
 
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=KYHl8X5aNZo"><img src="https://img.youtube.com/vi/KYHl8X5aNZo/maxresdefault.jpg" alt="Watch the Turtle video on YouTube" width="640"></a>
+  <br>
+  <a href="https://www.youtube.com/watch?v=KYHl8X5aNZo">▶ Watch the video on YouTube</a>
+</p>
+
 ## Features
 
 - **No feature behind a paywall.** There is no enterprise edition: every feature is in this repository.
