@@ -226,6 +226,7 @@ fn table() -> Vec<Row> {
         // It leaves out the Pages the caller cannot read instead of failing; ops::links tests which.
         ("get_page_titles", |_| json!({"page_ids": ["made-up"]}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
         ("get_page_markdown", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_backlinks", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
         ("export", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // An empty ZIP: what is checked is who may import, not what.
         ("import", |f| json!({"area_id": f.area_id, "content": "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA=="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
@@ -517,7 +518,7 @@ fn a_personal_area_answers_to_its_member_alone() {
 
 /// Operations someone reading a Public Turtle may call, which reach beyond
 /// one Area or Subtree, and so are refused through a Share Link.
-const NOT_THROUGH_A_SHARE_LINK: [&str; 1] = ["list_tags"];
+const NOT_THROUGH_A_SHARE_LINK: [&str; 2] = ["list_tags", "list_backlinks"];
 
 #[test]
 fn through_a_share_link_nobody_does_more_than_read_what_it_shows() {

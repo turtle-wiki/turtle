@@ -24,7 +24,7 @@ use tantivy::{IndexReader, IndexWriter, TantivyDocument, Term};
 
 /// Changes whenever the schema or the analysis changes, so an index written
 /// by an older Turtle is rebuilt instead of read wrongly.
-const SCHEMA_VERSION: &str = "3";
+const SCHEMA_VERSION: &str = "4";
 const VERSION_FILE: &str = "turtle-search-version";
 /// Present only while no Turtle has the index open and everything was
 /// written before it closed. Without it, changes may have been lost in a
@@ -48,6 +48,8 @@ pub struct PageDocument {
     pub tags: Vec<String>,
     /// The file names of the Page's Attachments.
     pub attachment_names: Vec<String>,
+    /// The IDs of the Pages its content links to, each once.
+    pub links: Vec<String>,
 }
 
 /// What a query asks.
@@ -111,6 +113,8 @@ struct Fields {
     area_id: Field,
     access: Field,
     tags: Field,
+    /// The Pages the content links to, one value each.
+    links: Field,
     /// The title in lower case, to list Pages alphabetically.
     title_order: Field,
     title: Words,
@@ -279,6 +283,9 @@ impl Index {
         for tag in &page.tags {
             document.add_text(fields.tags, tag);
         }
+        for link in &page.links {
+            document.add_text(fields.links, link);
+        }
         document.add_text(fields.title_order, page.title.to_lowercase());
         fields.title.add(&mut document, &page.title);
         fields.text.add(&mut document, &page.text);
@@ -286,6 +293,33 @@ impl Index {
             fields.attachment_names.add(&mut document, name);
         }
         document
+    }
+
+    /// The Pages whose content links to the given Page, other than that Page
+    /// itself, among those whose `access` is one of `readable`, in the order
+    /// of their titles and at most `limit` of them.
+    pub fn linking_to(&self, page_id: &str, readable: &[String], limit: usize) -> anyhow::Result<Vec<String>> {
+        if readable.is_empty() {
+            return Ok(Vec::new());
+        }
+        let terms = readable.iter().map(|node| Term::from_field_text(self.fields.access, node));
+        let matching = BooleanQuery::new(vec![
+            (Occur::Must, term(self.fields.links, page_id)),
+            (Occur::Must, Box::new(TermSetQuery::new(terms))),
+            (Occur::MustNot, term(self.fields.page_id, page_id)),
+        ]);
+        let searcher = self.reader.searcher();
+        let ordered = TopDocs::with_limit(limit.max(1)).order_by_string_fast_field(TITLE_ORDER, Order::Asc);
+        let mut pages = Vec::new();
+        for (_, address) in searcher.search(&matching, &ordered)? {
+            let document: TantivyDocument = searcher.doc(address)?;
+            let page_id = document
+                .get_first(self.fields.page_id)
+                .and_then(|value| value.as_str())
+                .context("a search document without a Page")?;
+            pages.push(page_id.to_string());
+        }
+        Ok(pages)
     }
 
     pub fn search(&self, query: &Search) -> anyhow::Result<Vec<Hit>> {
@@ -597,6 +631,7 @@ fn schema() -> (Schema, Fields) {
         area_id: builder.add_text_field("area_id", STRING),
         access: builder.add_text_field("access", STRING),
         tags: builder.add_text_field("tags", STRING),
+        links: builder.add_text_field("links", STRING),
         title_order: builder.add_text_field(TITLE_ORDER, STRING | FAST),
         title,
         text: body,

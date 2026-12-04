@@ -9,6 +9,7 @@
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
+  import { createAndShow, renameAndShow, trashAndLeave } from '../lib/entryActions'
   import { canManageAccess, copyLink, entryMenuItems, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { exportToFile } from '../lib/exporting'
@@ -17,11 +18,7 @@
   import { menuKeys, openMenu } from '../lib/menu'
   import { navigation } from '../lib/navigation.svelte'
   import type { Area, Entry, Kind } from '../lib/operations.gen'
-  import { router } from '../lib/router.svelte'
-  import { areaAddress, pageAddress } from '../lib/routes'
   import { reportFailure } from '../lib/toasts'
-  import { createEntry, findEntry, renameEntry } from '../lib/tree'
-  import { moveToTrash } from '../lib/trash'
   import { collapsed } from '../lib/ui.svelte'
   import AccessDialog from './AccessDialog.svelte'
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
@@ -113,7 +110,7 @@
       return
     }
     if (item === 'trash') {
-      void trash(target.entry, target.area)
+      void trashAndLeave(target.entry, target.area)
       return
     }
     dialogPurpose = item
@@ -124,17 +121,8 @@
     if (!target) return
     const { entry, area } = target
     const { kind } = shownDialog
-    let created: Entry | null = null
-    if (kind) created = await createEntry(kind, { area_id: area.id, parent_id: entry.id, title })
-    else await renameEntry(entry, title)
-    // The new Entry is shown where it went.
-    if (created) collapsed.delete(entry.id)
-    try {
-      await navigation.loadTree(area.id)
-    } catch (caught) {
-      reportFailure(caught, t('common.tree_not_reloaded'))
-    }
-    if (created?.kind === 'page') router.navigate(pageAddress(created.id, created.title))
+    if (kind) await createAndShow(kind, area, entry, title)
+    else await renameAndShow(entry, area, title)
   }
 
   /** Imports a ZIP the person chooses beneath an Entry, of Markdown files or of a Confluence space, and shows it there. */
@@ -155,25 +143,6 @@
     } catch (caught) {
       reportFailure(caught, t('entry_menu.import_tree_not_reloaded'))
     }
-  }
-
-  /** Moves an Entry to the Trash; a Page on the screen that went with it gives way to its Area. */
-  async function trash(entry: Entry, area: Area) {
-    const route = router.route
-    const onScreen = route.screen === 'page' && (route.id === entry.id || findEntry(entry.children, route.id) !== undefined)
-    try {
-      await moveToTrash(entry, area, async () => {
-        try {
-          await navigation.loadTree(area.id)
-        } catch (caught) {
-          reportFailure(caught, t('entry_menu.area_tree_not_reloaded'))
-        }
-      })
-    } catch (caught) {
-      reportFailure(caught, t('entry_menu.not_trashed', { title: entry.title }))
-      return
-    }
-    if (onScreen) router.navigate(areaAddress(area.id, area.name))
   }
 </script>
 

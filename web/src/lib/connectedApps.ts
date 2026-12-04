@@ -1,5 +1,6 @@
 import { ask, type Question } from './confirm.svelte'
 import { t, type MessageKey } from './i18n.svelte'
+import { areaName } from './areaName'
 import type { MembersToken, TokenOwner, TokenSummary } from './operations.gen'
 import { OperationError } from './ops'
 import { exactTime } from './time'
@@ -25,7 +26,7 @@ export function byMember(entries: MembersToken[]): MembersApps[] {
 export function access(token: TokenSummary, now: number, everywhere: MessageKey = 'connected_apps.all_your_areas'): string {
   const reach = token.areas
     ? t('connected_apps.only_areas', {
-        areas: token.areas.map(area => area.name).join(', ') || t('connected_apps.areas_no_longer_readable'),
+        areas: token.areas.map(area => areaName(area)).join(', ') || t('connected_apps.areas_no_longer_readable'),
       })
     : t(everywhere)
   const parts = [t(token.read_only ? 'connected_apps.read_only' : 'connected_apps.read_and_write'), reach]

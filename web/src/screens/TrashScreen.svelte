@@ -5,6 +5,7 @@
    * it is restored, or deleted for good, only as a whole.
    */
   import { untrack } from 'svelte'
+  import { areaName } from '../lib/areaName'
   import { SvelteSet } from 'svelte/reactivity'
   import { toast } from 'svelte-sonner'
   import Icon from '../components/Icon.svelte'
@@ -53,7 +54,7 @@
   void load()
 
   $effect(() => {
-    if (area) document.title = t('document.title', { screen: t('trash_screen.title', { area: area.name }) })
+    if (area) document.title = t('document.title', { screen: t('trash_screen.title', { area: areaName(area) }) })
   })
 
   $effect(() => {
@@ -78,7 +79,7 @@
       const restored = await call('restore_from_trash', { id: entry.id })
       await changed()
       const said = restored.to_top
-        ? t('trash_screen.restored_to_top', { title: restored.title, area: area?.name ?? '' })
+        ? t('trash_screen.restored_to_top', { title: restored.title, area: area ? areaName(area) : '' })
         : t('trash_screen.restored', { title: restored.title })
       const address = restored.kind === 'page' ? pageAddress(restored.id, restored.title) : null
       toast(said, address ? { action: { label: t('trash_screen.open'), onClick: () => router.navigate(address) } } : undefined)
@@ -137,12 +138,12 @@
       <p class="sub">{t('trash_screen.not_loaded')}</p>
     {:else if area}
       {@const toArea = areaAddress(area.id, area.name)}
-      <a class="crumb" href={toArea} onclick={event => router.follow(event, toArea)}>{area.name}</a>
+      <a class="crumb" href={toArea} onclick={event => router.follow(event, toArea)}>{areaName(area)}</a>
       <h1>{t('trash_screen.heading')}</h1>
-      <p class="sub">{t('trash_screen.intro', { area: area.name })}</p>
+      <p class="sub">{t('trash_screen.intro', { area: areaName(area) })}</p>
 
       {#if entries.length > 0}
-        <ul class="entries" aria-label={t('trash_screen.deleted_from', { area: area.name })}>
+        <ul class="entries" aria-label={t('trash_screen.deleted_from', { area: areaName(area) })}>
           {#each entries as entry (entry.id)}
             {@const open = unfolded.has(entry.id)}
             {@const count = entry.entries_beneath}
@@ -163,7 +164,7 @@
                 <span class="what">
                   <span class="title">{entry.title}</span>
                   <span class="meta">
-                    {whereItWas(entry, area.name)}
+                    {whereItWas(entry, areaName(area))}
                     · {deletedBy(entry.deleted_by)},
                     <time datetime={new Date(entry.deleted_at * 1000).toISOString()} title={exactTime(entry.deleted_at)}>{relativeTime(entry.deleted_at, now)}</time>
                     {#if count > 0}· {t('trash_screen.beneath', { count })}{/if}
@@ -187,7 +188,7 @@
           {/each}
         </ul>
       {:else}
-        <div class="empty"><p>{t('trash_screen.empty', { area: area.name })}</p></div>
+        <div class="empty"><p>{t('trash_screen.empty', { area: areaName(area) })}</p></div>
       {/if}
     {/if}
   </main>

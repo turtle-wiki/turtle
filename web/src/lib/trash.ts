@@ -3,6 +3,7 @@
  * a toast that offers to undo it.
  */
 import { toast } from 'svelte-sonner'
+import { areaName } from './areaName'
 import { t } from './i18n.svelte'
 import { call } from './ops'
 import type { Area, Author, Entry, TrashEntry } from './operations.gen'
@@ -51,7 +52,7 @@ export async function moveToTrash(entry: Entry, area: Area, changed: () => void 
           await call('restore_from_trash', { id: entry.id })
           await changed()
         } catch {
-          toast.error(t('trash.not_restored_here', { title: entry.title, area: area.name }))
+          toast.error(t('trash.not_restored_here', { title: entry.title, area: areaName(area) }))
         }
       },
     },

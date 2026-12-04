@@ -99,7 +99,7 @@
       <div class="col prose">
         <h2 id="short-answer">Short answer: is Turtle a good Outline alternative?</h2>
         <p>Yes, if you want an open-source licence and a wiki you can host without PostgreSQL, Redis or an identity provider.</p>
-        <p>No, if you need comments, groups, guests or SSO today. Outline has them. Turtle is early, and its data format and API can change before 1.0.</p>
+        <p>No, if you need comments or SAML today. Outline has them. Turtle is early, and its data format and API can change before 1.0.</p>
 
         <h2 id="at-a-glance">At a glance</h2>
         <dl class="facts">
@@ -122,7 +122,7 @@
               <tr><td>MCP server</td><td>Built in, OAuth, member-scoped</td><td>Built in, OAuth or API key</td></tr>
               <tr><td>AI answers</td><td>No</td><td>Business plans</td></tr>
               <tr><td>Comments</td><td>Planned (0.6)</td><td>Yes</td></tr>
-              <tr><td>Groups, guests, page permissions</td><td>Guests and page permissions since 0.4, groups planned (0.5)</td><td>Groups in all editions, guests on paid editions</td></tr>
+              <tr><td>Groups, guests, page permissions</td><td>Guests and page permissions since 0.4, groups since 0.5</td><td>Groups in all editions, guests on paid editions</td></tr>
               <tr><td>Confluence import</td><td>Data Center and Cloud spaces</td><td>HTML export, paid editions and Cloud</td></tr>
             </tbody>
           </table>
@@ -133,7 +133,7 @@
         <h3>A licence without conditions on use</h3>
         <p>Outline's BSL allows production use but excludes offering it as a commercial document service. Turtle's AGPL-3.0 has no such clause, no paid edition and no contributor licence agreement.</p>
         <h3>Sign in with email and password</h3>
-        <p>Outline does not store passwords. Sign-in goes through an identity provider, a passkey or an emailed link that needs SMTP. In Turtle, members sign in with email and password. No Google, Microsoft or OIDC server required.</p>
+        <p>Outline does not store passwords. Sign-in goes through an identity provider, a passkey or an emailed link that needs SMTP. In Turtle, members sign in with email and password, and no Google, Microsoft or OIDC server is required. Since 0.5 they can sign in through an OIDC identity provider instead.</p>
         <h3>One binary instead of a stack</h3>
         <p>Self-hosted Outline needs PostgreSQL and Redis, with storage on disk or S3. Turtle keeps everything in SQLite plus a data directory. <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">Start it</a> with <code>docker compose up -d</code>. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">To back up</a>, stop Turtle and copy the data directory.</p>
         <figure class="shot">
@@ -150,7 +150,7 @@
           <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
         </figure>
         <h3>When Outline is the better choice</h3>
-        <p>Pick Outline if your team relies on comments, groups, guests or SAML. It is mature, available in 17 languages and has more than 20 integrations. Its Business plan adds AI question answering and an audit log. If you want a hosted wiki today, Outline Cloud is ready and Turtle's is not.</p>
+        <p>Pick Outline if your team relies on comments or SAML. It is mature, available in 17 languages and has more than 20 integrations. Its Business plan adds AI question answering and an audit log. If you want a hosted wiki today, Outline Cloud is ready and Turtle's is not.</p>
 
         <h2 id="answered">Turtle vs Outline, answered</h2>
         <h3>Is Outline open source?</h3>
