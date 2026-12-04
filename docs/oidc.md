@@ -57,11 +57,22 @@ It can be turned off only in a session that was itself started through the provi
 
 A session started through the provider lasts 7 days, rather than 30 for a password. After that the person goes through the provider again, usually without typing anything. Signing out of Turtle does not sign out of the provider.
 
-Tokens and connected apps belong to the account, however its owner signs in. They keep working until the account is deactivated in Turtle.
+Tokens and connected apps belong to the account, however its owner signs in. They keep working until the account is deactivated in Turtle, unless the Workspace makes them need a recent sign-in.
+
+### Tokens that need a recent sign-in
+
+Under **Settings › Members › Signing in**, a Workspace Admin can set after how many days without a sign-in through the provider a Member's Tokens and connected apps stop, from 1 to 3650. Nothing is set at first, and then they never stop.
+
+- A stopped Token or connected app is refused, through the HTTP API and MCP, with a sentence that says why and what to do. A connected app cannot renew its access meanwhile. Nothing is revoked: everything works again as soon as the Member signs in to Turtle through the provider, and signing in with a password does not bring it back.
+- The Member sees it on their **Connected apps** page, with a button to sign in; a Workspace Admin sees it under **All connected apps**.
+- It holds for Members who have signed in through the provider. Guests, Members who never signed in through it and standalone Agents are not affected.
+- Setting it stops at once the Tokens of every Member whose last sign-in through the provider is older than the days set. For someone who signed in through the provider before Turtle counted this, the time counts from the newest session they started through it that Turtle still knows, else from when their account was linked.
+- Choose the days with absences in mind: the Agents of someone on a long holiday stop too, until that person signs in again.
+- Without the `TURTLE_OIDC_*` settings nothing stops, whatever was set, and Turtle says so in its log at start.
 
 ## When someone leaves the organisation
 
-The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in through it again, nor with a password while password sign-in for Members is off. A session they already have keeps going: up to 7 days if they started it through the provider, up to 30 if they started it with a password. Their Tokens and connected apps keep working. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
+The provider cannot tell Turtle that it disabled someone. Once the provider has disabled them they cannot sign in through it again, nor with a password while password sign-in for Members is off. A session they already have keeps going: up to 7 days if they started it through the provider, up to 30 if they started it with a password. Their Tokens and connected apps keep working, unless the Workspace has set [after how many days without a sign-in they stop](#tokens-that-need-a-recent-sign-in): then they stop by themselves when that time is up. To end all of it at once, deactivate them in Turtle under **Settings › Members**.
 
 ## Groups from the Identity Provider
 
@@ -82,7 +93,7 @@ Then a Workspace Admin opens **Groups**, creates the Groups that matter for the 
 
 ### What it cannot do
 
-- A change at the provider reaches Turtle only when the person next signs in through it: at the latest when their session ends, after 7 days. Someone who never signs in again keeps their Groups, and with them what their Tokens reach, until a Workspace Admin deactivates them under **Settings › Members**.
+- A change at the provider reaches Turtle only when the person next signs in through it: at the latest when their session ends, after 7 days. Someone who never signs in again keeps their Groups, and with them what their Tokens reach, until a Workspace Admin deactivates them under **Settings › Members**. Where [Tokens need a recent sign-in](#tokens-that-need-a-recent-sign-in), their Tokens stop after the days set, so no Token acts on Groups older than that.
 - Turtle never asks the provider about anyone outside a sign-in.
 - Google sends no groups in its ID tokens, so with Google every Group is filled by hand.
 

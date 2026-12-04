@@ -97,7 +97,7 @@
   "error.members_sign_identity_provider_here_not": "Mitglieder melden sich hier über den Identitätsanbieter an, nicht mit einem Passwort.",
   "error.name_either_member_standalone_agent_not": "Entweder ein Mitglied oder einen eigenständigen Agenten angeben, nicht beides.",
   "error.no_identity_provider_set_up_members": "Es ist kein Identitätsanbieter eingerichtet, daher können sich Mitglieder nur mit einem Passwort anmelden.",
-  "error.no_identity_provider_set_up_tokens": "Es ist kein Identitätsanbieter eingerichtet. Niemand könnte sich also über einen anmelden, damit die eigenen Token weiter funktionieren.",
+  "error.no_identity_provider_set_up_tokens": "Es ist kein Identitätsanbieter eingerichtet. Niemand könnte sich also über einen anmelden, damit die eigenen Tokens weiter funktionieren.",
   "error.no_section_headed_headings_are": "Kein Abschnitt hat die Überschrift „{heading}“. Die Überschriften sind: {headings}.",
   "error.no_section_headed_page_has_no": "Kein Abschnitt hat die Überschrift „{heading}“. Diese Seite hat keine Überschriften.",
   "error.no_such_comment_page": "Diesen Kommentar gibt es auf dieser Seite nicht.",
