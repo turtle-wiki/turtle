@@ -1756,6 +1756,33 @@ mod tests {
     }
 
     #[test]
+    fn a_placeholder_is_kept_as_written_and_tells_what_fills_it() {
+        use crate::model::{placeholder, Fill, Placeholder};
+        let markdown = "# On :placeholder[Today's date]{fill=date}\n\n| By |\n| --- |\n| :placeholder[Your \\[full\\] name]{fill=creator} |\n\n- :placeholder[Later]{fill=tomorrow} and :placeholder{fill=date}\n";
+
+        let blocks = from_markdown(markdown);
+
+        assert_eq!(to_markdown(&blocks), markdown);
+        assert_round_trip(blocks.clone());
+        assert_eq!(blocks[0], Block::Heading { level: 1, content: vec![text("On "), unknown(":placeholder[Today's date]{fill=date}")] });
+        let read = |source: &str| placeholder(source);
+        assert_eq!(read(":placeholder[Today's date]{fill=date}"), Some(Placeholder { label: "Today's date".into(), fill: Some(Fill::Date) }));
+        assert_eq!(
+            read(":placeholder[Your \\[full\\] name]{fill=creator}"),
+            Some(Placeholder { label: "Your [full] name".into(), fill: Some(Fill::Creator) })
+        );
+        // One whose fill Turtle does not know is a placeholder that is never filled in.
+        assert_eq!(read(":placeholder[Later]{fill=tomorrow}"), Some(Placeholder { label: "Later".into(), fill: None }));
+        assert_eq!(read(":placeholder{fill=date}"), Some(Placeholder { label: String::new(), fill: Some(Fill::Date) }));
+        assert_eq!(read(":placeholder[a [b] c]{fill='date'}"), Some(Placeholder { label: "a [b] c".into(), fill: Some(Fill::Date) }));
+        assert_eq!(read(":placeholder[x]{note=\"a fill=date\"}"), Some(Placeholder { label: "x".into(), fill: None }));
+        // Another's directive of the same name, or more than one directive, is none.
+        assert_eq!(read(":acme.placeholder[x]{fill=date}"), None);
+        assert_eq!(read(":placeholder[x]{fill=date} and more"), None);
+        assert_eq!(read(":status[x]{color=green}"), None);
+    }
+
+    #[test]
     fn an_unknown_block_directive_is_kept_byte_for_byte() {
         let board = ":::acme.board{columns=\"To do,Done\"}\n- [ ] *odd*   spacing\n\n```\n:::\n```\n::::acme.lane\n::::\n:::";
         let markdown = format!("Intro\n\n{board}\n\n:::chart\n:::\n\nAfter :acme.demo[hi]{{x=1}}.\n");

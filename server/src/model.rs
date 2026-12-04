@@ -103,6 +103,50 @@ pub fn status_directive(text: &str, color: StatusColor) -> Directive {
     }
 }
 
+/// The name of the directive a placeholder is written as, and its
+/// attribute naming what fills it in.
+const PLACEHOLDER: &str = "placeholder";
+const PLACEHOLDER_FILL: &str = "fill";
+
+/// A placeholder: a mark in a Template's content that becomes plain text
+/// when a Page is made from the Template, written
+/// `:placeholder[Today's date]{fill=date}`. In content it is kept as the
+/// directive it is written as, like one Turtle does not know (ADR-0013), so
+/// it stays exactly as written through Markdown, an Export and an import,
+/// and in a Turtle from before placeholders.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placeholder {
+    /// What it shows in the Template, such as "Today's date".
+    pub label: String,
+    /// What fills it in; `None` for one this Turtle does not know, which
+    /// stays a placeholder.
+    pub fill: Option<Fill>,
+}
+
+/// What a placeholder is filled in with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fill {
+    /// The day the Page is made, written out: `fill=date`.
+    Date,
+    /// The name of whoever makes the Page: `fill=creator`.
+    Creator,
+}
+
+/// The placeholder a directive in running text is, if it is one. Its name is
+/// bare and reserved, so a namespaced `acme.placeholder` is not one.
+pub fn placeholder(source: &str) -> Option<Placeholder> {
+    let (directive, len) = directive::inline_at(source)?;
+    if len != source.len() || directive.name != PLACEHOLDER {
+        return None;
+    }
+    let fill = directive.attributes.iter().find(|(key, _)| key == PLACEHOLDER_FILL).and_then(|(_, fill)| match fill.as_str() {
+        "date" => Some(Fill::Date),
+        "creator" => Some(Fill::Creator),
+        _ => None,
+    });
+    Some(Placeholder { label: directive.label.unwrap_or_default(), fill })
+}
+
 /// How a Page link is written as a link address: `turtle:` and the Page's ID.
 pub const PAGE_ADDRESS_SCHEME: &str = "turtle:";
 
