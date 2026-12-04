@@ -48,7 +48,7 @@
               </time>
             </span>
             {#if thread.quote != null}
-              <q class="quote" aria-label={t('comments.quote_label')}>{thread.quote}</q>
+              <q class="quote">{thread.quote}</q>
             {/if}
             <span class="said">
               <span class="author" class:agent={thread.comment.author != null && thread.comment.author.kind !== 'member'}>
