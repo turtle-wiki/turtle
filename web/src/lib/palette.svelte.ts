@@ -468,6 +468,8 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       if (event.key === 'Escape') {
         if (!step) return false
         event.preventDefault()
+        // An answer being run is not taken back: stepping back now would let it finish in a step it no longer belongs to.
+        if (busy) return true
         const before = answered.pop()
         if (before) {
           error = null

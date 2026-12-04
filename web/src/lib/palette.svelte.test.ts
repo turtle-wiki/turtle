@@ -157,3 +157,22 @@ test('stepping back from a PDF Export that was refused takes the refusal away', 
   expect(searching.palette.error).toBeNull()
   expect(searching.palette.step?.label).toBe('PDF Style')
 })
+
+test('Escape while a PDF Export is being made does not step back from it', async () => {
+  let finish = () => {}
+  exportPdfToFile.mockReturnValueOnce(new Promise<void>(resolve => (finish = resolve)))
+  await searching.take('>pdf')
+  await searching.take('letter')
+  searching.type('Third quarter')
+  searching.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+  expect(searching.palette.busy).toBe(true)
+
+  expect(searching.palette.keydown({ key: 'Escape', preventDefault() {} } as KeyboardEvent)).toBe(true)
+  expect(searching.palette.step?.kind).toBe('text')
+  expect(searching.value).toBe('Third quarter')
+
+  finish()
+  await vi.waitFor(() => expect(searching.palette.busy).toBe(false))
+  expect(searching.palette.active).toBe(false)
+  expect(searching.finished).toHaveBeenCalledOnce()
+})
