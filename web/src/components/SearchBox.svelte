@@ -5,6 +5,7 @@
    * results widens it to every Area. ⌘K or / brings the focus here.
    */
   import { shortcut } from '../lib/format'
+  import { areaName } from '../lib/areaName'
   import { t } from '../lib/i18n.svelte'
   import { liveSearch } from '../lib/liveSearch.svelte'
   import type { Area } from '../lib/operations.gen'
@@ -98,7 +99,7 @@
       {#if area}
         <div class="scope" role="group" aria-label={t('search_box.scope_label')}>
           <button type="button" aria-pressed={!everywhere} onclick={() => widen(false)}>
-            <span class="scope-name">{area.name}</span>
+            <span class="scope-name">{areaName(area)}</span>
           </button>
           <button type="button" aria-pressed={everywhere} onclick={() => widen(true)}>{t('search_box.every_area')}</button>
         </div>

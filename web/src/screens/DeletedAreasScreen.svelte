@@ -4,6 +4,7 @@
    * reach of its own Admins, so this is the one place it is restored from.
    */
   import { t, type MessageKey } from '../lib/i18n.svelte'
+  import { areaName } from '../lib/areaName'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { DeletedArea } from '../lib/operations.gen'
@@ -63,7 +64,7 @@
         {#each areas as area (area.id)}
           <li>
             <div class="item">
-              <span class="item-name">{area.name}</span>
+              <span class="item-name">{areaName(area)}</span>
               <small class="hint">
                 {deletedBy(area.deleted_by)},
                 <time datetime={new Date(area.deleted_at * 1000).toISOString()} title={exactTime(area.deleted_at)}>{relativeTime(area.deleted_at, now)}</time>

@@ -6,6 +6,7 @@
    * the connection's state is the only signal about saving.
    */
   import type { Editor as TipTap } from '@tiptap/core'
+  import { areaName } from '../lib/areaName'
   import { onDestroy, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import * as Y from 'yjs'
@@ -194,7 +195,7 @@
 <article class="page">
   <header class="bar">
     <nav class="path" aria-label={t('page_view.path_label')}>
-      <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{page.area.name}</a>
+      <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{areaName(page.area)}</a>
       {#each page.path as entry (entry.id)}
         <span class="separator" aria-hidden="true">/</span>
         {#if entry.kind === 'page'}
