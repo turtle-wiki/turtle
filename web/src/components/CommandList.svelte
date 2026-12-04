@@ -69,7 +69,7 @@
               onclick={option.choose}
             >
               <span class="name">{option.name}</span>
-              {#if option.detail}<span class="detail">{option.detail}</span>{/if}
+              {#if option.detail}<span class="about">{option.detail}</span>{/if}
             </div>
           {/each}
         </div>
@@ -115,14 +115,20 @@
     background: var(--color-hover);
   }
 
+  /* A long name, such as the beginning of a Thread, gives way before it pushes the detail out of the list. */
   .name {
-    flex: none;
+    overflow: hidden;
+    min-width: 0;
     color: var(--color-text);
     font-size: var(--text-m);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .detail {
+  /* Not "detail": base.css gives a .detail in a .list the frame of what opens under a row. */
+  .about {
     overflow: hidden;
+    min-width: 20%;
     color: var(--color-muted);
     font-size: var(--text-s);
     text-overflow: ellipsis;
