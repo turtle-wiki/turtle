@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { groupTemplates, setTemplate, templatesFor } from './templates'
+import { groupTemplates, setDefaultTemplate, setTemplate, startsFrom, templatesFor } from './templates'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -9,8 +9,8 @@ function answering(status: number, body: unknown) {
   return fetch
 }
 
-const runbook = { id: 't1', title: 'Runbook', template: 'area' as const, area_id: 'a1', area_name: 'Engineering' }
-const record = { id: 't2', title: 'Decision record', template: 'workspace' as const, area_id: 'a2', area_name: 'Handbook' }
+const runbook = { id: 't1', title: 'Runbook', template: 'area' as const, area_id: 'a1', area_name: 'Engineering', is_default: false }
+const record = { id: 't2', title: 'Decision record', template: 'workspace' as const, area_id: 'a2', area_name: 'Handbook', is_default: false }
 
 test('the Templates an Area offers are listed for it', async () => {
   const fetch = answering(200, { templates: [runbook, record] })
@@ -35,4 +35,20 @@ test('stopping a Page being a Template sends null', async () => {
   await setTemplate('p1', null)
 
   expect(fetch).toHaveBeenCalledWith('/api/set_template', expect.objectContaining({ body: JSON.stringify({ page_id: 'p1', template: null }) }))
+})
+
+test('a new Page starts from the Area’s default Template, and empty where there is none', () => {
+  expect(startsFrom([runbook, { ...record, is_default: true }])).toBe('t2')
+  expect(startsFrom([runbook, record])).toBe('')
+  expect(startsFrom([])).toBe('')
+})
+
+test('choosing no default Template for an Area sends null', async () => {
+  const fetch = answering(200, { id: 'a1' })
+
+  await setDefaultTemplate('a1', 't1')
+  await setDefaultTemplate('a1', null)
+
+  expect(fetch).toHaveBeenCalledWith('/api/set_default_template', expect.objectContaining({ body: JSON.stringify({ area_id: 'a1', template_id: 't1' }) }))
+  expect(fetch).toHaveBeenLastCalledWith('/api/set_default_template', expect.objectContaining({ body: JSON.stringify({ area_id: 'a1', template_id: null }) }))
 })

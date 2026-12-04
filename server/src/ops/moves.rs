@@ -430,7 +430,7 @@ mod tests {
         let engineering = area(&core, &grace, "Engineering");
         let notes = page(&core, &grace, &engineering, None, "Notes");
         let ken = member(&core, "Ken", false);
-        let kens = Area { id: personal_area(&core, &ken), name: String::new(), role: Role::Admin, personal: true, partial: false };
+        let kens = Area { id: personal_area(&core, &ken), name: String::new(), role: Role::Admin, personal: true, partial: false, default_template_id: None };
 
         let refused = moving(&core, &grace, &notes, to(&kens, None, None)).unwrap_err();
         assert_eq!(refused.kind(), "not_found");
