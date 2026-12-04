@@ -12,6 +12,17 @@ test('a placeholder whose fill Turtle does not know is still one, and never fill
   expect(placeholderOf(':placeholder[Later]{fill=tomorrow}')).toEqual({ label: 'Later', fill: null })
   expect(placeholderOf(':placeholder[Someone]')).toEqual({ label: 'Someone', fill: null })
   expect(placeholderOf(':placeholder[x]{refill=date}')).toEqual({ label: 'x', fill: null })
+  expect(placeholderOf(':placeholder[x]{note="a fill=date"}')).toEqual({ label: 'x', fill: null })
+})
+
+test('a placeholder is read as the server reads it, which fills it in', () => {
+  expect(placeholderOf(":placeholder[x]{fill='date'}")).toEqual({ label: 'x', fill: 'date' })
+  expect(placeholderOf(':placeholder[a [b] c]{fill=date}')).toEqual({ label: 'a [b] c', fill: 'date' })
+  expect(placeholderOf(':placeholder[x]{.note fill=creator}')).toBeNull()
+  expect(placeholderOf(':placeholder[x]{bare fill=creator}')).toEqual({ label: 'x', fill: 'creator' })
+  expect(placeholderOf(':placeholder[x\\y \\a]')).toEqual({ label: 'x\\y \\a', fill: null })
+  expect(placeholderOf(':placeholder[x]{fill=}')).toBeNull()
+  expect(placeholderOf(':placeholder[x]{fill=date')).toBeNull()
 })
 
 test('another directive is no placeholder', () => {

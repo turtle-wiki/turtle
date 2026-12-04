@@ -1774,6 +1774,8 @@ mod tests {
         // One whose fill Turtle does not know is a placeholder that is never filled in.
         assert_eq!(read(":placeholder[Later]{fill=tomorrow}"), Some(Placeholder { label: "Later".into(), fill: None }));
         assert_eq!(read(":placeholder{fill=date}"), Some(Placeholder { label: String::new(), fill: Some(Fill::Date) }));
+        assert_eq!(read(":placeholder[a [b] c]{fill='date'}"), Some(Placeholder { label: "a [b] c".into(), fill: Some(Fill::Date) }));
+        assert_eq!(read(":placeholder[x]{note=\"a fill=date\"}"), Some(Placeholder { label: "x".into(), fill: None }));
         // Another's directive of the same name, or more than one directive, is none.
         assert_eq!(read(":acme.placeholder[x]{fill=date}"), None);
         assert_eq!(read(":placeholder[x]{fill=date} and more"), None);
