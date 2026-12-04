@@ -3,7 +3,7 @@
 //! after its title, and frontmatter keeps what a later import needs.
 
 use super::tree::{self, Entry, Kind};
-use super::{areas, attachments, links, tags};
+use super::{areas, attachments, comment_file, links, tags};
 use crate::model::{Block, Inline, Marks};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use anyhow::Context;
@@ -18,7 +18,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "export",
-            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, and a Page's Tags. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Needs the Read Role.",
+            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, and a Page's Tags. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
             export,
         )
         .changes = false;
@@ -30,6 +30,12 @@ pub struct ToExport {
     /// The Page or Folder whose Subtree to export; the whole Area if absent.
     #[serde(default)]
     pub entry_id: Option<String>,
+    /// Whether to include the Comments on the Pages: the Threads with their
+    /// replies, who wrote them and when. An Export is often handed to
+    /// others, and Comments are what a team said among itself, so they are
+    /// left out when this is.
+    #[serde(default)]
+    pub comments: bool,
 }
 
 /// A ZIP of Markdown files.
@@ -50,7 +56,7 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
         let db = core.db();
         let (name, readable) = readable_subtree(&db, principal, &input.area_id, input.entry_id.as_deref())?;
         let mut placed = Vec::new();
-        place(&db, &readable, &[], &mut Names::default(), &mut placed)?;
+        place(&db, &readable, &[], &mut Names::default(), input.comments, &mut placed)?;
         (name, placed)
     };
     let addresses = Addresses::of(&placed);
@@ -78,6 +84,17 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
             };
             zip.start_file(attachment.path.join("/"), options).context("adding a file")?;
             zip.write_all(&content).context("writing a file")?;
+        }
+        if entry.comments {
+            // Seen from the Page's directory, where the file is.
+            let mut from = entry.within.clone();
+            from.push(entry.name.clone());
+            let point = |blocks: &mut [Block]| point_into_export(blocks, &from, &addresses);
+            // None when its last Thread went since the tree was read.
+            if let Some(comments) = comment_file::exported(core, principal, &entry.id, &point)? {
+                zip.start_file(format!("{}{}", entry.directory(), comment_file::FILE_NAME), options).context("adding a file")?;
+                zip.write_all(comments.as_bytes()).context("writing a file")?;
+            }
         }
     }
     let zip = zip.finish().context("finishing the ZIP")?.into_inner();
@@ -130,6 +147,8 @@ struct Placed {
     has_directory: bool,
     /// A Page's Attachments, which are in its directory.
     attachments: Vec<PlacedAttachment>,
+    /// Whether the Page's Comments go into its directory: they were asked for and it has some.
+    comments: bool,
 }
 
 struct PlacedAttachment {
@@ -162,7 +181,7 @@ fn path(within: &[String], name: &str) -> String {
 
 /// Gives each of these siblings, and everything beneath them, its place in
 /// the directory `within`, in which `names` are taken.
-fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Names, out: &mut Vec<Placed>) -> Result<(), OpError> {
+fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Names, with_comments: bool, out: &mut Vec<Placed>) -> Result<(), OpError> {
     for (index, entry) in entries.iter().enumerate() {
         // Every Entry is a file, and a directory of the same name holds what is beneath it.
         let name = names.claim(&file_name_of(&entry.title), &["", ".md"]);
@@ -170,6 +189,9 @@ fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Name
             Kind::Page => attachments::stored_of(db, &entry.id)?,
             Kind::Folder => Vec::new(),
         };
+        let comments = with_comments
+            && entry.kind == Kind::Page
+            && db.query_row("SELECT EXISTS (SELECT 1 FROM comment_threads WHERE page_id = ?1)", [&entry.id], |row| row.get(0))?;
         let mut beneath = within.to_vec();
         beneath.push(name.clone());
         let at = out.len();
@@ -181,8 +203,9 @@ fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Name
             name,
             position: index + 1,
             tags: tags::tags_of(db, &entry.id)?,
-            has_directory: entry.kind == Kind::Folder || !entry.children.is_empty() || !attachments.is_empty(),
+            has_directory: entry.kind == Kind::Folder || !entry.children.is_empty() || !attachments.is_empty() || comments,
             attachments: Vec::new(),
+            comments,
         });
         let mut names_beneath = Names::default();
         // Attachments have a directory of their own, so an import tells
@@ -190,7 +213,11 @@ fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Name
         if entry.kind == Kind::Page {
             names_beneath.claim(ATTACHMENTS, &[""]);
         }
-        place(db, &entry.children, &beneath, &mut names_beneath, out)?;
+        // So do its Comments' file, where an Export holds Comments.
+        if comments {
+            names_beneath.claim(comment_file::FILE_NAME, &[""]);
+        }
+        place(db, &entry.children, &beneath, &mut names_beneath, with_comments, out)?;
         let mut attachment_names = Names::default();
         out[at].attachments = attachments
             .into_iter()
@@ -429,7 +456,7 @@ mod tests {
     }
 
     fn export_area(core: &Core, reader: &Principal, area_id: &str) -> BTreeMap<String, String> {
-        unzip(&export(core, reader, ToExport { area_id: area_id.into(), entry_id: None }).unwrap().output)
+        unzip(&export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments: false }).unwrap().output)
     }
 
     #[test]
@@ -622,7 +649,7 @@ mod tests {
         let markdown = format!("See [](turtle:{overview}), [](turtle:{salaries}) and [](turtle:{deploy}).");
         write(&core, &grace, &runbook, &markdown);
 
-        let exported = export(&core, &grace, ToExport { area_id: area_id.clone(), entry_id: Some(runbook) }).unwrap().output;
+        let exported = export(&core, &grace, ToExport { area_id: area_id.clone(), entry_id: Some(runbook), comments: false }).unwrap().output;
         let files = unzip(&exported);
 
         assert_eq!(exported.file_name, "Runbook.zip");
@@ -658,8 +685,8 @@ mod tests {
 
         assert_eq!(files.keys().collect::<Vec<_>>(), ["Runbook.md", "Runbook/", "Runbook/Rotation.md"]);
         assert!(files["Runbook.md"].ends_with(&format!("\nKeep [No access](turtle:{secrets}) safe.\n")));
-        let hidden = export(&core, &ken, ToExport { area_id: area_id.clone(), entry_id: Some(secrets) }).unwrap_err();
-        let made_up = export(&core, &ken, ToExport { area_id, entry_id: Some("made-up".into()) }).unwrap_err();
+        let hidden = export(&core, &ken, ToExport { area_id: area_id.clone(), entry_id: Some(secrets), comments: false }).unwrap_err();
+        let made_up = export(&core, &ken, ToExport { area_id, entry_id: Some("made-up".into()), comments: false }).unwrap_err();
         assert_eq!((hidden.kind(), hidden.message()), (made_up.kind(), made_up.message()));
         assert_eq!(hidden.kind(), "not_found");
     }

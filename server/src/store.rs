@@ -524,6 +524,14 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // Comments an import brought in. Where no account is the author, the
+    // Comment keeps the name the Export held and belongs to nobody:
+    // `author_name` is the person's name, with `agent` the Agent that wrote
+    // for them, or empty for a standalone Agent, whose name is in `agent`.
+    // `imported` marks every Comment an import wrote, which makes no Thread
+    // wait for anyone.
+    "ALTER TABLE comments ADD COLUMN author_name TEXT;
+     ALTER TABLE comments ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

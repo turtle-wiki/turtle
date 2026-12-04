@@ -3,6 +3,7 @@
 
 use super::{Archive, Bundle, Imported, Incoming, IncomingAttachment, Problem, Progress, Target};
 use crate::model::{Block, Inline, Marks};
+use crate::ops::comment_file::{self, IncomingComments};
 use crate::ops::tree::Kind;
 use crate::ops::{Core, OpError, Principal};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -123,7 +124,8 @@ pub(super) fn read(mut archive: Archive) -> Result<ReadZip, OpError> {
                 return Ok(None);
             }
             let path = file.name().unwrap_or_default().to_string();
-            if path.ends_with(".md") && !added_by_a_mac(&path) {
+            // Read with the Markdown, since a Page's Comments are written with its content.
+            if (path.ends_with(".md") || holds_comments(&path)) && !added_by_a_mac(&path) {
                 file.read_to_end(&mut content)?;
             }
             Ok(Some(path))
@@ -151,8 +153,10 @@ pub(super) fn read(mut archive: Archive) -> Result<ReadZip, OpError> {
     attach_linked(&mut entries, &mut attached);
     let mut taken = attached;
     collect_keys(&entries, &mut taken);
+    let mut comments = BTreeMap::new();
+    comments_of(&entries, &files, &unreadable, &mut comments, &mut problems, &mut taken);
     let left_out = files.keys().filter(|path| !taken.contains(*path)).cloned().collect();
-    let bundle = Bundle { source: "a ZIP of Markdown files".into(), entries, problems, archive };
+    let bundle = Bundle { source: "a ZIP of Markdown files".into(), entries, problems, archive, comments };
     Ok(ReadZip { bundle, left_out, on_pages })
 }
 
@@ -162,6 +166,44 @@ fn collect_keys(entries: &[Incoming], keys: &mut HashSet<String>) {
     for entry in entries {
         keys.insert(entry.key.clone());
         collect_keys(&entry.children, keys);
+    }
+}
+
+/// Whether a file is named as the one an Export holds a Page's Comments in.
+fn holds_comments(path: &str) -> bool {
+    path.rsplit('/').next() == Some(comment_file::FILE_NAME)
+}
+
+/// Reads the Comments an Export holds for each Page: the file
+/// `_comments.json` in the Page's directory. One that cannot be read is
+/// told, and its Page comes in without Comments.
+fn comments_of(
+    entries: &[Incoming],
+    files: &Files,
+    unreadable: &HashSet<String>,
+    comments: &mut BTreeMap<String, IncomingComments>,
+    problems: &mut Vec<Problem>,
+    taken: &mut HashSet<String>,
+) {
+    for entry in entries {
+        comments_of(&entry.children, files, unreadable, comments, problems, taken);
+        // A Page's key is its file's path, and its directory is named as the file without `.md`.
+        let Some(directory) = entry.key.strip_suffix(".md").filter(|_| entry.kind == Kind::Page).map(|stem| format!("{stem}/")) else { continue };
+        let path = format!("{directory}{}", comment_file::FILE_NAME);
+        let Some(content) = files.get(&path) else { continue };
+        taken.insert(path.clone());
+        match comment_file::read(content) {
+            Ok((mut threads, unread)) => {
+                problems.extend(unread.into_iter().map(|message| Problem::new(path.clone(), message)));
+                let mut links = HashMap::new();
+                for comment in threads.iter_mut().flat_map(|thread| &mut thread.comments) {
+                    // A link that leads to no file stays as it is written.
+                    links.extend(links_in(&mut comment.content, &directory, files, unreadable).0);
+                }
+                comments.insert(entry.key.clone(), IncomingComments { path, links, threads });
+            }
+            Err(message) => problems.push(Problem::new(path, message)),
+        }
     }
 }
 
