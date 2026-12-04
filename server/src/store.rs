@@ -524,6 +524,12 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // The Template a new Page of the Area starts from in the web app, chosen
+    // by an Admin of the Area; NULL for an empty Page, as every Area had
+    // before. It holds only while that Page is a Template offered in the
+    // Area, which is decided when it is read; removing the Page for good
+    // clears it.
+    "ALTER TABLE areas ADD COLUMN default_template_id TEXT REFERENCES nodes (id) ON DELETE SET NULL;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
@@ -737,6 +743,42 @@ mod tests {
         assert_eq!(templates, 0);
         let title: String = db.query_row("SELECT title FROM nodes WHERE id = 'p1'", [], |row| row.get(0)).unwrap();
         assert_eq!(title, "Runbook");
+    }
+
+    #[test]
+    fn areas_that_already_exist_have_no_default_template() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        {
+            // As the database was before an Area had a default Template. Found
+            // by what it adds, for a later migration may be added behind it.
+            let old = Connection::open(&path).unwrap();
+            let before = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN default_template_id "))
+                .expect("the migration that brings an Area's default Template");
+            for migration in &MIGRATIONS[..before] {
+                old.execute_batch(migration).unwrap();
+            }
+            old.pragma_update(None, "user_version", before as i64).unwrap();
+            old.execute_batch(
+                "INSERT INTO areas (id, name, created_at) VALUES ('a1', 'Engineering', 0);
+                 INSERT INTO nodes (id, area_id, parent_id, kind, created_at) VALUES ('r1', 'a1', NULL, 'root', 0);
+                 INSERT INTO nodes (id, area_id, parent_id, kind, title, template, created_at) VALUES ('p1', 'a1', 'r1', 'page', 'Runbook', 'area', 0);",
+            )
+            .unwrap();
+        }
+
+        let db = open(&path).unwrap();
+
+        let (name, default): (String, Option<String>) =
+            db.query_row("SELECT name, default_template_id FROM areas WHERE id = 'a1'", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        assert_eq!((name.as_str(), default), ("Engineering", None));
+        // A Template removed for good is no Area's default any more.
+        db.execute("UPDATE areas SET default_template_id = 'p1' WHERE id = 'a1'", []).unwrap();
+        db.execute("DELETE FROM nodes WHERE id = 'p1'", []).unwrap();
+        let default: Option<String> = db.query_row("SELECT default_template_id FROM areas WHERE id = 'a1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(default, None);
     }
 
     #[test]
