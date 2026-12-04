@@ -319,3 +319,14 @@ test('a Comment refused after the palette was left is said in a toast, and the f
   expect(field.value).toBe('deploy')
   expect(field.finished).not.toHaveBeenCalled()
 })
+
+test('Threads that cannot be listed say nothing once the palette was left meanwhile', async () => {
+  refused = { list_comments: new OperationError('not_found', 'There is no such Page.') }
+  const field = await searching()
+  field.type('>resolve a thread')
+  field.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+  field.palette.cancel()
+  await vi.waitFor(() => expect(field.palette.busy).toBe(false))
+
+  expect(field.palette.error).toBeNull()
+})

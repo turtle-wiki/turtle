@@ -439,7 +439,8 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       begun = await begin(command.id, here)
     } catch (caught) {
       // What a command asks for could not be read, such as the Threads of a Page: the commands stay, to try again.
-      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      // A command left while it was beginning says nothing afterwards.
+      if (left === leftBefore) error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
       return
     } finally {
       busy = false
