@@ -2,7 +2,9 @@
 //! an ordinary Page, written, versioned, moved and trashed like any other and
 //! read only by whoever may read it; it is marked as one for the Area it is
 //! in, or for the whole Workspace. A Page made from it is a copy of its
-//! content, Attachments and Tags, and owes it nothing afterwards.
+//! content, Attachments and Tags, and owes it nothing afterwards. The mark is
+//! no part of the content, so whoever has the Page open is told of a change
+//! to it the way they are told of its Tags.
 
 use super::areas;
 use super::attachments;
