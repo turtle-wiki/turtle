@@ -14,6 +14,7 @@
   import { menuKeys, openMenu } from '../lib/menu'
   import { personIdOf } from '../lib/mention'
   import { pageIdOf } from '../lib/pageLink'
+  import { FILLS, placeholderSource, type Fill } from '../lib/placeholder'
   import {
     EDIT_STATUS,
     NEW_STATUS,
@@ -30,8 +31,11 @@
   const {
     editor,
     inline = false,
+    template = false,
   }: {
     editor: Editor
+    /** Whether the Page is a Template, which alone is offered placeholders to insert. */
+    template?: boolean
     /** Inside a box of its own, where it neither sticks nor reaches past the text. */
     inline?: boolean
   } = $props()
@@ -83,6 +87,21 @@
   function chooseCallout(f: Format) {
     calloutMenu?.hidePopover()
     f.run(editor)
+  }
+
+  /* A placeholder goes into a Template as a piece with a label in the
+     language of whoever inserts it; what fills it in is in its source. */
+  let placeholderButton = $state<HTMLButtonElement>()
+  let placeholderMenu = $state<HTMLDivElement>()
+  const PLACEHOLDERS: Record<Fill, { item: MessageKey; label: MessageKey }> = {
+    date: { item: 'placeholder.insert_date', label: 'placeholder.date' },
+    creator: { item: 'placeholder.insert_creator', label: 'placeholder.creator' },
+  }
+
+  function insertPlaceholder(fill: Fill) {
+    placeholderMenu?.hidePopover()
+    const source = placeholderSource(t(PLACEHOLDERS[fill].label), fill)
+    editor.chain().focus().insertContent({ type: 'unknownDirective', attrs: { source } }).run()
   }
 
   /* Outside a table the table button asks for a size and inserts one; inside
@@ -388,6 +407,24 @@
       </button>
     {/each}
   </div>
+  {#if template}
+    <button
+      type="button"
+      class="tool"
+      bind:this={placeholderButton}
+      aria-haspopup="menu"
+      aria-label={t('toolbar.placeholder')}
+      title={t('toolbar.placeholder')}
+      onclick={() => placeholderMenu && placeholderButton && openMenu(placeholderMenu, placeholderButton)}
+    >
+      <Icon name="template" />
+    </button>
+    <div class="menu" popover role="menu" tabindex="-1" aria-label={t('toolbar.placeholder')} bind:this={placeholderMenu} onkeydown={menuKeys}>
+      {#each FILLS as fill (fill)}
+        <button type="button" class="menu-item" role="menuitem" onclick={() => insertPlaceholder(fill)}>{t(PLACEHOLDERS[fill].item)}</button>
+      {/each}
+    </div>
+  {/if}
   <!-- A menu inside a table, so it takes the focus like the callout button. -->
   <button
     type="button"
