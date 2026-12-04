@@ -40,11 +40,8 @@
       {#each backlinks as backlink (backlink.id)}
         <li>
           <a class="item-name" href={backlink.address} onclick={event => router.follow(event, backlink.address)}>{backlink.title}</a>
-          {#if backlink.areaName}
-            <span class="hint">{backlink.areaName}</span>
-          {/if}
-          {#if backlink.inComment}
-            <span class="hint">{t('backlinks.in_comment')}</span>
+          {#if backlink.areaName || backlink.inComment}
+            <span class="hint">{[backlink.areaName, backlink.inComment && t('backlinks.in_comment')].filter(Boolean).join(' · ')}</span>
           {/if}
         </li>
       {/each}
