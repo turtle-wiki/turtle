@@ -22,6 +22,20 @@ export function setTemplate(pageId: string, template: TemplateFor | null): Promi
   return call('set_template', { page_id: pageId, template })
 }
 
+/**
+ * What a Page is a Template for, null for a Page that is none, as Turtle
+ * sends it to an open Page whenever it changes. Undefined when it cannot be
+ * read, so the mark stays as it is.
+ */
+export function templateSent(payload: Uint8Array): TemplateFor | null | undefined {
+  try {
+    const template: unknown = JSON.parse(new TextDecoder().decode(payload))
+    return template === null || template === 'area' || template === 'workspace' ? template : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** The Templates offered, the Area's own and those of the whole Workspace apart, each in the order given. */
 export function groupTemplates(templates: OfferedTemplate[]): { area: OfferedTemplate[]; workspace: OfferedTemplate[] } {
   return {
