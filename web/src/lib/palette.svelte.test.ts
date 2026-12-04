@@ -17,6 +17,7 @@ import { navigation } from './navigation.svelte'
 import { OperationError } from './ops'
 import { commandPalette } from './palette.svelte'
 import { session } from './session.svelte'
+import { toast } from 'svelte-sonner'
 
 const page = { id: 'p1', kind: 'page', title: 'Runbook', role: 'read', own_grants: false, children: [] } as Entry
 const area = { id: 'a1', name: 'Engineering', role: 'read', personal: false } as Area
@@ -175,4 +176,39 @@ test('Escape while a PDF Export is being made does not step back from it', async
   await vi.waitFor(() => expect(searching.palette.busy).toBe(false))
   expect(searching.palette.active).toBe(false)
   expect(searching.finished).toHaveBeenCalledOnce()
+})
+
+test('a PDF Export left while it is being made leaves the field alone, and a refusal is a toast', async () => {
+  let refuse = (_: unknown) => {}
+  exportPdfToFile.mockReturnValueOnce(new Promise<void>((_, reject) => (refuse = reject)))
+  await searching.take('>pdf')
+  await searching.take('plain')
+  searching.type('Third quarter')
+  searching.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+
+  searching.palette.cancel()
+  searching.type('runbook')
+  refuse(new OperationError('invalid_input', 'The subtitle is too long.'))
+  await vi.waitFor(() => expect(searching.palette.busy).toBe(false))
+
+  expect(searching.value).toBe('runbook')
+  expect(searching.palette.error).toBeNull()
+  expect(searching.finished).not.toHaveBeenCalled()
+  expect(toast.error).toHaveBeenCalledWith('The subtitle is too long.')
+})
+
+test('a PDF Export left while it is being made does not empty the field once it is made', async () => {
+  let finish = () => {}
+  exportPdfToFile.mockReturnValueOnce(new Promise<void>(resolve => (finish = resolve)))
+  await searching.take('>pdf')
+  await searching.take('plain')
+  searching.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+
+  searching.palette.cancel()
+  searching.type('runbook')
+  finish()
+  await vi.waitFor(() => expect(searching.palette.busy).toBe(false))
+
+  expect(searching.value).toBe('runbook')
+  expect(searching.finished).not.toHaveBeenCalled()
 })

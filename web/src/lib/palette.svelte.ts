@@ -24,6 +24,7 @@ import { router } from './router.svelte'
 import { areaAddress, pageAddress } from './routes'
 import { moveMark, place } from './search'
 import { session } from './session.svelte'
+import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
 import { ui } from './ui.svelte'
 
@@ -406,14 +407,18 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     const leftBefore = left
     try {
       const next = await run()
+      // As with a command left while it was beginning, an answer left meanwhile asks for nothing
+      // more, and leaves the field and the focus to what the person went on to.
+      if (left !== leftBefore) return
       if (!next) done()
-      // As with a command left while it was beginning, an answer left meanwhile asks for nothing more.
-      else if (left === leftBefore) {
+      else {
         answered.push(from)
         ask(next)
       }
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      // Left meanwhile, the palette no longer shows a refusal, so a toast says it.
+      if (left !== leftBefore) reportFailure(caught, t('common.something_went_wrong'))
+      else error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
