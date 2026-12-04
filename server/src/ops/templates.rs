@@ -242,15 +242,25 @@ fn point_at_copies(content: &mut [crate::model::Block], copies: &HashMap<String,
 
 /// Turns the Workspace-wide Templates among these nodes into Templates of
 /// their Area, for they were moved into a Personal Area, whose Pages are its
-/// Member's alone. Whoever has one of them open is told.
-pub(super) fn keep_to_personal_area<'a>(core: &Core, db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<()> {
+/// Member's alone. Gives the Pages it changed, so whoever has one of them open
+/// is told once the move is committed.
+pub(super) fn keep_to_personal_area<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<Vec<String>> {
     let mut statement = db.prepare("UPDATE nodes SET template = 'area' WHERE id = ?1 AND template = 'workspace'")?;
+    let mut changed = Vec::new();
     for node in nodes {
         if statement.execute([node])? > 0 {
-            core.live().template_changed(node, &Some(TemplateFor::Area));
+            changed.push(node.clone());
         }
     }
-    Ok(())
+    Ok(changed)
+}
+
+/// Tells whoever has one of these Pages open that it is a Template of its
+/// Area now, after `keep_to_personal_area` made it one.
+pub(super) fn kept_to_personal_area(core: &Core, pages: &[String]) {
+    for page in pages {
+        core.live().template_changed(page, &Some(TemplateFor::Area));
+    }
 }
 
 #[cfg(test)]
