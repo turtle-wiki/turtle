@@ -4,7 +4,7 @@
   import { t } from '../lib/i18n.svelte'
   import { navigation } from '../lib/navigation.svelte'
   import { call, OperationError } from '../lib/ops'
-  import type { Page } from '../lib/operations.gen'
+  import type { Page, TemplateFor } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
   import { pageAddress } from '../lib/routes'
   import { session } from '../lib/session.svelte'
@@ -91,6 +91,23 @@
         page = { ...page, title }
       }
       titleInTree = title
+    })
+  })
+
+  /**
+   * Whether the sidebar's tree last showed this Page as a Template. When that
+   * changes, it was marked or unmarked from an Entry menu, and the screen follows.
+   */
+  let templateInTree: TemplateFor | null | undefined
+  $effect(() => {
+    if (!page) return
+    const found = findEntry(navigation.tree(page.area.id) ?? [], page.id)
+    const template = found ? (found.template ?? null) : undefined
+    untrack(() => {
+      if (page && template !== undefined && templateInTree !== undefined && template !== templateInTree && template !== (page.template ?? null)) {
+        page = { ...page, template }
+      }
+      templateInTree = template
     })
   })
 

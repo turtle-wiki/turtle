@@ -202,6 +202,8 @@ fn table() -> Vec<Row> {
         ("list_tags", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
         ("add_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("list_templates", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("set_template", |f| json!({"page_id": f.page_id, "template": "area"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("list_comments", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
             "add_comment",

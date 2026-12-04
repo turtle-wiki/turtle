@@ -229,6 +229,9 @@ someone with the Admin Role on it; false for anyone else. */
   own_grants: boolean
   /** The Role the caller holds on it. */
   role: Role
+  /** Whether the Page is a Template, and for what; None for a Page that is
+not one and for a Folder. */
+  template?: TemplateFor | null
   title: string
 }
 
@@ -618,6 +621,17 @@ the path to land on afterwards. */
   start_address: string
 }
 
+export type OfferedTemplate = {
+  /** The Area the Template is in. */
+  area_id: string
+  area_name: string
+  /** The Template's ID, which create_page takes as `template_id`. */
+  id: string
+  /** Whether it is the Area's own or one of the whole Workspace. */
+  template: TemplateFor
+  title: string
+}
+
 export type Outcome = "exact" | "approximate" | "placeholder" | "left_out"
 
 export type Page = {
@@ -635,6 +649,8 @@ down. Those the caller cannot read are left out. */
   role: Role
   /** Its Tags, in alphabetical order. */
   tags: string[]
+  /** Whether it is a Template, and for what; None for a Page that is not one. */
+  template?: TemplateFor | null
   title: string
 }
 
@@ -999,6 +1015,14 @@ export type Stage = "done" | "failed" | "reading" | "creating" | "writing" | "li
 export type TagsInUse = {
   /** The one on the most Pages first; as many alphabetically. */
   tags: string[]
+}
+
+export type TemplateFor = "area" | "workspace"
+
+export type Templates = {
+  /** The Area's own first, then those of the whole Workspace, each group
+by title. */
+  templates: OfferedTemplate[]
 }
 
 export type Thread = {
@@ -1566,7 +1590,7 @@ Group. */
     }
     output: null
   }
-  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Needs the Write Role. */
+  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. Needs the Write Role, and the Read Role on the Template. */
   create_page: {
     input: {
       area_id: string
@@ -1574,6 +1598,9 @@ Group. */
       markdown?: string | null
       /** The Page or Folder to create it beneath; at the top of the Area if absent. */
       parent_id?: string | null
+      /** The ID of a Template to start from, one list_templates offers for the
+Area, instead of Markdown. */
+      template_id?: string | null
       title: string
     }
     output: Entry
@@ -1604,7 +1631,7 @@ Group. */
     }
     output: Entry
   }
-  /** Gets a Page by its ID, with its Area, the Folders and Pages it is beneath, when and by whom it was last edited, its Tags, and the caller's Role on it. A Page the caller cannot read is reported as not found. */
+  /** Gets a Page by its ID, with its Area, the Folders and Pages it is beneath, when and by whom it was last edited, its Tags, whether it is a Template, and the caller's Role on it. A Page the caller cannot read is reported as not found. */
   get_page: {
     input: {
       id: string
@@ -1738,6 +1765,23 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
       tag: string
     }
     output: PageTags
+  }
+  /** Lists the Templates a Page created in an Area can start from, as create_page takes them: the Area's own and those of the whole Workspace, only those the caller can read, and none in the Trash. The Area's come first, each group by title. */
+  list_templates: {
+    input: {
+      /** The Area a Page would be created in. */
+      area_id: string
+    }
+    output: Templates
+  }
+  /** Makes a Page a Template, a starting point for new Pages, for its own Area or for the whole Workspace, or stops it being one; returns the Page. It stays an ordinary Page in every other way. Needs the Write Role on the Page; only a Workspace Admin makes a Template for the whole Workspace or changes one, and a Page in a Personal Area is a Template for that Area only. */
+  set_template: {
+    input: {
+      page_id: string
+      /** What the Page is a Template for; absent or null to stop it being one. */
+      template?: TemplateFor | null
+    }
+    output: Page
   }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
@@ -2424,6 +2468,8 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_tags: { browser_only: false, changes: false },
   add_tag: { browser_only: false, changes: true },
   remove_tag: { browser_only: false, changes: true },
+  list_templates: { browser_only: false, changes: false },
+  set_template: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },

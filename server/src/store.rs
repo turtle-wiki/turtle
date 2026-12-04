@@ -481,6 +481,11 @@ const MIGRATIONS: &[&str] = &[
     // The language a Member or Guest chose for the web app, as its code
     // ('en', 'de'); NULL follows their browser.
     "ALTER TABLE members ADD COLUMN language TEXT;",
+    // A Page that is a Template, a starting point for new Pages: 'area' for
+    // the Area it is in now, 'workspace' for every Area; NULL for a Page
+    // that is not one, as every Page was before.
+    "ALTER TABLE nodes ADD COLUMN template TEXT CHECK (template IN ('area', 'workspace'));
+     CREATE INDEX templates ON nodes (template, area_id) WHERE template IS NOT NULL;",
     // Comments on a Page, in Threads one level deep. They are not content:
     // no Version, Markdown or Export holds them. A Thread has a table of its
     // own, so it can later know a passage of the Page it is about. Each
@@ -691,6 +696,40 @@ mod tests {
                 ("Personal".into(), Some("m2".into()), 1, 32),
             ]
         );
+    }
+
+    #[test]
+    fn pages_that_already_exist_are_no_templates() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        {
+            // As the database was before Templates. Found by what it adds, for
+            // a later migration may be added behind it.
+            let old = Connection::open(&path).unwrap();
+            let before_templates = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN template "))
+                .expect("the migration that brings Templates");
+            for migration in &MIGRATIONS[..before_templates] {
+                old.execute_batch(migration).unwrap();
+            }
+            old.pragma_update(None, "user_version", before_templates as i64).unwrap();
+            old.execute_batch(
+                "INSERT INTO areas (id, name, created_at) VALUES ('a1', 'Engineering', 0);
+                 INSERT INTO nodes (id, area_id, parent_id, kind, created_at) VALUES ('r1', 'a1', NULL, 'root', 0);
+                 INSERT INTO nodes (id, area_id, parent_id, kind, title, created_at) VALUES ('p1', 'a1', 'r1', 'page', 'Runbook', 0);",
+            )
+            .unwrap();
+        }
+
+        let db = open(&path).unwrap();
+
+        let templates: i64 = db
+            .query_row("SELECT count(*) FROM nodes WHERE template IS NOT NULL", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(templates, 0);
+        let title: String = db.query_row("SELECT title FROM nodes WHERE id = 'p1'", [], |row| row.get(0)).unwrap();
+        assert_eq!(title, "Runbook");
     }
 
     #[test]

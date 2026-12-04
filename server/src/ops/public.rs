@@ -404,7 +404,7 @@ mod tests {
 
     fn new_page(core: &Core, by: &Principal, area_id: &str, parent_id: Option<&str>, title: &str, markdown: &str) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: parent_id.map(Into::into), title: title.into() };
-        create_page(core, by, NewPage { entry, markdown: Some(markdown.into()) }).unwrap().output.id
+        create_page(core, by, NewPage::with_markdown(entry, Some(markdown.into()))).unwrap().output.id
     }
 
     #[test]

@@ -624,7 +624,7 @@ mod tests {
 
     fn page(core: &Core, writer: &Principal, area_id: &str, markdown: &str) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: None, title: "Plan".into() };
-        create_page(core, writer, NewPage { entry, markdown: Some(markdown.into()) }).unwrap().output.id
+        create_page(core, writer, NewPage::with_markdown(entry, Some(markdown.into()))).unwrap().output.id
     }
 
     fn mentioned(core: &Core, reader: &Principal, page_id: Option<&str>, ids: &[&str]) -> Result<Vec<MentionedPerson>, OpError> {

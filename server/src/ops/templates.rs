@@ -1,0 +1,558 @@
+//! Templates: Pages that are starting points for new Pages. A Template stays
+//! an ordinary Page, written, versioned, moved and trashed like any other and
+//! read only by whoever may read it; it is marked as one for the Area it is
+//! in, or for the whole Workspace. A Page made from it is a copy of its
+//! content, Attachments and Tags, and owes it nothing afterwards.
+
+use super::areas;
+use super::attachments;
+use super::export::{attachment_id, for_each_inline};
+use super::permissions::{self, Role};
+use super::tree::{self, Entry, Kind, NewEntry, Page, PageId};
+use super::{Catalogue, Core, OpError, OpResult, Principal};
+use crate::model::{Inline, Marks};
+use rusqlite::{Connection, OptionalExtension};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+pub(super) fn register(catalogue: &mut Catalogue) {
+    catalogue
+        .add(
+            "list_templates",
+            "Lists the Templates a Page created in an Area can start from, as create_page takes them: the Area's own and those of the whole Workspace, only those the caller can read, and none in the Trash. The Area's come first, each group by title.",
+            list_templates,
+        )
+        .changes = false;
+    catalogue.add(
+        "set_template",
+        "Makes a Page a Template, a starting point for new Pages, for its own Area or for the whole Workspace, or stops it being one; returns the Page. It stays an ordinary Page in every other way. Needs the Write Role on the Page; only a Workspace Admin makes a Template for the whole Workspace or changes one, and a Page in a Personal Area is a Template for that Area only.",
+        set_template,
+    );
+}
+
+/// What a Template is for: the Area it is in, or every Area of the Workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TemplateFor {
+    /// The Area it is in now, wherever it is moved.
+    Area,
+    /// Every Area of the Workspace.
+    Workspace,
+}
+
+impl TemplateFor {
+    fn stored(self) -> &'static str {
+        match self {
+            TemplateFor::Area => "area",
+            TemplateFor::Workspace => "workspace",
+        }
+    }
+
+    pub(super) fn from_stored(stored: &str) -> Option<TemplateFor> {
+        match stored {
+            "area" => Some(TemplateFor::Area),
+            "workspace" => Some(TemplateFor::Workspace),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TemplatesOfArea {
+    /// The Area a Page would be created in.
+    pub area_id: String,
+}
+
+/// The Templates a Page created in an Area can start from.
+#[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct Templates {
+    /// The Area's own first, then those of the whole Workspace, each group
+    /// by title.
+    pub templates: Vec<OfferedTemplate>,
+}
+
+/// A Template a new Page can start from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct OfferedTemplate {
+    /// The Template's ID, which create_page takes as `template_id`.
+    pub id: String,
+    pub title: String,
+    /// Whether it is the Area's own or one of the whole Workspace.
+    pub template: TemplateFor,
+    /// The Area the Template is in.
+    pub area_id: String,
+    pub area_name: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct TemplateMark {
+    pub page_id: String,
+    /// What the Page is a Template for; absent or null to stop it being one.
+    #[serde(default)]
+    pub template: Option<TemplateFor>,
+}
+
+const NO_SUCH_TEMPLATE: &str = "There is no such Template.";
+
+pub fn list_templates(core: &Core, principal: &Principal, input: TemplatesOfArea) -> OpResult<Templates> {
+    areas::signed_in(principal)?;
+    let db = core.db();
+    let area = areas::readable_area(&db, principal, &input.area_id)?;
+    let mut statement = db.prepare(
+        "SELECT nodes.id, nodes.title, nodes.template, nodes.area_id, areas.name
+         FROM nodes JOIN areas ON areas.id = nodes.area_id
+         WHERE nodes.kind = 'page'
+           AND ((nodes.template = 'area' AND nodes.area_id = ?1) OR nodes.template = 'workspace')",
+    )?;
+    let rows = statement.query_map([&area.id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
+    })?;
+    let mut templates = Vec::new();
+    for row in rows {
+        let (id, title, template, area_id, area_name) = row?;
+        let Some(template) = TemplateFor::from_stored(&template) else { continue };
+        // Hidden is not found, and the Trash is out of reach: role_on decides both.
+        if permissions::role_on(&db, principal, &id)?.is_some() {
+            templates.push(OfferedTemplate { id, title, template, area_id, area_name });
+        }
+    }
+    templates.sort_by(|a, b| {
+        (a.template != TemplateFor::Area, a.title.to_lowercase(), &a.id).cmp(&(b.template != TemplateFor::Area, b.title.to_lowercase(), &b.id))
+    });
+    Ok(Templates { templates }.into())
+}
+
+pub fn set_template(core: &Core, principal: &Principal, input: TemplateMark) -> OpResult<Page> {
+    areas::signed_in(principal)?;
+    {
+        let db = core.db();
+        let found = tree::readable_entry(&db, principal, &input.page_id, Some(Kind::Page))?;
+        if found.role < Role::Write {
+            return Err(OpError::NotPermitted(
+                "Only someone with the Write Role can make this Page a Template or stop it being one.".into(),
+            ));
+        }
+        let was = template_of(&db, &input.page_id)?;
+        if was != input.template && (was == Some(TemplateFor::Workspace) || input.template == Some(TemplateFor::Workspace)) {
+            super::require_workspace_admin(
+                principal,
+                "Only a Workspace Admin can make a Template for the whole Workspace or change one.",
+            )?;
+            if areas::readable_area(&db, principal, &found.area_id)?.personal {
+                return Err(OpError::NotPermitted(
+                    "A Page in a Personal Area can be a Template for that Area only.".into(),
+                ));
+            }
+        }
+        db.execute(
+            "UPDATE nodes SET template = ?1 WHERE id = ?2",
+            rusqlite::params![input.template.map(TemplateFor::stored), input.page_id],
+        )?;
+    }
+    core.page_changed(&input.page_id);
+    tree::get_page(core, principal, PageId { id: input.page_id })
+}
+
+/// Whether a Page is a Template, and for what. Does not check who may read it.
+pub(super) fn template_of(db: &Connection, page_id: &str) -> rusqlite::Result<Option<TemplateFor>> {
+    let stored: Option<Option<String>> =
+        db.query_row("SELECT template FROM nodes WHERE id = ?1", [page_id], |row| row.get(0)).optional()?;
+    Ok(stored.flatten().as_deref().and_then(TemplateFor::from_stored))
+}
+
+/// A Template the principal may start a Page from in the Area: one of that
+/// Area or of the whole Workspace, which they can read. Any other answers
+/// like one that does not exist.
+fn offered(db: &Connection, principal: &Principal, area_id: &str, template_id: &str) -> Result<(), OpError> {
+    let not_found = || OpError::NotFound(NO_SUCH_TEMPLATE.into());
+    let found: Option<(String, String)> = db
+        .query_row(
+            "SELECT area_id, template FROM nodes WHERE id = ?1 AND kind = 'page' AND template IS NOT NULL",
+            [template_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (template_area, template) = found.ok_or_else(not_found)?;
+    let for_this_area = template == TemplateFor::Workspace.stored() || template_area == area_id;
+    if !for_this_area || permissions::role_on(db, principal, template_id)?.is_none() {
+        return Err(not_found());
+    }
+    Ok(())
+}
+
+/// Creates a Page from a Template: its content as the first Version, by the
+/// principal, with copies of its Attachments, and its Tags.
+pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: NewEntry, template_id: &str) -> OpResult<Entry> {
+    areas::signed_in(principal)?;
+    {
+        let db = core.db();
+        // Where the Page goes is checked first, as for any other Page.
+        let (area, _) = tree::writable_parent(&db, principal, &entry.area_id, entry.parent_id.as_deref())?;
+        offered(&db, principal, &area.id, template_id)?;
+        // Checked before anything is created, so a refusal leaves nothing behind.
+        let limit = core.attachment_limit();
+        let too_large = attachments::stored_of(&db, template_id)?.into_iter().find(|(attachment, _)| attachment.size > limit);
+        if let Some((attachment, _)) = too_large {
+            let name = attachment.name;
+            let size = attachments::size_in_words(limit);
+            return Err(OpError::InvalidInput(format!(
+                "The Attachment {name} of this Template is larger than {size}, the most this Turtle accepts, so no Page was created from it. Remove it from the Template, or ask whoever runs Turtle to raise the limit."
+            )));
+        }
+    }
+    let mut content = core.live().content(template_id)?;
+    let created = tree::create_with_id(core, principal, entry, Kind::Page, None)?;
+    let page_id = created.output.id.clone();
+    {
+        let db = core.db();
+        let copies = attachments::copy_all(&db, template_id, &page_id, core.now())?;
+        point_at_copies(&mut content, &copies);
+        db.execute(
+            "INSERT INTO page_tags (page_id, tag) SELECT ?1, tag FROM page_tags WHERE page_id = ?2",
+            [&page_id, template_id],
+        )?;
+    }
+    if !content.is_empty() {
+        super::content::write_content(core, principal, &page_id, content)?;
+    }
+    core.page_changed(&page_id);
+    Ok(created)
+}
+
+/// Points what shows or links to the Template's Attachments at their copies.
+/// An address of another Page's Attachment stays as it is.
+fn point_at_copies(content: &mut [crate::model::Block], copies: &HashMap<String, String>) {
+    let repoint = |address: &mut String| {
+        if let Some(copy) = attachment_id(address).and_then(|id| copies.get(id)) {
+            *address = format!("/api/attachments/{copy}");
+        }
+    };
+    for_each_inline(content, &mut |inline| match inline {
+        Inline::Image { src, .. } => repoint(src),
+        Inline::Text { marks: Marks { link: Some(href), .. }, .. } => repoint(href),
+        _ => {}
+    });
+}
+
+/// Turns the Workspace-wide Templates among these nodes into Templates of
+/// their Area, for they were moved into a Personal Area, whose Pages are its
+/// Member's alone.
+pub(super) fn keep_to_personal_area<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<()> {
+    let mut statement = db.prepare("UPDATE nodes SET template = 'area' WHERE id = ?1 AND template = 'workspace'")?;
+    for node in nodes {
+        statement.execute([node])?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ops::areas::{create_area, NewArea};
+    use crate::ops::attachments::{attach_file, open_attachment, NewAttachment};
+    use crate::ops::content::{get_page_markdown, OfPage};
+    use crate::ops::tags::{add_tag, PageTag};
+    use crate::ops::testing::{fresh, give_role, member, personal_area, TestCore};
+    use crate::ops::tree::{create_page, get_tree, NewPage, TreeOfArea};
+    use crate::ops::versions::{list_versions, Author, VersionsOfPage};
+    use crate::ops::{catalogue, TokenLimits};
+    use base64::Engine;
+    use serde_json::json;
+
+    /// Ada, a Workspace Admin, with the Area Engineering, where Ken may write
+    /// and Dennis may read, and the Area Sales, which only Ada reaches.
+    struct Setup {
+        core: TestCore,
+        ada: Principal,
+        ken: Principal,
+        dennis: Principal,
+        engineering: String,
+        sales: String,
+    }
+
+    fn setup() -> Setup {
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let ken = member(&core, "Ken", false);
+        let dennis = member(&core, "Dennis", false);
+        let engineering = create_area(&core, &ada, NewArea { name: "Engineering".into() }).unwrap().output.id;
+        let sales = create_area(&core, &ada, NewArea { name: "Sales".into() }).unwrap().output.id;
+        give_role(&core, &engineering, &ken, Role::Write);
+        give_role(&core, &engineering, &dennis, Role::Read);
+        Setup { core, ada, ken, dennis, engineering, sales }
+    }
+
+    fn at_top(area_id: &str, title: &str) -> NewEntry {
+        NewEntry { area_id: area_id.into(), parent_id: None, title: title.into() }
+    }
+
+    fn page(core: &Core, by: &Principal, area_id: &str, title: &str, markdown: &str) -> String {
+        create_page(core, by, NewPage::with_markdown(at_top(area_id, title), Some(markdown.into()))).unwrap().output.id
+    }
+
+    fn mark(core: &Core, by: &Principal, page_id: &str, template: Option<TemplateFor>) -> Result<Page, OpError> {
+        set_template(core, by, TemplateMark { page_id: page_id.into(), template }).map(|reply| reply.output)
+    }
+
+    fn from_template(core: &Core, by: &Principal, area_id: &str, title: &str, template_id: &str) -> Result<Entry, OpError> {
+        let input = NewPage { entry: at_top(area_id, title), markdown: None, template_id: Some(template_id.into()) };
+        create_page(core, by, input).map(|reply| reply.output)
+    }
+
+    /// The titles of the Templates offered in an Area, each with what it is for.
+    fn offered_titles(core: &Core, to: &Principal, area_id: &str) -> Vec<(String, TemplateFor)> {
+        let listed = list_templates(core, to, TemplatesOfArea { area_id: area_id.into() }).unwrap().output;
+        listed.templates.into_iter().map(|template| (template.title, template.template)).collect()
+    }
+
+    fn markdown_of(core: &Core, reader: &Principal, page_id: &str) -> String {
+        get_page_markdown(core, reader, OfPage { page_id: page_id.into() }).unwrap().output.markdown
+    }
+
+    const MEETING: &str = "# Meeting\n\nState: :status[DRAFT]{color=yellow}\n\n| Who | What |\n| --- | --- |\n| Ada | Minutes |\n\n- [ ] Send the minutes\n- [x] Book a room\n";
+
+    #[test]
+    fn a_page_made_from_a_template_has_its_content_and_tags_and_one_version_by_whoever_made_it() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Meeting notes", MEETING);
+        add_tag(&s.core, &s.ada, PageTag { page_id: template.clone(), tag: "Meetings".into() }).unwrap();
+        add_tag(&s.core, &s.ada, PageTag { page_id: template.clone(), tag: "minutes".into() }).unwrap();
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+
+        let made = from_template(&s.core, &s.ken, &s.engineering, "Weekly 3 December", &template).unwrap();
+
+        assert_eq!((made.title.as_str(), made.kind, made.template), ("Weekly 3 December", Kind::Page, None));
+        assert_eq!(markdown_of(&s.core, &s.ken, &made.id), MEETING);
+        let opened = tree::get_page(&s.core, &s.ken, PageId { id: made.id.clone() }).unwrap().output;
+        assert_eq!(opened.tags, ["meetings", "minutes"]);
+        assert_eq!(opened.template, None, "the new Page is no Template");
+        let versions = list_versions(&s.core, &s.ken, VersionsOfPage { page_id: made.id.clone() }).unwrap().output.versions;
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].authors, [Author::Member { id: "member-ken".into(), name: "Ken".into() }]);
+    }
+
+    #[test]
+    fn changing_the_template_later_changes_no_page_made_from_it() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Checklist", "- [ ] One\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        let made = from_template(&s.core, &s.ken, &s.engineering, "Release", &template).unwrap();
+
+        crate::ops::content::replace_page(&s.core, &s.ada, crate::ops::content::NewContent { page_id: template.clone(), markdown: "- [ ] Two\n".into() }).unwrap();
+        add_tag(&s.core, &s.ada, PageTag { page_id: template, tag: "later".into() }).unwrap();
+
+        assert_eq!(markdown_of(&s.core, &s.ken, &made.id), "- [ ] One\n");
+        assert!(tree::get_page(&s.core, &s.ken, PageId { id: made.id }).unwrap().output.tags.is_empty());
+    }
+
+    fn attach(core: &Core, by: &Principal, page_id: &str, name: &str, content: &[u8]) -> String {
+        let content = base64::engine::general_purpose::STANDARD.encode(content);
+        attach_file(core, by, NewAttachment { page_id: page_id.into(), name: name.into(), content }).unwrap().output.id
+    }
+
+    /// The IDs of the Attachments the content shows or links to, in order.
+    fn attachment_ids_in(markdown: &str) -> Vec<String> {
+        markdown.split("/api/attachments/").skip(1).map(|rest| rest.chars().take_while(char::is_ascii_hexdigit).collect()).collect()
+    }
+
+    #[test]
+    fn the_templates_images_and_files_show_in_the_new_page_for_its_readers_also_once_the_template_is_gone() {
+        let s = setup();
+        // A Template of the whole Workspace in an Area Dennis cannot read.
+        let handbook = create_area(&s.core, &s.ada, NewArea { name: "Handbook".into() }).unwrap().output.id;
+        give_role(&s.core, &handbook, &s.ken, Role::Read);
+        let template = page(&s.core, &s.ada, &handbook, "Incident", "");
+        let diagram = attach(&s.core, &s.ada, &template, "diagram.png", b"a diagram");
+        let log = attach(&s.core, &s.ada, &template, "log.txt", b"a log");
+        let markdown = format!("![Flow](/api/attachments/{diagram})\n\nSee [the log](/api/attachments/{log}).\n");
+        crate::ops::content::replace_page(&s.core, &s.ada, crate::ops::content::NewContent { page_id: template.clone(), markdown }).unwrap();
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Workspace)).unwrap();
+
+        let made = from_template(&s.core, &s.ken, &s.engineering, "Outage", &template).unwrap();
+
+        let shown = attachment_ids_in(&markdown_of(&s.core, &s.dennis, &made.id));
+        assert_eq!(shown.len(), 2);
+        assert!(!shown.contains(&diagram) && !shown.contains(&log), "{shown:?} are copies");
+        let read = |id: &str| open_attachment(&s.core, &s.dennis, id).map(|(attachment, content)| (attachment.name, attachment.page_id, content));
+        let expected = [("diagram.png", b"a diagram".as_slice()), ("log.txt", b"a log".as_slice())];
+        for (id, (name, content)) in shown.iter().zip(expected) {
+            assert_eq!(read(id).unwrap(), (name.to_string(), made.id.clone(), content.to_vec()));
+        }
+
+        let trashed = crate::ops::trash::EntryId { id: template.clone() };
+        crate::ops::trash::move_to_trash(&s.core, &s.ada, crate::ops::trash::EntryId { id: template.clone() }).unwrap();
+        crate::ops::trash::delete_from_trash(&s.core, &s.ada, trashed).unwrap();
+
+        for (id, (name, content)) in shown.iter().zip(expected) {
+            assert_eq!(read(id).unwrap(), (name.to_string(), made.id.clone(), content.to_vec()));
+        }
+    }
+
+    #[test]
+    fn a_template_whose_attachment_is_over_the_limit_makes_no_page() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Incident", "Steps");
+        attach(&s.core, &s.ada, &template, "big.bin", b"too large");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        let mut core = s.core;
+        core.core.set_attachment_limit(4);
+
+        let refused = from_template(&core, &s.ken, &s.engineering, "Outage", &template).unwrap_err();
+
+        assert_eq!(refused.kind(), "invalid_input");
+        assert!(refused.message().contains("big.bin"), "{}", refused.message());
+        let tree = get_tree(&core, &s.ken, TreeOfArea { area_id: s.engineering }).unwrap().output;
+        assert_eq!(tree.entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["Incident"]);
+    }
+
+    #[test]
+    fn an_area_is_offered_its_own_templates_and_those_of_the_workspace_its_caller_can_read() {
+        let s = setup();
+        let ours = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        let theirs = page(&s.core, &s.ada, &s.sales, "Offer", "");
+        let everyones = page(&s.core, &s.ada, &s.sales, "Decision record", "");
+        let unmarked = page(&s.core, &s.ada, &s.engineering, "Notes", "");
+        mark(&s.core, &s.ada, &ours, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &theirs, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &everyones, Some(TemplateFor::Workspace)).unwrap();
+
+        // Ken cannot read Sales, so its Workspace-wide Template is not his to see.
+        assert_eq!(offered_titles(&s.core, &s.ken, &s.engineering), [("Runbook".into(), TemplateFor::Area)]);
+        give_role(&s.core, &s.sales, &s.ken, Role::Read);
+        assert_eq!(
+            offered_titles(&s.core, &s.ken, &s.engineering),
+            [("Runbook".into(), TemplateFor::Area), ("Decision record".into(), TemplateFor::Workspace)]
+        );
+        assert_eq!(
+            offered_titles(&s.core, &s.ada, &s.sales),
+            [("Offer".into(), TemplateFor::Area), ("Decision record".into(), TemplateFor::Workspace)]
+        );
+        // A Template of another Area, or a Page that is none, is no Template here.
+        for not_offered in [&theirs, &unmarked] {
+            let refused = from_template(&s.core, &s.ada, &s.engineering, "New", not_offered).unwrap_err();
+            assert_eq!((refused.kind(), refused.message()), ("not_found", NO_SUCH_TEMPLATE), "{not_offered}");
+        }
+    }
+
+    #[test]
+    fn a_template_the_caller_cannot_read_cannot_be_told_from_one_that_does_not_exist() {
+        let s = setup();
+        let hidden = page(&s.core, &s.ada, &s.sales, "Decision record", "");
+        mark(&s.core, &s.ada, &hidden, Some(TemplateFor::Workspace)).unwrap();
+
+        assert!(offered_titles(&s.core, &s.ken, &s.engineering).is_empty());
+        let refused = from_template(&s.core, &s.ken, &s.engineering, "New", &hidden).unwrap_err();
+        let missing = from_template(&s.core, &s.ken, &s.engineering, "New", "0123456789abcdef0123456789abcdef").unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), (missing.kind(), missing.message()));
+        assert_eq!(refused.kind(), "not_found");
+        let marking = mark(&s.core, &s.ken, &hidden, None).unwrap_err();
+        assert_eq!(marking.kind(), "not_found");
+    }
+
+    #[test]
+    fn making_a_page_from_a_template_needs_write_where_it_goes() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Runbook", "Steps");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+
+        let refused = from_template(&s.core, &s.dennis, &s.engineering, "Mine", &template).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        let both = NewPage { entry: at_top(&s.engineering, "Both"), markdown: Some("Text".into()), template_id: Some(template) };
+        assert_eq!(create_page(&s.core, &s.ken, both).unwrap_err().kind(), "invalid_input");
+    }
+
+    #[test]
+    fn who_may_mark_a_template_for_its_area_and_for_the_whole_workspace() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        let outsider = member(&s.core, "Linus", false);
+        let area = Some(TemplateFor::Area);
+        let workspace = Some(TemplateFor::Workspace);
+
+        assert_eq!(mark(&s.core, &s.dennis, &runbook, area).unwrap_err().kind(), "not_permitted");
+        assert_eq!(mark(&s.core, &outsider, &runbook, area).unwrap_err().kind(), "not_found");
+        assert_eq!(mark(&s.core, &Principal::Anonymous, &runbook, area).unwrap_err().kind(), "not_permitted");
+        assert_eq!(mark(&s.core, &s.ken, &runbook, workspace).unwrap_err().kind(), "not_permitted");
+        assert_eq!(mark(&s.core, &s.ken, &runbook, area).unwrap().template, area);
+        assert_eq!(mark(&s.core, &s.ada, &runbook, workspace).unwrap().template, workspace);
+        // Only a Workspace Admin undoes what only they can do.
+        assert_eq!(mark(&s.core, &s.ken, &runbook, None).unwrap_err().kind(), "not_permitted");
+        assert_eq!(mark(&s.core, &s.ada, &runbook, None).unwrap().template, None);
+
+        let personal = personal_area(&s.core, &s.ada);
+        let own = page(&s.core, &s.ada, &personal, "My template", "");
+        assert_eq!(mark(&s.core, &s.ada, &own, workspace).unwrap_err().kind(), "not_permitted");
+        assert_eq!(mark(&s.core, &s.ada, &own, area).unwrap().template, area);
+    }
+
+    #[test]
+    fn a_page_and_the_tree_tell_whether_a_page_is_a_template() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        mark(&s.core, &s.ken, &runbook, Some(TemplateFor::Area)).unwrap();
+
+        let opened = tree::get_page(&s.core, &s.dennis, PageId { id: runbook.clone() }).unwrap().output;
+        assert_eq!(opened.template, Some(TemplateFor::Area));
+        let tree = get_tree(&s.core, &s.dennis, TreeOfArea { area_id: s.engineering.clone() }).unwrap().output;
+        assert_eq!(tree.entries[0].template, Some(TemplateFor::Area));
+    }
+
+    #[test]
+    fn a_template_in_the_trash_is_not_offered_until_it_is_restored() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+
+        crate::ops::trash::move_to_trash(&s.core, &s.ada, crate::ops::trash::EntryId { id: runbook.clone() }).unwrap();
+        assert!(offered_titles(&s.core, &s.ken, &s.engineering).is_empty());
+        assert_eq!(from_template(&s.core, &s.ken, &s.engineering, "New", &runbook).unwrap_err().kind(), "not_found");
+
+        crate::ops::trash::restore_from_trash(&s.core, &s.ada, crate::ops::trash::EntryId { id: runbook.clone() }).unwrap();
+        assert_eq!(offered_titles(&s.core, &s.ken, &s.engineering), [("Runbook".into(), TemplateFor::Area)]);
+        assert!(from_template(&s.core, &s.ken, &s.engineering, "New", &runbook).is_ok());
+    }
+
+    #[test]
+    fn a_moved_template_is_one_of_the_area_it_is_in_now_and_of_a_personal_area_only() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        let record = page(&s.core, &s.ada, &s.engineering, "Decision record", "");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &record, Some(TemplateFor::Workspace)).unwrap();
+        let move_to = |id: &str, area_id: &str| {
+            let to = crate::ops::moves::Place { area_id: area_id.into(), parent_id: None, before_id: None };
+            crate::ops::moves::move_entry(&s.core, &s.ada, crate::ops::moves::MoveEntry { id: id.into(), to }).unwrap();
+        };
+
+        move_to(&runbook, &s.sales);
+        assert_eq!(offered_titles(&s.core, &s.ada, &s.sales), [("Runbook".into(), TemplateFor::Area), ("Decision record".into(), TemplateFor::Workspace)]);
+        assert_eq!(offered_titles(&s.core, &s.ada, &s.engineering), [("Decision record".into(), TemplateFor::Workspace)]);
+
+        let personal = personal_area(&s.core, &s.ada);
+        move_to(&record, &personal);
+        assert_eq!(offered_titles(&s.core, &s.ada, &personal), [("Decision record".into(), TemplateFor::Area)]);
+        assert!(offered_titles(&s.core, &s.ada, &s.engineering).is_empty());
+    }
+
+    #[test]
+    fn an_agent_makes_a_page_from_a_template_with_a_token_that_may_write_and_not_with_a_read_only_one() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Runbook", "Steps\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        let through = |read_only: bool| Principal::Member {
+            id: "member-ken".into(),
+            workspace_admin: false,
+            session: None,
+            token: Some(TokenLimits { id: "token".into(), read_only, areas: None }),
+        };
+        let input = json!({"area_id": s.engineering, "title": "By Claude", "template_id": template});
+
+        let listed = catalogue().call(&s.core, &through(true), "list_templates", json!({"area_id": s.engineering})).unwrap().output;
+        assert_eq!(listed["templates"][0]["id"], json!(template));
+        let refused = catalogue().call(&s.core, &through(true), "create_page", input.clone()).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        let made = catalogue().call(&s.core, &through(false), "create_page", input).unwrap().output;
+        assert_eq!(markdown_of(&s.core, &s.ken, made["id"].as_str().unwrap()), "Steps\n");
+    }
+}
