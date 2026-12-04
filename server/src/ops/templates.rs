@@ -149,13 +149,16 @@ pub fn set_template(core: &Core, principal: &Principal, input: TemplateMark) -> 
             "UPDATE nodes SET template = ?1 WHERE id = ?2",
             rusqlite::params![input.template.map(TemplateFor::stored), input.page_id],
         )?;
+        // Told while the database is held, so two changes reach an open Page
+        // in the order they were made.
+        core.live().template_changed(&input.page_id, &input.template);
     }
     core.page_changed(&input.page_id);
     tree::get_page(core, principal, PageId { id: input.page_id })
 }
 
 /// Whether a Page is a Template, and for what. Does not check who may read it.
-pub(super) fn template_of(db: &Connection, page_id: &str) -> rusqlite::Result<Option<TemplateFor>> {
+pub fn template_of(db: &Connection, page_id: &str) -> rusqlite::Result<Option<TemplateFor>> {
     let stored: Option<Option<String>> =
         db.query_row("SELECT template FROM nodes WHERE id = ?1", [page_id], |row| row.get(0)).optional()?;
     Ok(stored.flatten().as_deref().and_then(TemplateFor::from_stored))
@@ -237,11 +240,13 @@ fn point_at_copies(content: &mut [crate::model::Block], copies: &HashMap<String,
 
 /// Turns the Workspace-wide Templates among these nodes into Templates of
 /// their Area, for they were moved into a Personal Area, whose Pages are its
-/// Member's alone.
-pub(super) fn keep_to_personal_area<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<()> {
+/// Member's alone. Whoever has one of them open is told.
+pub(super) fn keep_to_personal_area<'a>(core: &Core, db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<()> {
     let mut statement = db.prepare("UPDATE nodes SET template = 'area' WHERE id = ?1 AND template = 'workspace'")?;
     for node in nodes {
-        statement.execute([node])?;
+        if statement.execute([node])? > 0 {
+            core.live().template_changed(node, &Some(TemplateFor::Area));
+        }
     }
     Ok(())
 }
@@ -533,6 +538,31 @@ mod tests {
         move_to(&record, &personal);
         assert_eq!(offered_titles(&s.core, &s.ada, &personal), [("Decision record".into(), TemplateFor::Area)]);
         assert!(offered_titles(&s.core, &s.ada, &s.engineering).is_empty());
+    }
+
+    #[test]
+    fn people_with_the_page_open_are_told_whenever_its_template_mark_changes() {
+        let s = setup();
+        let record = page(&s.core, &s.ada, &s.engineering, "Decision record", "");
+        let mut frames = s.core.live().open(&record).unwrap().frames.subscribe();
+
+        mark(&s.core, &s.ken, &record, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &record, Some(TemplateFor::Workspace)).unwrap();
+        // Moved into a Personal Area, it is a Template of that Area only.
+        let to = crate::ops::moves::Place { area_id: personal_area(&s.core, &s.ada), parent_id: None, before_id: None };
+        crate::ops::moves::move_entry(&s.core, &s.ada, crate::ops::moves::MoveEntry { id: record.clone(), to }).unwrap();
+        mark(&s.core, &s.ada, &record, None).unwrap();
+        // A refused change tells nobody anything.
+        mark(&s.core, &s.dennis, &record, Some(TemplateFor::Area)).unwrap_err();
+
+        let mut sent = Vec::new();
+        while let Ok((from, frame)) = frames.try_recv() {
+            if frame[0] == crate::live::FRAME_TEMPLATE {
+                assert_eq!(from, crate::live::FROM_TURTLE);
+                sent.push(serde_json::from_slice::<serde_json::Value>(&frame[1..]).unwrap());
+            }
+        }
+        assert_eq!(sent, [json!("area"), json!("workspace"), json!("area"), json!(null)]);
     }
 
     #[test]
