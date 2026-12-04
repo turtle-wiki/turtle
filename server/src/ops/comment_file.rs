@@ -277,26 +277,33 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
             rusqlite::params![thread_id, page_id, thread.comments[0].written_at, thread.resolved_at, quote, start, end],
         )?;
         for (comment, markdown) in thread.comments.into_iter().zip(markdown) {
-            // Who it is by: an account here, or else the name alone.
+            // Who it is by: an account here, or else the name alone; without a name, nobody.
             let (mut member_id, mut agent_id, mut agent, mut author_name) = (None, None, String::new(), None);
+            let named = |name: &str| !name.trim().is_empty();
             match comment.author {
                 Some(FileAuthor::Member { id, name }) => match id {
                     Some(id) if exists("members", &id)? => member_id = Some(id),
-                    _ => author_name = Some(name),
+                    _ if named(&name) => author_name = Some(name),
+                    _ => {}
                 },
-                Some(FileAuthor::AgentForMember { name, member_id: id, member_name }) => {
-                    agent = name;
-                    match id {
-                        Some(id) if exists("members", &id)? => member_id = Some(id),
-                        _ => author_name = Some(member_name),
+                Some(FileAuthor::AgentForMember { name, member_id: id, member_name }) => match id {
+                    Some(id) if exists("members", &id)? => {
+                        agent = name;
+                        member_id = Some(id);
                     }
-                }
+                    _ if named(&member_name) => {
+                        agent = name;
+                        author_name = Some(member_name);
+                    }
+                    _ => {}
+                },
                 Some(FileAuthor::Agent { id, name }) => match id {
                     Some(id) if exists("agents", &id)? => agent_id = Some(id),
-                    _ => {
+                    _ if named(&name) => {
                         agent = name;
                         author_name = Some(String::new());
                     }
+                    _ => {}
                 },
                 None => {}
             }
@@ -778,6 +785,25 @@ mod tests {
         let read: Vec<(&str, i64)> = thread.comments.iter().map(|comment| (comment.markdown.as_str(), comment.written_at)).collect();
         // The reply is dated no earlier than what it answers.
         assert_eq!(read, [("First.\n", 1_780_272_000), ("Reply.\n", 1_780_272_000)]);
+    }
+
+    #[test]
+    fn an_imported_author_without_an_account_or_a_name_is_nobody() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let comment = |author: &str| format!(r#"{{"comments": [{{"written_at": "2026-12-04T12:13:14Z", "author": {author}, "markdown": "Hi."}}]}}"#);
+        let comments = format!(
+            r#"{{"format": 1, "threads": [{}, {}, {}]}}"#,
+            comment(r#"{"kind": "agent", "name": " "}"#),
+            comment(r#"{"kind": "agent_for_member", "name": "Claude", "member_name": ""}"#),
+            comment(r#"{"kind": "member", "name": ""}"#),
+        );
+
+        let imported = import_zip(&core, &grace, &area_id, zip_of(&[("Deploy.md", "Check the hosts.\n"), ("Deploy/_comments.json", &comments)]));
+
+        let authors: Vec<_> = threads(&core, &grace, &imported.entries[0].id).iter().map(|thread| (thread.comments[0].author.clone(), thread.comments[0].named_author.clone())).collect();
+        assert_eq!(authors, [(None, None), (None, None), (None, None)]);
     }
 
     #[test]
