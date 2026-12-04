@@ -161,12 +161,19 @@
     }
   }
 
-  /** The menu stays open, so the tick shows the choice was taken. */
+  /**
+   * The menu stays open, so the tick shows the choice was taken. A second
+   * click waits for the first to be answered, or it would send the same value.
+   */
+  let savingCommentMails = $state(false)
   async function toggleCommentMails() {
+    savingCommentMails = true
     try {
       await session.chooseCommentMails(!session.commentMails)
     } catch (caught) {
       reportFailure(caught, t('sidebar.comment_mails_not_saved'))
+    } finally {
+      savingCommentMails = false
     }
   }
 
@@ -406,7 +413,7 @@
   </div>
   <hr />
   {#if session.member && session.sendsMail}
-    <button type="button" class="menu-item choice" role="menuitemcheckbox" aria-checked={session.commentMails} onclick={toggleCommentMails}>
+    <button type="button" class="menu-item choice" role="menuitemcheckbox" aria-checked={session.commentMails} disabled={savingCommentMails} onclick={toggleCommentMails}>
       {t('sidebar.comment_mails')}
       {#if session.commentMails}<Icon name="check" size={14} />{/if}
     </button>
