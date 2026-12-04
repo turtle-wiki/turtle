@@ -311,7 +311,7 @@
   <NameDialog bind:this={renameDialog} label={t('area_screen.name_label')} action={t('common.rename')} onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}
-    label={entries?.length ? t('area_screen.new_page_title', { name: area?.name ?? '' }) : t('area_screen.first_page_title')}
+    label={entries?.length ? t('area_screen.new_page_title', { name: area ? areaName(area) : '' }) : t('area_screen.first_page_title')}
     action={t('area_screen.create_page')}
     onsubmit={createPage}
   />
