@@ -1195,6 +1195,11 @@ export type WaitingThread = {
   comment: Comment
   page_id: string
   page_title: string
+  /** The passage of the Page the Thread is about, on one line: all of a
+short one, the first 200 characters or so of a longer one, ending
+in `…`. None for a Thread about the whole Page. It is the text the
+Thread quoted when it started, whether or not the Page still says it. */
+  quote?: string | null
   thread_id: string
 }
 
@@ -1868,7 +1873,7 @@ code blocks, images or Attachments. At most 10000 characters. */
     }
     output: null
   }
-  /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
+  /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
   list_waiting_threads: {
     input: Record<string, never>
     output: WaitingThreads
