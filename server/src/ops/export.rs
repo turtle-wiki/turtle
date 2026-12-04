@@ -108,7 +108,7 @@ pub(super) fn readable_subtree(
                 return Err(OpError::NotFound("There is no such Page or Folder.".into()));
             }
             let children = tree::beneath(db, principal, &area.id, id)?;
-            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), role: found.role, own_grants: false, children };
+            let top = Entry { id: id.to_string(), kind: found.kind, title: found.title.clone(), role: found.role, own_grants: false, template: super::templates::template_of(db, id)?, children };
             (found.title, vec![top])
         }
     })
@@ -410,7 +410,7 @@ mod tests {
     fn page(core: &Core, writer: &Principal, area_id: &str, parent: Option<&str>, title: &str, markdown: &str) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: parent.map(Into::into), title: title.into() };
         let markdown = (!markdown.is_empty()).then(|| markdown.to_string());
-        create_page(core, writer, NewPage { entry, markdown }).unwrap().output.id
+        create_page(core, writer, NewPage::with_markdown(entry, markdown)).unwrap().output.id
     }
 
     /// What the ZIP holds: each file's path with its text, and each

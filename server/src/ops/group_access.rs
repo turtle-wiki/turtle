@@ -50,7 +50,7 @@ fn fixture() -> Fixture {
     }
     let area_id = create_area(&core, &grace, NewArea { name: "Engineering".into() }).unwrap().output.id;
     let entry = NewEntry { area_id: area_id.clone(), parent_id: None, title: "Runbook".into() };
-    let runbook = create_page(&core, &grace, NewPage { entry, markdown: Some("Restart the frobnicator.".into()) }).unwrap().output.id;
+    let runbook = create_page(&core, &grace, NewPage::with_markdown(entry, Some("Restart the frobnicator.".into()))).unwrap().output.id;
     let tag = super::tags::PageTag { page_id: runbook.clone(), tag: "oncall".into() };
     super::tags::add_tag(&core, &grace, tag).unwrap();
     Fixture { core, ada, grace, ken, lin, platform, area_id, runbook }

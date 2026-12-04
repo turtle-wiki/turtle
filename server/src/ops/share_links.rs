@@ -614,7 +614,7 @@ mod tests {
         let area = create_area(core, &grace, NewArea { name: "Handbook".into() }).unwrap().output.id;
         let entry = |parent: Option<&str>, title: &str| NewEntry { area_id: area.clone(), parent_id: parent.map(Into::into), title: title.into() };
         let page = |parent: Option<&str>, title: &str, markdown: &str| {
-            create_page(core, &grace, NewPage { entry: entry(parent, title), markdown: Some(markdown.into()) }).unwrap().output.id
+            create_page(core, &grace, NewPage::with_markdown(entry(parent, title), Some(markdown.into()))).unwrap().output.id
         };
         let welcome = page(None, "Welcome", "Hello.");
         let guides = create_folder(core, &grace, entry(None, "Guides")).unwrap().output.id;

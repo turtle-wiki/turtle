@@ -1417,7 +1417,7 @@ mod tests {
         let written = crate::ops::tree::create_page(
             &core,
             &grace,
-            crate::ops::tree::NewPage { entry: crate::ops::tree::NewEntry { area_id: ops.clone(), parent_id: None, title: "Notes".into() }, markdown: Some(to_deploy.into()) },
+            crate::ops::tree::NewPage::with_markdown(crate::ops::tree::NewEntry { area_id: ops.clone(), parent_id: None, title: "Notes".into() }, Some(to_deploy.into())),
         )
         .unwrap()
         .output
