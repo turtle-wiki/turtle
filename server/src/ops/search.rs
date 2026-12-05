@@ -188,9 +188,10 @@ fn document(db: &Connection, page_id: &str) -> anyhow::Result<Option<PageDocumen
     };
     let text = crate::model::plain_text(&blocks);
     let links = crate::model::linked_pages(&blocks);
+    let comment_links = super::comments::linked_pages(db, page_id)?;
     let tags = tags::tags_of(db, page_id)?;
     let attachment_names = attachments::names_of(db, page_id)?;
-    Ok(Some(PageDocument { page_id: page_id.to_string(), area_id, access, title, text, tags, attachment_names, links }))
+    Ok(Some(PageDocument { page_id: page_id.to_string(), area_id, access, title, text, tags, attachment_names, links, comment_links }))
 }
 
 #[cfg(test)]
