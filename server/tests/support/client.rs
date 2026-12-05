@@ -26,6 +26,7 @@ const FRAME_PRESENCE: u8 = 1;
 const FRAME_PRESENCE_REQUEST: u8 = 2;
 const FRAME_AGENT_UPDATE: u8 = 3;
 const FRAME_TAGS: u8 = 4;
+const FRAME_TEMPLATE: u8 = 6;
 
 /// The fragment the editor binds the document to.
 const FRAGMENT: &str = "default";
@@ -44,6 +45,9 @@ pub struct Content {
     pub others: HashMap<u64, String>,
     /// The Page's Tags as the server last sent them; none sent yet if `None`.
     pub tags: Option<Vec<String>>,
+    /// What the Page is a Template for, as the server last said: `Some(None)`
+    /// for a Page that is none, and `None` when it has not said yet.
+    pub template: Option<Option<String>>,
 }
 
 struct Shared {
@@ -53,6 +57,7 @@ struct Shared {
     /// This client's own presence: (clock, JSON state).
     own_presence: Mutex<Option<(u64, String)>>,
     tags: Mutex<Option<Vec<String>>>,
+    template: Mutex<Option<Option<String>>>,
     /// Told of every update from the server once it is applied.
     observer: Mutex<Option<Observer>>,
 }
@@ -93,6 +98,7 @@ impl TestClient {
             others: Mutex::new(HashMap::new()),
             own_presence: Mutex::new(None),
             tags: Mutex::new(None),
+            template: Mutex::new(None),
             observer: Mutex::new(None),
         });
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Message>();
@@ -149,6 +155,10 @@ impl TestClient {
                         FRAME_TAGS => {
                             let tags = serde_json::from_slice(payload).expect("the server sent unreadable Tags");
                             *shared.tags.lock().unwrap() = Some(tags);
+                        }
+                        FRAME_TEMPLATE => {
+                            let template = serde_json::from_slice(payload).expect("the server sent an unreadable Template mark");
+                            *shared.template.lock().unwrap() = Some(template);
                         }
                         FRAME_PRESENCE_REQUEST => {
                             if let Some(frame) = own_presence_frame(&shared) {
@@ -258,11 +268,13 @@ impl TestClient {
             .map(|(&client, (_, state))| (client, state.clone()))
             .collect();
         let tags = self.shared.tags.lock().unwrap().clone();
+        let template = self.shared.template.lock().unwrap().clone();
         Content {
             paragraphs,
             document,
             others,
             tags,
+            template,
         }
     }
 

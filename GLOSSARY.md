@@ -159,7 +159,7 @@ _Avoid_: Internal link, wiki link, reference
 _German_: Seitenlink
 
 **Backlink**:
-A Page whose content holds a Page link to another Page, as that other Page lists it under "Linked from", so a reader can follow a subject both ways. Only Pages the reader may read are listed, none in the Trash, and a Page link in a code block does not make one.
+A Page whose content, or a Comment on it, holds a Page link to another Page, as that other Page lists it under "Linked from", so a reader can follow a subject both ways. Only Pages the reader may read are listed, none in the Trash, and a Page link in a code block does not make one, nor one in a resolved Thread or a deleted Comment. A Page that links only in a Comment is listed as such.
 _Avoid_: Incoming link, inbound link, reverse link, referrer
 _German_: Rückverweis
 
