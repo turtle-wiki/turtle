@@ -524,6 +524,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // When its author last changed a Comment's text; none for one that
+    // reads as it was written. The earlier text is kept nowhere.
+    "ALTER TABLE comments ADD COLUMN edited_at INTEGER;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

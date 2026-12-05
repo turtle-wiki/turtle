@@ -3,7 +3,7 @@
    * Where a Comment or a reply is written, as Markdown running text. Typing
    * `@` where a word starts asks whom to mention, as in the editor.
    */
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { startsMention, withMention } from '../lib/comments'
   import { t } from '../lib/i18n.svelte'
   import type { Profile } from '../lib/operations.gen'
@@ -14,6 +14,7 @@
     label,
     placeholder,
     action,
+    initial = '',
     onsend,
     oncancel,
   }: {
@@ -23,13 +24,15 @@
     placeholder: string
     /** What the button says. */
     action: string
+    /** The text the field starts with, as when a Comment is edited. */
+    initial?: string
     /** Sends the text; resolves true once it is written, which empties the field. */
     onsend: (text: string) => Promise<boolean>
     /** Offers to stop writing, as for a reply. */
     oncancel?: () => void
   } = $props()
 
-  let text = $state('')
+  let text = $state(untrack(() => initial))
   let sending = $state(false)
   let field = $state<HTMLTextAreaElement>()
   let picker = $state<PersonPicker>()
@@ -75,9 +78,10 @@
     if (event.key === 'Escape' && oncancel) oncancel()
   }
 
-  /** Puts the cursor in the field, as when someone starts a reply. */
+  /** Puts the cursor in the field, after what it holds, as when someone starts a reply. */
   export function focus() {
     field?.focus()
+    field?.setSelectionRange(text.length, text.length)
   }
 </script>
 

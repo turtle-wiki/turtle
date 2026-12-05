@@ -112,12 +112,17 @@ standalone Agent. None once it is deleted or its author was removed. */
   author?: Author | null
   /** Deleted while replies follow it: it has neither text nor author. */
   deleted: boolean
+  /** When its author last changed its text, in seconds since the Unix
+epoch; none for a Comment that reads as it was written. */
+  edited_at?: number | null
   id: string
   /** The text as Markdown, each Page link with the title the caller may
 see and each Mention with the person's current name. */
   markdown: string
   /** Whether the caller may delete it. */
   may_delete: boolean
+  /** Whether the caller may edit it: only its author may. */
+  may_edit: boolean
   /** The same text in paragraphs of pieces, for showing it. */
   paragraphs: (Piece[])[]
   /** Seconds since the Unix epoch. */
@@ -1868,13 +1873,25 @@ code blocks, images or Attachments. At most 10000 characters. */
     }
     output: Thread
   }
-  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited. */
+  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. */
   delete_comment: {
     input: {
       comment_id: string
       page_id: string
     }
     output: null
+  }
+  /** Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is mailed as for a new Comment when Turtle sends mail, and finds the Thread on their start screen unless it is resolved or they wrote in it after the Comment; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone. */
+  edit_comment: {
+    input: {
+      comment_id: string
+      page_id: string
+      /** The text the Comment holds from now on, in place of all it held:
+running text as Markdown, as `add_comment` takes it. At most 10000
+characters. */
+      text: string
+    }
+    output: Thread
   }
   /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
   list_waiting_threads: {
@@ -2521,6 +2538,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   resolve_thread: { browser_only: false, changes: true },
   reopen_thread: { browser_only: false, changes: true },
   delete_comment: { browser_only: false, changes: true },
+  edit_comment: { browser_only: false, changes: true },
   list_waiting_threads: { browser_only: false, changes: false },
   list_versions: { browser_only: false, changes: true },
   get_version: { browser_only: false, changes: true },
