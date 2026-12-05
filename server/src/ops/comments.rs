@@ -58,7 +58,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_waiting_threads",
-            "Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read.",
+            "Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read.",
             list_waiting_threads,
         )
         .changes = false;
@@ -66,6 +66,9 @@ pub(super) fn register(catalogue: &mut Catalogue) {
 
 /// The longest Comment, generous for a few paragraphs.
 const MAX_COMMENT_LENGTH: usize = 10_000;
+/// How much of a passage a mail and the start screen show.
+const MAX_SHOWN_QUOTE_LENGTH: usize = 200;
+
 /// The longest passage a Thread can be about.
 const MAX_QUOTE_LENGTH: usize = 10_000;
 
@@ -226,6 +229,11 @@ pub struct WaitingThread {
     pub page_id: String,
     pub page_title: String,
     pub thread_id: String,
+    /// The passage of the Page the Thread is about, on one line: all of a
+    /// short one, the first 200 characters or so of a longer one, ending
+    /// in `…`. None for a Thread about the whole Page. It is the text the
+    /// Thread quoted when it started, whether or not the Page still says it.
+    pub quote: Option<String>,
     /// The newest Comment written after the caller's last, or mentioning them.
     pub comment: Comment,
 }
@@ -441,7 +449,7 @@ pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> O
     };
     let db = core.db();
     let mut statement = db.prepare(
-        "SELECT DISTINCT comment_threads.id, comment_threads.page_id, nodes.title
+        "SELECT DISTINCT comment_threads.id, comment_threads.page_id, nodes.title, comment_threads.quote
          FROM comment_threads
          JOIN nodes ON nodes.id = comment_threads.page_id
          JOIN comments ON comments.thread_id = comment_threads.id
@@ -450,14 +458,14 @@ pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> O
            AND (comments.member_id = ?1 OR comment_mentions.person_id = ?1)",
     )?;
     let candidates = statement
-        .query_map([me], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+        .query_map([me], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, Option<String>>(3)?)))?
         .collect::<Result<Vec<_>, _>>()?;
     let mentioning_me: HashSet<String> = db
         .prepare("SELECT comment_id FROM comment_mentions WHERE person_id = ?1")?
         .query_map([me], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     let mut waiting = Vec::new();
-    for (thread_id, page_id, page_title) in candidates {
+    for (thread_id, page_id, page_title, quote) in candidates {
         // Asked of each Page as it is now: access may have gone since.
         let Some(role) = permissions::role_on(&db, principal, &page_id)? else { continue };
         let comments = stored_comments(&db, &thread_id)?;
@@ -470,7 +478,8 @@ pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> O
         });
         if let Some(newest) = newest {
             let comment = shown(&db, principal, role, newest)?;
-            waiting.push(WaitingThread { page_id, page_title, thread_id, comment });
+            let quote = quote.as_deref().map(shown_quote);
+            waiting.push(WaitingThread { page_id, page_title, thread_id, quote, comment });
         }
     }
     waiting.sort_by_key(|waiting| std::cmp::Reverse(waiting.comment.written_at));
@@ -741,6 +750,34 @@ fn shortened(text: &str, length: usize) -> String {
     }
 }
 
+/// A passage as a mail and the start screen show it: on one line, and a long
+/// one cut at the end of the last word that fits, with an ellipsis.
+fn shown_quote(quote: &str) -> String {
+    let words: Vec<&str> = quote.split_whitespace().collect();
+    let whole = words.join(" ");
+    if whole.chars().count() <= MAX_SHOWN_QUOTE_LENGTH {
+        return whole;
+    }
+    let mut fitting = String::new();
+    let mut length = 0;
+    for word in words {
+        let longer = length + usize::from(length > 0) + word.chars().count();
+        if longer > MAX_SHOWN_QUOTE_LENGTH {
+            break;
+        }
+        if length > 0 {
+            fitting.push(' ');
+        }
+        fitting.push_str(word);
+        length = longer;
+    }
+    if fitting.is_empty() {
+        // One word longer than all that is shown.
+        return shortened(&whole, MAX_SHOWN_QUOTE_LENGTH);
+    }
+    format!("{fitting}\u{2026}")
+}
+
 /// Whether the principal, holding `role` on the Page, may resolve and reopen
 /// the Thread. Through a read-only Token nobody may.
 fn may_resolve(db: &Connection, principal: &Principal, role: Role, thread_id: &str) -> rusqlite::Result<bool> {
@@ -912,18 +949,21 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
     let link = members::full_address(core, &format!("/p/{page_id}#comment-{comment_id}"))
         .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
     let db = core.db();
-    let found: Option<(String, String)> = db
+    let found: Option<(String, String, Option<String>)> = db
         .query_row(
-            "SELECT comments.thread_id, nodes.title FROM comments
+            "SELECT comments.thread_id, nodes.title, comment_threads.quote FROM comments
              JOIN comment_threads ON comment_threads.id = comments.thread_id
              JOIN nodes ON nodes.id = comment_threads.page_id
              WHERE comments.id = ?1 AND comments.deleted_at IS NULL",
             [comment_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     // Deleted again before the mail went.
-    let Some((thread_id, page_title)) = found else { return Ok(Vec::new()) };
+    let Some((thread_id, page_title, quote)) = found else { return Ok(Vec::new()) };
+    // The passage as the Thread quoted it: the mail does not look up whether
+    // the Page still says it.
+    let passage = quote.as_deref().map(shown_quote);
     let comments = stored_comments(&db, &thread_id)?;
     let Some(position) = comments.iter().position(|comment| comment.id == comment_id) else { return Ok(Vec::new()) };
     let comment = &comments[position];
@@ -955,7 +995,11 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
             continue;
         }
         let language = accounts::chosen_language(&db, &person_id)?.unwrap_or(InterfaceLanguage::En);
-        let text = plain_text(&paragraphs(&db, &reader, &blocks)?);
+        let mut text = plain_text(&paragraphs(&db, &reader, &blocks)?);
+        if let Some(passage) = &passage {
+            // Set off the way plain-text mail quotes, ahead of the Comment about it.
+            text = format!("> {passage}\n\n{text}");
+        }
         let author = author_in_words(language, author);
         let values = [("author", author.as_str()), ("page", page_title.as_str()), ("text", text.trim_end()), ("link", link.as_str())];
         mails.push(Mail {
@@ -1559,6 +1603,12 @@ mod tests {
         replace_page(core, grace, NewContent { page_id: page_id.into(), markdown: markdown.into() }).unwrap();
     }
 
+    /// A Thread about the passage `quote`, started by a Comment saying `text`.
+    fn on_passage_saying(core: &Core, by: &Principal, page_id: &str, quote: &str, text: &str) -> Result<Thread, OpError> {
+        let input = NewComment { page_id: page_id.into(), text: text.into(), quote: Some(quote.into()), ..NewComment::default() };
+        add_comment(core, by, input).map(|thread| thread.output)
+    }
+
     fn on_passage(core: &Core, by: &Principal, page_id: &str, quote: &str, section: Option<&str>) -> Result<Thread, OpError> {
         let input = NewComment {
             page_id: page_id.into(),
@@ -1568,6 +1618,83 @@ mod tests {
             ..NewComment::default()
         };
         add_comment(core, by, input).map(|thread| thread.output)
+    }
+
+    /// A passage longer than a mail or the start screen shows: 30 words of
+    /// nine letters, 299 characters. Twenty of them and the spaces between
+    /// are 199 characters; the next word would end at 209.
+    fn long_passage() -> (String, String) {
+        let words = |count: usize| vec!["abcdefghi"; count].join(" ");
+        (words(30), format!("{}\u{2026}", words(20)))
+    }
+
+    #[test]
+    fn a_mail_about_a_comment_on_a_passage_quotes_the_passage_ahead_of_it_and_a_long_one_in_part() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let Engineering { core, grace, area_id, page_id } = with_core(core);
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let (long, shown) = long_passage();
+        written(&core, &grace, &page_id, &format!("Run the rollback step\n\nbefore noon.\n\n{long}"));
+        let bodies = || mailer.sent().into_iter().map(|mail| (mail.to, mail.body)).collect::<Vec<_>>();
+        let body = |passage: &str, text: &str, comment_id: &str| {
+            format!("{passage}{text}\n\nSee the Comment on the Page:\nhttps://turtle.example.org/p/{page_id}#comment-{comment_id}\n")
+        };
+
+        // A short passage is quoted whole, on one line though it runs across two paragraphs.
+        let short = on_passage_saying(&core, &grace, &page_id, "rollback step\n\nbefore", "[@Ken](turtle:member/member-ken), is this right?").unwrap();
+        // A reply is about the same passage.
+        reply(&core, &ken, &page_id, &short.id, "It is.").unwrap();
+        // A long one is cut at the end of a word.
+        let started = on_passage_saying(&core, &grace, &page_id, &long, "[@Ken](turtle:member/member-ken), too long.").unwrap();
+        // A Thread about the whole Page is mailed as it was.
+        let whole = comment(&core, &grace, &page_id, "[@Ken](turtle:member/member-ken), all good.");
+
+        assert_eq!(
+            bodies(),
+            [
+                (
+                    "member-ken@example.org".to_string(),
+                    body("Grace commented on Deploy on Turtle:\n\n> rollback step before\n\n", "@Ken, is this right?", &short.comments[0].id)
+                ),
+                (
+                    "member-grace@example.org".to_string(),
+                    body("Ken commented on Deploy on Turtle:\n\n> rollback step before\n\n", "It is.", &reply_id(&core, &grace, &page_id, &short.id))
+                ),
+                (
+                    "member-ken@example.org".to_string(),
+                    body(&format!("Grace commented on Deploy on Turtle:\n\n> {shown}\n\n"), "@Ken, too long.", &started.comments[0].id)
+                ),
+                ("member-ken@example.org".to_string(), body("Grace commented on Deploy on Turtle:\n\n", "@Ken, all good.", &whole.comments[0].id)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_start_screen_gives_the_passage_a_waiting_thread_is_about_and_a_long_one_in_part() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let ken = member(&core, "Ken", false);
+        give_role(&core, &area_id, &ken, Role::Read);
+        let (long, shown) = long_passage();
+        written(&core, &grace, &page_id, &format!("Run the rollback step\n\nbefore noon.\n\n{long}"));
+
+        on_passage_saying(&core, &grace, &page_id, "rollback step\n\nbefore", "[@Ken](turtle:member/member-ken), is this right?").unwrap();
+        core.advance(10);
+        on_passage_saying(&core, &grace, &page_id, &long, "[@Ken](turtle:member/member-ken), too long.").unwrap();
+        core.advance(10);
+        comment(&core, &grace, &page_id, "[@Ken](turtle:member/member-ken), all good.");
+        // The passage goes from the Page; the Thread still waits, about what it quoted.
+        written(&core, &grace, &page_id, "Rewritten.");
+
+        let quotes: Vec<Option<String>> =
+            list_waiting_threads(&core, &ken, Nothing {}).unwrap().output.threads.into_iter().map(|waiting| waiting.quote).collect();
+        assert_eq!(quotes, [None, Some(shown), Some("rollback step before".to_string())]);
+    }
+
+    /// The newest Comment of a Thread.
+    fn reply_id(core: &Core, reader: &Principal, page_id: &str, thread_id: &str) -> String {
+        let threads = listed(core, reader, page_id, true).threads;
+        threads.iter().find(|thread| thread.id == thread_id).unwrap().comments.last().unwrap().id.clone()
     }
 
     /// Each Thread's quote and whether its passage is in the Page, as `reader` lists them.
