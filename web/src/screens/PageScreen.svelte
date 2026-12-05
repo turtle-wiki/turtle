@@ -112,6 +112,18 @@
   })
 
   /**
+   * Turtle says what the open Page is a Template for, when it is opened and
+   * whenever someone marks or unmarks it. The Page shows it at once, and the
+   * tree is loaded again where it still shows the mark as it was.
+   */
+  function templateChanged(template: TemplateFor | null) {
+    if (!page) return
+    if ((page.template ?? null) !== template) page = { ...page, template }
+    const inTree = findEntry(navigation.tree(page.area.id) ?? [], page.id)
+    if (inTree && (inTree.template ?? null) !== template) void navigation.reloadTrees([page.area.id])
+  }
+
+  /**
    * Where the sidebar's tree last showed this Page: what it is beneath, or
    * nothing once it left the tree. When that changes, the Page was moved,
    * and it is read again for its new Area and path.
@@ -160,7 +172,7 @@
 {:else if loadFailed}
   <main class="message">{t('page_screen.not_loaded')}</main>
 {:else if page}
-  <PageView {page} ondisconnect={checkAccess} onagent={refresh} />
+  <PageView {page} ondisconnect={checkAccess} onagent={refresh} ontemplate={templateChanged} />
 {/if}
 
 <style>

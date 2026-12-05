@@ -29,6 +29,10 @@ pub const FRAME_TAGS: u8 = 4;
 /// deleted, or its Thread resolved or reopened, so editors fetch the
 /// Comments again. They are not part of the content.
 pub const FRAME_COMMENTS: u8 = 5;
+/// What the Page is a Template for, as JSON: "area", "workspace", or null for
+/// a Page that is none. Sent by the server whenever it changes. It is not
+/// part of the content.
+pub const FRAME_TEMPLATE: u8 = 6;
 
 /// The connection a frame came from when Turtle itself made the change.
 pub const FROM_TURTLE: u64 = 0;
@@ -245,6 +249,15 @@ impl Pages {
         let _ = page.frames.send((FROM_TURTLE, frame(FRAME_TAGS, &tags)));
     }
 
+    /// Tells everyone who has the Page open what it is a Template for now,
+    /// `template` being that as the frame says it. A Page nobody has open is
+    /// left closed: it is read with its mark when opened.
+    pub fn template_changed(&self, page_id: &str, template: &impl serde::Serialize) {
+        let Some(page) = self.open.lock().unwrap().get(page_id).cloned() else { return };
+        let Ok(template) = serde_json::to_vec(template) else { return };
+        let _ = page.frames.send((FROM_TURTLE, frame(FRAME_TEMPLATE, &template)));
+    }
+
     /// Tells everyone who has the Page open that its Comments changed. Only
     /// that: each fetches them as they may see them.
     pub fn comments_changed(&self, page_id: &str) {
@@ -449,33 +462,23 @@ impl Pages {
     ) -> anyhow::Result<Option<u32>> {
         let mut db = self.db.lock().unwrap();
         let transaction = db.transaction()?;
-        let previous: Option<(u32, String)> = transaction
-            .query_row(
-                "SELECT number, markdown FROM versions WHERE page_id = ?1 ORDER BY number DESC LIMIT 1",
-                [page_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        // A Page that has never been recorded starts out empty.
-        let (last_number, last_markdown) = previous.unwrap_or((0, String::new()));
-        if last_markdown == markdown {
-            return Ok(None);
-        }
-        let number = last_number + 1;
-        transaction.execute(
-            "INSERT INTO versions (page_id, number, markdown, recorded_at, restored_from)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![page_id, number, markdown, now, restored_from],
-        )?;
-        for author in authors {
-            let (member_id, agent_id, agent) = author.stored();
-            transaction.execute(
-                "INSERT INTO version_authors (page_id, number, member_id, agent_id, agent) VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![page_id, number, member_id, agent_id, agent],
-            )?;
-        }
+        let number = insert_version(&transaction, page_id, markdown, now, restored_from, authors)?;
         transaction.commit()?;
-        Ok(Some(number))
+        Ok(number)
+    }
+
+    /// Stores a Page that is being created with its content, as its first
+    /// Version by `by`, through the caller's connection: inside the
+    /// transaction that creates the Page, so the Page is never there without
+    /// its content. Only for a Page nobody can have open yet.
+    pub fn store_new(db: &Connection, page_id: &str, blocks: &[Block], by: &Author, now: i64) -> anyhow::Result<()> {
+        let doc = Doc::new();
+        crate::ydoc::write(&doc, blocks);
+        let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+        db.execute("INSERT INTO pages (id, state) VALUES (?1, ?2)", rusqlite::params![page_id, state])?;
+        let markdown = crate::markdown::to_markdown(&crate::ydoc::read(&doc));
+        insert_version(db, page_id, &markdown, now, None, &BTreeSet::from([by.clone()]))?;
+        Ok(())
     }
 
     /// Writes every changed Page to the database, calls `saved` with the ID
@@ -539,6 +542,45 @@ impl Pages {
     }
 }
 
+/// Records the content as the Page's next Version, unless it is that of the
+/// previous one, and returns its number. The caller's transaction makes the
+/// Version and its authors one step.
+fn insert_version(
+    db: &Connection,
+    page_id: &str,
+    markdown: &str,
+    now: i64,
+    restored_from: Option<u32>,
+    authors: &BTreeSet<Author>,
+) -> anyhow::Result<Option<u32>> {
+    let previous: Option<(u32, String)> = db
+        .query_row(
+            "SELECT number, markdown FROM versions WHERE page_id = ?1 ORDER BY number DESC LIMIT 1",
+            [page_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    // A Page that has never been recorded starts out empty.
+    let (last_number, last_markdown) = previous.unwrap_or((0, String::new()));
+    if last_markdown == markdown {
+        return Ok(None);
+    }
+    let number = last_number + 1;
+    db.execute(
+        "INSERT INTO versions (page_id, number, markdown, recorded_at, restored_from)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![page_id, number, markdown, now, restored_from],
+    )?;
+    for author in authors {
+        let (member_id, agent_id, agent) = author.stored();
+        db.execute(
+            "INSERT INTO version_authors (page_id, number, member_id, agent_id, agent) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![page_id, number, member_id, agent_id, agent],
+        )?;
+    }
+    Ok(Some(number))
+}
+
 /// The state of an open Page nobody uses, locked: nobody else holds it, no
 /// editing connection is open on it and no changes to it wait to be
 /// recorded. Its caller holds the open Pages, so nobody can take it up
@@ -555,7 +597,8 @@ fn unused(page: &Arc<OpenPage>) -> Option<MutexGuard<'_, PageState>> {
 }
 
 /// What of a frame for the editors reaches someone not signed in, reading a
-/// Public Turtle or through a Share Link: the content and the Tags, but
+/// Public Turtle or through a Share Link: the content, the Tags and whether
+/// the Page is a Template, as reading the Page tells them, but
 /// nobody's presence, no Agent's name and no sign of Comments, which carry
 /// names. Who is editing or wrote a change is not theirs to know, as
 /// they are not told a Page's authors (ADR-0015); a Mention in the content
@@ -660,6 +703,7 @@ mod tests {
         assert_eq!(for_public_reader(&agent_update_frame(&agent, &update)), Some(frame(FRAME_UPDATE, &update)));
         assert_eq!(for_public_reader(&frame(FRAME_UPDATE, &update)), Some(frame(FRAME_UPDATE, &update)));
         assert_eq!(for_public_reader(&frame(FRAME_TAGS, b"[\"Runbook\"]")), Some(frame(FRAME_TAGS, b"[\"Runbook\"]")));
+        assert_eq!(for_public_reader(&frame(FRAME_TEMPLATE, b"\"area\"")), Some(frame(FRAME_TEMPLATE, b"\"area\"")));
         assert_eq!(for_public_reader(&frame(FRAME_PRESENCE, b"\x01\x05\x01\x04null")), None);
         assert_eq!(for_public_reader(&[FRAME_PRESENCE_REQUEST]), None);
         assert_eq!(for_public_reader(&[FRAME_COMMENTS]), None);

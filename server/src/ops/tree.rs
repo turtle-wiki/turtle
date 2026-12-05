@@ -247,11 +247,32 @@ fn create(
     placement: Placement<'_>,
     wanted_id: Option<&str>,
 ) -> OpResult<Entry> {
+    let entry = insert(&core.db(), principal, input, kind, placement, wanted_id, core.now())?;
+    if kind == Kind::Page {
+        core.page_changed(&entry.id);
+    }
+    Ok(entry.into())
+}
+
+/// Creates an empty Page at the end of its parent through the caller's
+/// connection, for a caller that creates the Page and what it holds in one
+/// transaction. Telling search of the Page once it is there is the caller's.
+pub(super) fn insert_page(db: &Connection, principal: &Principal, input: NewEntry, now: i64) -> Result<Entry, OpError> {
+    insert(db, principal, input, Kind::Page, Placement::Last, None, now)
+}
+
+fn insert(
+    db: &Connection,
+    principal: &Principal,
+    input: NewEntry,
+    kind: Kind,
+    placement: Placement<'_>,
+    wanted_id: Option<&str>,
+    now: i64,
+) -> Result<Entry, OpError> {
     areas::signed_in(principal)?;
     let mut id = random_hex(16)?;
-    let now = core.now();
-    let db = core.db();
-    let (area, parent_id) = writable_parent(&db, principal, &input.area_id, input.parent_id.as_deref())?;
+    let (area, parent_id) = writable_parent(db, principal, &input.area_id, input.parent_id.as_deref())?;
     let title = valid_title(&input.title)?;
     // Looked for under the same lock as the insert, so nothing takes the ID in between.
     if let Some(wanted) = wanted_id.filter(|wanted| wanted.len() == id.len() && wanted.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
@@ -274,11 +295,8 @@ fn create(
         ),
         rusqlite::params![id, area.id, parent_id, kind.stored(), title, now, quick_note_of],
     )?;
-    if kind == Kind::Page {
-        core.page_changed(&id);
-    }
-    let role = permissions::role_on(&db, principal, &id)?.ok_or_else(|| anyhow::anyhow!("{id} was created unreadable"))?;
-    Ok(Entry { id, kind, title, role, own_grants: false, template: None, children: Vec::new() }.into())
+    let role = permissions::role_on(db, principal, &id)?.ok_or_else(|| anyhow::anyhow!("{id} was created unreadable"))?;
+    Ok(Entry { id, kind, title, role, own_grants: false, template: None, children: Vec::new() })
 }
 
 /// The Area and the node to add Pages and Folders beneath: `parent_id`, or
