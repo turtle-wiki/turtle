@@ -109,6 +109,7 @@
   "authorize_screen.only_reading": "Nur lesen: Es kann lesen, aber nichts ändern",
   "authorize_screen.title": "App verbinden",
   "backlinks.heading": "Verlinkt von",
+  "backlinks.in_comment": "in einem Kommentar",
   "backlinks.not_loaded": "Die Seiten, die hierher verlinken, konnten nicht geladen werden.",
   "callout.danger": "Gefahr",
   "callout.note": "Hinweis",

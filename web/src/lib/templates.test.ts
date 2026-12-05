@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { groupTemplates, setDefaultTemplate, setTemplate, startsFrom, templatesFor } from './templates'
+import { groupTemplates, setDefaultTemplate, setTemplate, startsFrom, templateSent, templatesFor } from './templates'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -51,4 +51,20 @@ test('choosing no default Template for an Area sends null', async () => {
 
   expect(fetch).toHaveBeenCalledWith('/api/set_default_template', expect.objectContaining({ body: JSON.stringify({ area_id: 'a1', template_id: 't1' }) }))
   expect(fetch).toHaveBeenLastCalledWith('/api/set_default_template', expect.objectContaining({ body: JSON.stringify({ area_id: 'a1', template_id: null }) }))
+})
+
+test('a Template mark sent to an open Page is read as what the Page is a Template for', () => {
+  const sent = (mark: string) => new TextEncoder().encode(mark)
+
+  expect(templateSent(sent('"area"'))).toBe('area')
+  expect(templateSent(sent('"workspace"'))).toBe('workspace')
+  expect(templateSent(sent('null'))).toBeNull()
+})
+
+test('a Template mark that cannot be read changes nothing', () => {
+  const sent = (mark: string) => new TextEncoder().encode(mark)
+
+  expect(templateSent(sent('"everyone"'))).toBeUndefined()
+  expect(templateSent(sent('{'))).toBeUndefined()
+  expect(templateSent(new Uint8Array())).toBeUndefined()
 })

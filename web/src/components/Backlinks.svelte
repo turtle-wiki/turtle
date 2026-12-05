@@ -2,7 +2,8 @@
   /*
    * The Pages that link to a Page, under its Attachments, so a reader can
    * follow a subject both ways. Only Pages the person may read are listed,
-   * and nothing shows when there is none. Loaded once, with the Page.
+   * and nothing shows when there is none. One that links only in a Comment
+   * says so, since its content shows no link. Loaded once, with the Page.
    */
   import { listed, type ListedBacklink } from '../lib/backlinks'
   import { t } from '../lib/i18n.svelte'
@@ -39,8 +40,8 @@
       {#each backlinks as backlink (backlink.id)}
         <li>
           <a class="item-name" href={backlink.address} onclick={event => router.follow(event, backlink.address)}>{backlink.title}</a>
-          {#if backlink.areaName}
-            <span class="hint">{backlink.areaName}</span>
+          {#if backlink.areaName || backlink.inComment}
+            <span class="hint">{[backlink.areaName, backlink.inComment && t('backlinks.in_comment')].filter(Boolean).join(' · ')}</span>
           {/if}
         </li>
       {/each}

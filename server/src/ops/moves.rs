@@ -113,6 +113,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
     )?;
     let nodes = in_subtree(&db, &input.id)?;
     let other_area = moving.area_id != area.id;
+    let mut kept_to_area = Vec::new();
     if other_area {
         // What went to the Trash on its own beneath it goes along, into the
         // Trash of the Area it is in now.
@@ -123,7 +124,7 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
         // A Share Link never shows another Area than its own.
         super::share_links::revoke_within(&db, &input.id)?;
         if area.personal {
-            super::templates::keep_to_personal_area(&db, nodes.iter().map(|(node, _)| node))?;
+            kept_to_area = super::templates::keep_to_personal_area(&db, nodes.iter().map(|(node, _)| node))?;
         }
     }
     // Own Grants name the people of the Area they were given in, so they do
@@ -133,6 +134,9 @@ pub fn move_entry(core: &Core, principal: &Principal, input: MoveEntry) -> OpRes
     let readers = if access_moved { Some(super::grants::readers_of(&db, principal, &input.id)?) } else { None };
     let path = tree::path_to(&db, principal, &input.id)?;
     db.commit()?;
+    // Told only once committed, so a move that fails tells nobody of a mark
+    // that never changed.
+    super::templates::kept_to_personal_area(core, &kept_to_area);
     // Search keeps each Page's Area and place; access follows the Grants of
     // the new place, so open editors check theirs again.
     for (node, kind) in &nodes {
