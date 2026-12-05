@@ -527,6 +527,9 @@ const MIGRATIONS: &[&str] = &[
     // When its author last changed a Comment's text; none for one that
     // reads as it was written. The earlier text is kept nowhere.
     "ALTER TABLE comments ADD COLUMN edited_at INTEGER;",
+    // Whether Turtle mails a Member or Guest about Comments: on for
+    // everyone, also for accounts that exist, until they turn it off.
+    "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
