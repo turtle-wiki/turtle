@@ -12,7 +12,9 @@ use super::export::{attachment_id, for_each_inline};
 use super::permissions::{self, Role};
 use super::tree::{self, Entry, Kind, NewEntry, Page, PageId};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
-use crate::model::{Inline, Marks};
+use super::accounts::InterfaceLanguage;
+use crate::live::Author;
+use crate::model::{placeholder, Fill, Inline, Marks};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,7 +46,7 @@ pub enum TemplateFor {
 }
 
 impl TemplateFor {
-    fn stored(self) -> &'static str {
+    pub(super) fn stored(self) -> &'static str {
         match self {
             TemplateFor::Area => "area",
             TemplateFor::Workspace => "workspace",
@@ -187,8 +189,9 @@ fn offered(db: &Connection, principal: &Principal, area_id: &str, template_id: &
 }
 
 /// Creates a Page from a Template: its content as the first Version, by the
-/// principal, with copies of its Attachments, and its Tags. The Page is there
-/// with all of that, or not at all.
+/// principal, with its placeholders filled in, with copies of its
+/// Attachments, and its Tags. The Page is there with all of that, or not at
+/// all.
 pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: NewEntry, template_id: &str) -> OpResult<Entry> {
     areas::signed_in(principal)?;
     {
@@ -209,6 +212,8 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
     }
     let author = super::tokens::author_of(core, principal)?;
     let mut content = core.live().content(template_id)?;
+    // Filled in before the Page is made, so a failure leaves nothing behind.
+    fill_placeholders(core, principal, &mut content)?;
     let now = core.now();
     let created = {
         let mut db = core.db();
@@ -234,6 +239,63 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
     };
     core.page_changed(&created.id);
     Ok(created.into())
+}
+
+/// Turns each placeholder of a Template's content into the plain text it
+/// stands for, as a Page is made from it: today's date, written out in the
+/// creator's language, and the creator's name. One whose `fill` this Turtle
+/// does not know stays a placeholder.
+fn fill_placeholders(core: &Core, principal: &Principal, content: &mut [crate::model::Block]) -> Result<(), OpError> {
+    // Most Templates hold none, and then nobody's name or language is looked up.
+    let mut fills = Vec::new();
+    for_each_inline(content, &mut |inline| {
+        if let Inline::UnknownDirective { source } = inline {
+            fills.extend(placeholder(source).and_then(|placeholder| placeholder.fill));
+        }
+    });
+    if fills.is_empty() {
+        return Ok(());
+    }
+    let date = if fills.contains(&Fill::Date) { today_in_words(core, principal)? } else { String::new() };
+    let creator = if fills.contains(&Fill::Creator) { creator_name(core, principal)? } else { String::new() };
+    for_each_inline(content, &mut |inline| {
+        let Inline::UnknownDirective { source } = inline else { return };
+        let text = match placeholder(source).and_then(|placeholder| placeholder.fill) {
+            Some(Fill::Date) => date.clone(),
+            Some(Fill::Creator) => creator.clone(),
+            None => return,
+        };
+        *inline = Inline::Text { text, marks: Marks::default() };
+    });
+    Ok(())
+}
+
+/// Today's date written out in the language of whoever makes the Page: the
+/// one the Member chose for the web app, also when an Agent acts for them;
+/// English for a Member who follows their browser, which an operation does
+/// not see, and for a standalone Agent. The day is the one in UTC.
+fn today_in_words(core: &Core, principal: &Principal) -> Result<String, OpError> {
+    let chosen = match principal {
+        Principal::Member { id, .. } => super::accounts::chosen_language(&core.db(), id)?,
+        _ => None,
+    };
+    let language = match chosen {
+        Some(InterfaceLanguage::De) => crate::pdf::Language::German,
+        Some(InterfaceLanguage::En) | None => crate::pdf::Language::English,
+    };
+    Ok(language.date(crate::pdf::Date::of(core.now())))
+}
+
+/// The name of whoever makes the Page, as plain text: a Member's name, and
+/// for an Agent the name its changes are shown under, which is its Token's
+/// when it acts for a Member.
+fn creator_name(core: &Core, principal: &Principal) -> Result<String, OpError> {
+    let (table, id) = match super::tokens::author_of(core, principal)? {
+        Author::AgentForMember { agent, .. } => return Ok(agent),
+        Author::Member(id) => ("members", id),
+        Author::Agent(id) => ("agents", id),
+    };
+    Ok(core.db().query_row(&format!("SELECT name FROM {table} WHERE id = ?1"), [id], |row| row.get(0))?)
 }
 
 /// Points what shows or links to the Template's Attachments at their copies.
@@ -613,6 +675,94 @@ mod tests {
         move_to(&record, &personal);
         assert_eq!(offered_titles(&s.core, &s.ada, &personal), [("Decision record".into(), TemplateFor::Area)]);
         assert!(offered_titles(&s.core, &s.ada, &s.engineering).is_empty());
+    }
+
+    const WITH_PLACEHOLDERS: &str = "# Meeting on :placeholder[Today's date]{fill=date}\n\nMinutes by :placeholder[Your name]{fill=creator}, :placeholder[Date]{fill=date}\n\n| When | Who |\n| --- | --- |\n| :placeholder[Today's date]{fill=date} | :placeholder[Your name]{fill=creator} |\n";
+
+    fn speaks(core: &Core, member: &Principal, language: InterfaceLanguage) {
+        crate::ops::accounts::set_language(core, member, crate::ops::accounts::LanguageChoice { language: Some(language) }).unwrap();
+    }
+
+    #[test]
+    fn placeholders_become_todays_date_and_the_creators_name_as_plain_text() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Meeting", WITH_PLACEHOLDERS);
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        // The Template keeps its placeholders, exactly as written.
+        assert_eq!(markdown_of(&s.core, &s.ada, &template), WITH_PLACEHOLDERS);
+
+        // The test clock stands at 14 November 2023, and moves on a day.
+        let first = from_template(&s.core, &s.ken, &s.engineering, "Weekly", &template).unwrap();
+        s.core.advance(86_400);
+        let second = from_template(&s.core, &s.ada, &s.engineering, "Retro", &template).unwrap();
+
+        assert_eq!(
+            markdown_of(&s.core, &s.ken, &first.id),
+            "# Meeting on 14 November 2023\n\nMinutes by Ken, 14 November 2023\n\n| When | Who |\n| --- | --- |\n| 14 November 2023 | Ken |\n"
+        );
+        assert_eq!(
+            markdown_of(&s.core, &s.ken, &second.id),
+            "# Meeting on 15 November 2023\n\nMinutes by Ada, 15 November 2023\n\n| When | Who |\n| --- | --- |\n| 15 November 2023 | Ada |\n"
+        );
+        assert_eq!(markdown_of(&s.core, &s.ada, &template), WITH_PLACEHOLDERS, "the Template is as it was");
+    }
+
+    #[test]
+    fn the_date_is_written_in_the_language_the_creator_chose() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Meeting", "On :placeholder[Today's date]{fill=date}\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        let made = |by: &Principal| markdown_of(&s.core, by, &from_template(&s.core, by, &s.engineering, "Weekly", &template).unwrap().id);
+
+        speaks(&s.core, &s.ken, InterfaceLanguage::De);
+        assert_eq!(made(&s.ken), "On 14. November 2023\n");
+        speaks(&s.core, &s.ken, InterfaceLanguage::En);
+        assert_eq!(made(&s.ken), "On 14 November 2023\n");
+        // Ada chose none, and follows her browser.
+        assert_eq!(made(&s.ada), "On 14 November 2023\n");
+    }
+
+    #[test]
+    fn a_placeholder_turtle_does_not_know_stays_and_other_content_is_copied_exactly() {
+        let s = setup();
+        let unknown = "Due :placeholder[Next Friday]{fill=friday}, by :placeholder[Someone], see :acme.placeholder[x]{fill=date} and :status[DRAFT]{color=yellow}\n";
+        let template = page(&s.core, &s.ada, &s.engineering, "Task", unknown);
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+
+        let made = from_template(&s.core, &s.ken, &s.engineering, "Mine", &template).unwrap();
+
+        assert_eq!(markdown_of(&s.core, &s.ken, &made.id), unknown);
+        // A Template without placeholders gives an exact copy.
+        let plain = page(&s.core, &s.ada, &s.engineering, "Plain", MEETING);
+        mark(&s.core, &s.ada, &plain, Some(TemplateFor::Area)).unwrap();
+        let copy = from_template(&s.core, &s.ken, &s.engineering, "Copy", &plain).unwrap();
+        assert_eq!(markdown_of(&s.core, &s.ken, &copy.id), MEETING);
+    }
+
+    #[test]
+    fn a_page_not_made_from_a_template_keeps_its_placeholders() {
+        let s = setup();
+        let written = "On :placeholder[Today's date]{fill=date} by :placeholder[Your name]{fill=creator}\n";
+
+        let made = page(&s.core, &s.ken, &s.engineering, "Notes", written);
+
+        assert_eq!(markdown_of(&s.core, &s.ken, &made), written);
+    }
+
+    #[test]
+    fn an_agent_making_a_page_is_named_as_its_changes_are() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Report", ":placeholder[Your name]{fill=creator} on :placeholder[Today's date]{fill=date}\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        speaks(&s.core, &s.ken, InterfaceLanguage::De);
+        // An Agent acting for Ken through his Token, as MCP calls create_page.
+        let token = crate::ops::tokens::create_token(&s.core, &s.ken, serde_json::from_value(json!({"name": "Claude on Ken's laptop"})).unwrap()).unwrap().output;
+        let for_ken = crate::ops::tokens::principal_for_token(&s.core, &token.value).unwrap().unwrap();
+        let input = json!({"area_id": s.engineering, "title": "By Claude", "template_id": template});
+
+        let made = catalogue().call(&s.core, &for_ken, "create_page", input).unwrap().output;
+
+        assert_eq!(markdown_of(&s.core, &s.ken, made["id"].as_str().unwrap()), "Claude on Ken's laptop on 14. November 2023\n");
     }
 
     #[test]

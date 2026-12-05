@@ -125,6 +125,7 @@
   "error.only_whoever_started_thread_reopen": "Only whoever started the Thread, or someone with the Write Role on the Page, can reopen it.",
   "error.only_whoever_started_thread_resolve": "Only whoever started the Thread, or someone with the Write Role on the Page, can resolve it.",
   "error.only_whoever_wrote_comment_delete": "Only whoever wrote the Comment, or an Admin of the Page, can delete it.",
+  "error.only_whoever_wrote_comment_edit": "Only whoever wrote the Comment can edit it.",
   "error.only_workspace_admin_can_make_template": "Only a Workspace Admin can make a Template for the whole Workspace or change one.",
   "error.only_workspace_admin_change_how_people": "Only a Workspace Admin can change how people sign in.",
   "error.only_workspace_admin_manage_agents": "Only a Workspace Admin can manage Agents.",

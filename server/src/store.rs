@@ -524,6 +524,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // When its author last changed a Comment's text; none for one that
+    // reads as it was written. The earlier text is kept nowhere.
+    "ALTER TABLE comments ADD COLUMN edited_at INTEGER;",
     // Whether Turtle mails a Member or Guest about Comments: on for
     // everyone, also for accounts that exist, until they turn it off.
     "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
@@ -534,6 +537,11 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
+    // Turtle holds two connections, one for operations and one for the open
+    // Pages. A transaction that reads before it writes fails at once, without
+    // waiting, when the other connection wrote in between; one that takes
+    // its turn to write as it begins waits for the other instead.
+    db.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
 
     let applied: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let applied = applied as usize;
@@ -576,6 +584,28 @@ mod tests {
         assert_eq!(path, data_dir.join("turtle.db"));
         assert!(path.is_file());
         add_member(&db).expect("the schema is in place");
+    }
+
+    #[test]
+    fn a_transaction_that_reads_first_still_writes_when_the_other_connection_wrote_meanwhile() {
+        // Turtle holds two connections: one for operations, one for the open Pages.
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let mut operations = open(&path).unwrap();
+        let open_pages = open(&path).unwrap();
+
+        let transaction = operations.transaction().unwrap();
+        let members: i64 = transaction.query_row("SELECT COUNT(*) FROM members", [], |row| row.get(0)).unwrap();
+        assert_eq!(members, 0);
+        let saving = std::thread::spawn(move || {
+            open_pages.execute("INSERT INTO pages (id, state) VALUES ('p1', x'00')", [])
+        });
+        // Long enough for the other connection to have written, if it can.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        add_member(&transaction).expect("the write of a transaction that began by reading");
+        transaction.commit().unwrap();
+
+        saving.join().unwrap().expect("the other connection waits its turn");
     }
 
     #[test]

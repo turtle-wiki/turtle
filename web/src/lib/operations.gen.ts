@@ -112,12 +112,17 @@ standalone Agent. None once it is deleted or its author was removed. */
   author?: Author | null
   /** Deleted while replies follow it: it has neither text nor author. */
   deleted: boolean
+  /** When its author last changed its text, in seconds since the Unix
+epoch; none for a Comment that reads as it was written. */
+  edited_at?: number | null
   id: string
   /** The text as Markdown, each Page link with the title the caller may
 see and each Mention with the person's current name. */
   markdown: string
   /** Whether the caller may delete it. */
   may_delete: boolean
+  /** Whether the caller may edit it: only its author may. */
+  may_edit: boolean
   /** The same text in paragraphs of pieces, for showing it. */
   paragraphs: (Piece[])[]
   /** Seconds since the Unix epoch. */
@@ -1630,7 +1635,7 @@ Group. */
     }
     output: null
   }
-  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. Needs the Write Role, and the Read Role on the Template. */
+  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. A placeholder in the Template, written `:placeholder[Today's date]{fill=date}` or `:placeholder[Your name]{fill=creator}`, becomes plain text in the new Page: the day's date, written out in the language the caller chose, or the caller's name, which for an Agent is the name its changes are shown under. Needs the Write Role, and the Read Role on the Template. */
   create_page: {
     input: {
       area_id: string
@@ -1880,13 +1885,25 @@ code blocks, images or Attachments. At most 10000 characters. */
     }
     output: Thread
   }
-  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited. */
+  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. */
   delete_comment: {
     input: {
       comment_id: string
       page_id: string
     }
     output: null
+  }
+  /** Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is mailed as for a new Comment when Turtle sends mail, and finds the Thread on their start screen unless it is resolved or they wrote in it after the Comment; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone. */
+  edit_comment: {
+    input: {
+      comment_id: string
+      page_id: string
+      /** The text the Comment holds from now on, in place of all it held:
+running text as Markdown, as `add_comment` takes it. At most 10000
+characters. */
+      text: string
+    }
+    output: Thread
   }
   /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
   list_waiting_threads: {
@@ -1985,7 +2002,7 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, and a Page's Tags. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Needs the Read Role. */
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Needs the Read Role. */
   export: {
     input: {
       area_id: string
@@ -1994,7 +2011,7 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Export
   }
-  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role. */
+  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role. */
   import: {
     input: {
       area_id: string
@@ -2534,6 +2551,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   resolve_thread: { browser_only: false, changes: true },
   reopen_thread: { browser_only: false, changes: true },
   delete_comment: { browser_only: false, changes: true },
+  edit_comment: { browser_only: false, changes: true },
   list_waiting_threads: { browser_only: false, changes: false },
   list_versions: { browser_only: false, changes: true },
   get_version: { browser_only: false, changes: true },

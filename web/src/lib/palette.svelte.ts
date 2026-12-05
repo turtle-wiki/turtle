@@ -11,7 +11,8 @@ import { toast } from 'svelte-sonner'
 import { availableCommands, commandFilter, listCommands, matches, readRecent, rememberRun, type Command, type CommandId } from './commands'
 import { areaName } from './areaName'
 import { copyMarkdown } from './copyPage'
-import { createAndShow, renameAndShow, trashAndLeave } from './entryActions'
+import { oneLine } from './comments'
+import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from './entryActions'
 import { exportPdfToFile, exportToFile } from './exporting'
 import { language, t } from './i18n.svelte'
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from './language'
@@ -26,6 +27,7 @@ import { moveMark, place } from './search'
 import { session } from './session.svelte'
 import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
+import { authorName } from './versions'
 import { ui } from './ui.svelte'
 
 /** What an answer leads to: the next thing the command asks for, or nothing once it has run. */
@@ -41,6 +43,8 @@ export type Step =
       kind: 'choice'
       label: string
       choices: Choice[]
+      /** What to say when there is nothing to choose from at all. */
+      empty?: string
       /** Where the choices go on with Pages the search finds for what is typed, as in moving: the choice a result offers, or null for none. */
       found?: (result: SearchResult) => Choice | null
     }
@@ -56,6 +60,9 @@ type Context = { area?: Area; page?: Entry }
 
 /** The most choices listed at once; typing finds the others. */
 const MOST_CHOICES = 50
+
+/** How much of a Comment names its Thread in the list. */
+const THREAD_BEGINNING = 80
 
 const RECENT_KEY = 'turtle.recentCommands'
 
@@ -108,12 +115,29 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
     switch (id) {
       case 'new-page':
         return text(t('entry_menu.new_page_label', { title: page.title }), title => createAndShow('page', area, page, title.trim()))
+      case 'new-page-from-template':
+        return startingFrom(area, templateId =>
+          text(t('entry_menu.new_page_label', { title: page.title }), title => createAndShow('page', area, page, title.trim(), templateId)),
+        )
       case 'new-folder':
         return text(t('entry_menu.new_folder_label', { title: page.title }), title => createAndShow('folder', area, page, title.trim()))
       case 'rename':
         return text(t('entry_menu.rename_label', { title: page.title }), title => renameAndShow(page, area, title.trim()), page.title)
       case 'move':
         return moving(page)
+      case 'make-template':
+        return () => markTemplate(page, area, 'area')
+      case 'make-workspace-template':
+        return () => markTemplate(page, area, 'workspace')
+      case 'stop-template':
+        return () => markTemplate(page, area, null)
+      case 'comment':
+        return text(t('comments.field_label'), async comment => {
+          // The Comment shows once the Page's connection reports it, as when someone else writes one.
+          await call('add_comment', { page_id: page.id, text: comment, thread_id: null })
+        })
+      case 'resolve-thread':
+        return resolving(page)
       case 'add-tag':
         return text(t('tags.new_label'), async tag => {
           // The Tag shows once the Page's connection reports it, as when it is added beside the title.
@@ -137,6 +161,10 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
     switch (id) {
       case 'new-page-at-top':
         return text(t('sidebar.new_page_label', { area: areaName(area) }), title => createAndShow('page', area, undefined, title.trim()))
+      case 'new-page-at-top-from-template':
+        return startingFrom(area, templateId =>
+          text(t('sidebar.new_page_label', { area: areaName(area) }), title => createAndShow('page', area, undefined, title.trim(), templateId)),
+        )
       case 'new-folder-at-top':
         return text(t('sidebar.new_folder_label', { area: areaName(area) }), title => createAndShow('folder', area, undefined, title.trim()))
       case 'rename-area':
@@ -204,6 +232,54 @@ function moving(entry: Entry): Step {
       !findEntry([entry], result.page_id) && areas.some(area => area.id === result.area_id)
         ? { key: result.page_id, name: result.title, detail: place(result), pick: moveTo({ area_id: result.area_id, parent_id: result.page_id }) }
         : null,
+  }
+}
+
+/**
+ * The Templates a new Page in an Area can start from, as its dialog
+ * (NameDialog.svelte) offers them; the one picked leads to `then`. Unlike the
+ * dialog, which can still create an empty Page, Templates that cannot be
+ * listed are a failure here, not "no Template".
+ */
+async function startingFrom(area: Area, then: (templateId: string) => Step): Promise<Step> {
+  const { templates } = await call('list_templates', { area_id: area.id })
+  return {
+    kind: 'choice',
+    label: t('templates.start_from'),
+    empty: t('command_palette.no_template'),
+    choices: templates.map(template => ({
+      key: template.id,
+      name: template.template === 'area' ? template.title : t('templates.option_in_area', { title: template.title, area: template.area_name }),
+      detail: t(template.template === 'area' ? 'templates.mark_area' : 'templates.mark_workspace'),
+      pick: async () => then(template.id),
+    })),
+  }
+}
+
+/** The open Threads of a Page that the person may resolve, each by how its first Comment begins and who wrote it. */
+async function resolving(page: Entry): Promise<Step> {
+  const { threads } = await call('list_comments', { page_id: page.id, include_resolved: false })
+  return {
+    kind: 'choice',
+    label: t('command_palette.resolve_thread_label'),
+    empty: t('command_palette.no_thread'),
+    choices: threads
+      .filter(thread => thread.may_resolve && thread.resolved_at == null)
+      .map(thread => {
+        const [first] = thread.comments
+        const begins = first.deleted ? t('comments.deleted') : oneLine(first.paragraphs, t('page_link.no_access'))
+        // Cut by characters, not UTF-16 units, so an emoji is not split in two.
+        const characters = Array.from(begins)
+        return {
+          key: thread.id,
+          name: characters.length > THREAD_BEGINNING ? `${characters.slice(0, THREAD_BEGINNING).join('').trimEnd()}…` : begins,
+          detail: first.author ? authorName(first.author) : undefined,
+          pick: async () => {
+            // The Thread goes from the Page once its connection reports it, as when someone else resolves one.
+            await call('resolve_thread', { page_id: page.id, thread_id: thread.id })
+          },
+        }
+      }),
   }
 }
 
@@ -370,6 +446,11 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     let begun: Step | (() => Promise<void>)
     try {
       begun = await begin(command.id, here)
+    } catch (caught) {
+      // What a command asks for could not be read, such as the Threads of a Page: the commands stay, to try again.
+      // A command left while it was beginning says nothing afterwards.
+      if (left === leftBefore) error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      return
     } finally {
       busy = false
     }

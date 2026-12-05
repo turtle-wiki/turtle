@@ -256,6 +256,13 @@
     user-select: none;
   }
 
+  /* A placeholder of a Template: outlined, to stand apart from text and from what Turtle does not know. */
+  .editor :global(.tiptap .unknown-directive.placeholder) {
+    border: var(--line) dashed var(--color-line-strong);
+    background: none;
+    color: var(--color-text-2);
+  }
+
   .editor :global(.tiptap div.unknown-directive) {
     padding: var(--space-2) var(--space-3);
   }

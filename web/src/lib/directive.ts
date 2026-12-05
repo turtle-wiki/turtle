@@ -1,5 +1,6 @@
 import { Node } from '@tiptap/core'
 import { t } from './i18n.svelte'
+import { placeholderOf } from './placeholder'
 
 /**
  * The name of the directive a source starts with, after its colons, as the
@@ -13,6 +14,26 @@ export function directiveName(source: string): string {
 /** What the placeholder for a directive Turtle does not know says. */
 export function placeholderText(source: string): string {
   return t('directive.unknown_element', { name: directiveName(source) })
+}
+
+/**
+ * How a directive kept as written shows in running text: a placeholder of a
+ * Template as a piece with its label, saying what it becomes, and any other
+ * as the locked piece naming the element Turtle does not know.
+ */
+export function shownInline(source: string): { class: string; text: string; title: string } {
+  const placeholder = placeholderOf(source)
+  if (!placeholder) {
+    const text = placeholderText(source)
+    return { class: 'unknown-directive', text, title: text }
+  }
+  const title =
+    placeholder.fill === 'date'
+      ? t('placeholder.becomes_date')
+      : placeholder.fill === 'creator'
+        ? t('placeholder.becomes_creator')
+        : t('placeholder.stays')
+  return { class: 'unknown-directive placeholder', text: placeholder.label || t('placeholder.unnamed'), title }
 }
 
 /** The group of blocks that stand only at the top of a Page, where Markdown can hold them. */
@@ -30,7 +51,8 @@ const source = {
  * A directive in running text that Turtle does not know, such as one from a
  * plugin this installation lacks. It keeps its source exactly as written and
  * shows as a locked placeholder naming it: it can be selected, moved and
- * deleted, never edited.
+ * deleted, never edited. A placeholder of a Template is kept the same way,
+ * and shows as a piece with its label (see `shownInline`).
  */
 export const UnknownDirective = Node.create({
   name: 'unknownDirective',
@@ -50,8 +72,8 @@ export const UnknownDirective = Node.create({
   },
 
   renderHTML({ node, HTMLAttributes }) {
-    const text = placeholderText(String(node.attrs.source))
-    return ['span', { ...HTMLAttributes, 'data-unknown-directive': '', class: 'unknown-directive', title: text }, text]
+    const shown = shownInline(String(node.attrs.source))
+    return ['span', { ...HTMLAttributes, 'data-unknown-directive': '', class: shown.class, title: shown.title }, shown.text]
   },
 })
 

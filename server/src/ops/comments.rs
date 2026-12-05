@@ -7,7 +7,9 @@
 //! A Thread may be about a passage of the Page (`crate::passage`): kept
 //! beside it as two positions that move with the Page's text, with the text
 //! it held then. Nothing of it is written into the Page, so someone who can
-//! only read the Page can comment on a passage.
+//! only read the Page can comment on a passage. The open Page follows its
+//! passages through every change (`live::Pages::passages`), so one whose
+//! paragraph is split or joined, which loses its positions, keeps its place.
 
 use super::accounts::{self, InterfaceLanguage, Nothing};
 use super::links::NO_ACCESS;
@@ -52,8 +54,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     );
     catalogue.add(
         "delete_comment",
-        "Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited.",
+        "Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone.",
         delete_comment,
+    );
+    catalogue.add(
+        "edit_comment",
+        "Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is mailed as for a new Comment when Turtle sends mail, and finds the Thread on their start screen unless it is resolved or they wrote in it after the Comment; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone.",
+        edit_comment,
     );
     catalogue
         .add(
@@ -146,6 +153,11 @@ pub struct Comment {
     pub paragraphs: Vec<Vec<Piece>>,
     /// Whether the caller may delete it.
     pub may_delete: bool,
+    /// When its author last changed its text, in seconds since the Unix
+    /// epoch; none for a Comment that reads as it was written.
+    pub edited_at: Option<i64>,
+    /// Whether the caller may edit it: only its author may.
+    pub may_edit: bool,
 }
 
 /// A piece of a Comment's running text.
@@ -214,6 +226,16 @@ pub struct ThreadOfPage {
 pub struct CommentOfPage {
     pub page_id: String,
     pub comment_id: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct EditedComment {
+    pub page_id: String,
+    pub comment_id: String,
+    /// The text the Comment holds from now on, in place of all it held:
+    /// running text as Markdown, as `add_comment` takes it. At most 10000
+    /// characters.
+    pub text: String,
 }
 
 /// The Threads that wait for the caller.
@@ -313,7 +335,7 @@ pub fn add_comment(core: &Core, principal: &Principal, input: NewComment) -> OpR
     let passages = passages_of(core, &input.page_id)?;
     let written = thread(&core.db(), principal, role, &thread_id, None, &passages)?;
     comments_changed(core, &input.page_id);
-    tell_the_people_concerned(core, &input.page_id, &comment_id);
+    tell_the_people_concerned(core, &input.page_id, &comment_id, Concerned::ByANewComment);
     Ok(written.into())
 }
 
@@ -405,6 +427,71 @@ pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) 
     drop(db);
     comments_changed(core, &input.page_id);
     Ok(().into())
+}
+
+pub fn edit_comment(core: &Core, principal: &Principal, input: EditedComment) -> OpResult<Thread> {
+    may_change(principal)?;
+    areas::signed_in(principal)?;
+    let db = core.db();
+    let role = readable_page(&db, principal, &input.page_id)?.role;
+    let found: Option<(String, Option<String>, Option<String>)> = db
+        .query_row(
+            "SELECT comments.thread_id, comments.member_id, comments.agent_id
+             FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+             WHERE comments.id = ?1 AND comment_threads.page_id = ?2 AND comments.deleted_at IS NULL",
+            rusqlite::params![input.comment_id, input.page_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (thread_id, member_id, agent_id) = found.ok_or_else(no_such_comment)?;
+    if !same_person(principal, member_id.as_deref(), agent_id.as_deref()) {
+        return Err(OpError::NotPermitted("Only whoever wrote the Comment can edit it.".into()));
+    }
+    let (before, resolved_at): (String, Option<i64>) = db.query_row(
+        "SELECT comments.markdown, comment_threads.resolved_at
+         FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+         WHERE comments.id = ?1",
+        [&input.comment_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let blocks = valid_text(&input.text)?;
+    let markdown = crate::markdown::to_markdown(&blocks);
+    // Sending the text it already holds is no edit: it is not marked as one.
+    let changed = markdown != before;
+    let mut newly_mentioned = Vec::new();
+    if changed {
+        let transaction = db.unchecked_transaction()?;
+        let mentioned_before: HashSet<String> = transaction
+            .prepare("SELECT person_id FROM comment_mentions WHERE comment_id = ?1")?
+            .query_map([&input.comment_id], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        transaction.execute(
+            "UPDATE comments SET markdown = ?1, edited_at = ?2 WHERE id = ?3",
+            rusqlite::params![markdown, core.now(), input.comment_id],
+        )?;
+        // The Thread waits for whom the Comment mentions now, and no longer
+        // for someone whose Mention is gone.
+        transaction.execute("DELETE FROM comment_mentions WHERE comment_id = ?1", [&input.comment_id])?;
+        for person_id in crate::model::mentioned_people(&blocks) {
+            transaction.execute(
+                "INSERT INTO comment_mentions (comment_id, person_id) VALUES (?1, ?2)",
+                rusqlite::params![input.comment_id, person_id],
+            )?;
+            if !mentioned_before.contains(&person_id) {
+                newly_mentioned.push(person_id);
+            }
+        }
+        transaction.commit()?;
+    }
+    drop(db);
+    let passages = passages_of(core, &input.page_id)?;
+    let edited = thread(&core.db(), principal, role, &thread_id, resolved_at, &passages)?;
+    if changed {
+        // Also so the Page links an edit added or took out count as Backlinks, or no longer do.
+        comments_changed(core, &input.page_id);
+        tell_the_people_concerned(core, &input.page_id, &input.comment_id, Concerned::Only(newly_mentioned));
+    }
+    Ok(edited.into())
 }
 
 /// What follows every change to a Page's Comments: whoever has the Page open
@@ -526,6 +613,7 @@ struct Stored {
     member_id: Option<String>,
     agent_id: Option<String>,
     author: Option<Author>,
+    edited_at: Option<i64>,
 }
 
 /// The Comments of a Thread in the order they were written.
@@ -533,7 +621,7 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
     let mut statement = db.prepare(
         "SELECT comments.id, comments.markdown, comments.written_at, comments.deleted_at IS NOT NULL,
                 comments.member_id, comments.agent_id,
-                members.id, members.name, comments.agent, agents.id, agents.name
+                members.id, members.name, comments.agent, agents.id, agents.name, comments.edited_at
          FROM comments
          LEFT JOIN members ON members.id = comments.member_id
          LEFT JOIN agents ON agents.id = comments.agent_id
@@ -549,6 +637,7 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
             member_id: row.get(4)?,
             agent_id: row.get(5)?,
             author: stored_author(row, 6)?,
+            edited_at: row.get(11)?,
         })
     })?;
     comments.collect()
@@ -578,82 +667,35 @@ fn thread(
 }
 
 /// The passage of each Thread of a Page about one, by Thread, as it is now.
-/// Only reads: positions found again are kept by `keep_passages`, as the
-/// Page is saved. The Page's document is read once, and not while the
-/// database is held, so neither waits for the other.
+/// Only reads: the open Page follows its passages (`passage::Followed`) and
+/// stores the positions of those it finds again as it is saved. Not asked
+/// while the database is held, so neither waits for the other.
 fn passages_of(core: &Core, page_id: &str) -> Result<HashMap<String, Passage>, OpError> {
     let stored = stored_passages(&core.db(), page_id)?;
     if stored.is_empty() {
         return Ok(HashMap::new());
     }
     let open = core.live().open(page_id)?;
-    let reading = crate::passage::Reading::of(&open.doc);
+    let mut now: HashMap<String, (bool, Vec<u8>, Vec<u8>)> =
+        core.live().passages(&open).into_iter().map(|(thread_id, in_page, start, end)| (thread_id, (in_page, start, end))).collect();
     let mut passages = HashMap::new();
     for (thread_id, quote, start, end) in stored {
-        let (in_page, start, end) = match crate::passage::Anchor::decode(&start, &end) {
-            Some(anchor) => match reading.place(&anchor, &quote) {
-                crate::passage::Placed::Kept => (true, start, end),
-                crate::passage::Placed::Gone => (false, start, end),
-                crate::passage::Placed::Moved(moved) => {
-                    let (start, end) = moved.encode();
-                    (true, start, end)
-                }
-            },
-            None => (false, start, end),
-        };
+        // One whose stored positions cannot be read is not followed.
+        let (in_page, start, end) = now.remove(&thread_id).unwrap_or((false, start, end));
         let anchor = Anchor { start: BASE64.encode(start), end: BASE64.encode(end) };
         passages.insert(thread_id, Passage { quote, in_page, anchor });
     }
     Ok(passages)
 }
 
-/// A passage of a Thread as stored: the Thread, the quote, and where it was.
-type StoredPassage = (String, String, Vec<u8>, Vec<u8>);
-
 /// The passages of a Page's Threads as stored.
-fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<StoredPassage>> {
+fn stored_passages(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<crate::passage::Stored>> {
     let mut statement = db.prepare(
         "SELECT id, quote, passage_start, passage_end FROM comment_threads
          WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
     )?;
     let rows = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
     rows.collect()
-}
-
-/// Keeps the positions of the passages of a saved Page that were found
-/// again where their quote stands, as after a split, so later edits move
-/// them from there. Called as changed Pages are saved, never by an
-/// operation that only reads.
-pub(crate) fn keep_passages(core: &Core, page_id: &str) -> anyhow::Result<()> {
-    let stored = stored_passages(&core.db(), page_id)?;
-    if stored.is_empty() {
-        return Ok(());
-    }
-    let open = core.live().open(page_id)?;
-    let moved: Vec<(String, Vec<u8>, Vec<u8>)> = {
-        let reading = crate::passage::Reading::of(&open.doc);
-        stored
-            .into_iter()
-            .filter_map(|(thread_id, quote, start, end)| {
-                let anchor = crate::passage::Anchor::decode(&start, &end)?;
-                match reading.place(&anchor, &quote) {
-                    crate::passage::Placed::Moved(moved) => {
-                        let (start, end) = moved.encode();
-                        Some((thread_id, start, end))
-                    }
-                    crate::passage::Placed::Kept | crate::passage::Placed::Gone => None,
-                }
-            })
-            .collect()
-    };
-    let db = core.db();
-    for (thread_id, start, end) in moved {
-        db.execute(
-            "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
-            rusqlite::params![start, end, thread_id],
-        )?;
-    }
-    Ok(())
 }
 
 /// The passage a new Comment starts a Thread about, with the text it quotes:
@@ -818,9 +860,12 @@ fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -
             markdown: String::new(),
             paragraphs: Vec::new(),
             may_delete: false,
+            edited_at: None,
+            may_edit: false,
         });
     }
     let blocks = crate::markdown::from_markdown(&comment.markdown);
+    let own = same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref());
     Ok(Comment {
         id: comment.id.clone(),
         written_at: comment.written_at,
@@ -828,8 +873,9 @@ fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -
         deleted: false,
         markdown: markdown_for(db, principal, &blocks)?,
         paragraphs: paragraphs(db, principal, &blocks)?,
-        may_delete: may_change(principal).is_ok()
-            && (role == Role::Admin || same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref())),
+        may_delete: may_change(principal).is_ok() && (role == Role::Admin || own),
+        edited_at: comment.edited_at,
+        may_edit: may_change(principal).is_ok() && own,
     })
 }
 
@@ -890,12 +936,14 @@ fn paragraphs(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite
 /// The text of a Comment as content, refused when it is blank, too long or
 /// more than running text in paragraphs.
 fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
-    if text.chars().count() > MAX_COMMENT_LENGTH {
+    let blocks = crate::markdown::from_markdown(text.trim());
+    // Counted as it is kept, without what Page links and Mentions say: an
+    // edit sends them back with the titles and names they were shown with.
+    if crate::markdown::to_markdown(&blocks).chars().count() > MAX_COMMENT_LENGTH {
         return Err(OpError::InvalidInput(format!(
             "Keep a Comment to at most {MAX_COMMENT_LENGTH} characters."
         )));
     }
-    let blocks = crate::markdown::from_markdown(text.trim());
     if blocks.is_empty() {
         return Err(OpError::InvalidInput("Write the text of the Comment.".into()));
     }
@@ -917,18 +965,27 @@ fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
     Ok(blocks)
 }
 
-/// Mails each person a new Comment concerns, when Turtle sends mail: whom it
-/// mentions and, for a reply, who wrote earlier in its Thread. Never its own
+/// Whom a Comment is mailed to.
+enum Concerned {
+    /// Whom a new Comment mentions and, for a reply, who wrote earlier in its Thread.
+    ByANewComment,
+    /// Only these people: those an edit mentions that the Comment did not before.
+    Only(Vec<String>),
+}
+
+/// Mails each person a Comment concerns, when Turtle sends mail: whom a new
+/// one mentions and, for a reply, who wrote earlier in its Thread; whom an
+/// edited one mentions only now. Never its own
 /// author, an Agent, someone deactivated, someone who may not read the
 /// Page or someone who turned these mails off. Sent after the operation has
 /// answered, so commenting never waits for the mail server or fails with it.
-fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
+fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str, concerned: Concerned) {
     if core.mailer().is_none() {
         return;
     }
     let (page_id, comment_id) = (page_id.to_string(), comment_id.to_string());
     core.in_background(move |core| {
-        let mails = match mails_about(core, &page_id, &comment_id) {
+        let mails = match mails_about(core, &page_id, &comment_id, concerned) {
             Ok(mails) => mails,
             Err(error) => {
                 eprintln!("telling people about a Comment failed: {error:#}");
@@ -945,7 +1002,7 @@ fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str) {
 }
 
 /// The mails a Comment calls for, one per person it concerns.
-fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<Vec<Mail>> {
+fn mails_about(core: &Core, page_id: &str, comment_id: &str, concerned: Concerned) -> anyhow::Result<Vec<Mail>> {
     let link = members::full_address(core, &format!("/p/{page_id}#comment-{comment_id}"))
         .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
     // Where the person turns these mails off: the menu under their name, on every screen.
@@ -972,14 +1029,24 @@ fn mails_about(core: &Core, page_id: &str, comment_id: &str) -> anyhow::Result<V
     let comment = &comments[position];
     let Some(author) = &comment.author else { return Ok(Vec::new()) };
     let blocks = crate::markdown::from_markdown(&comment.markdown);
-    let mut concerned: Vec<String> = crate::model::mentioned_people(&blocks);
-    for earlier in comments[..position].iter().filter(|earlier| !earlier.deleted) {
-        if let Some(member_id) = &earlier.member_id {
-            if !concerned.contains(member_id) {
-                concerned.push(member_id.clone());
-            }
+    let concerned = match concerned {
+        // The Comment may have been edited again since: only whom it still mentions.
+        Concerned::Only(people) => {
+            let mentioned = crate::model::mentioned_people(&blocks);
+            people.into_iter().filter(|person_id| mentioned.contains(person_id)).collect()
         }
-    }
+        Concerned::ByANewComment => {
+            let mut concerned: Vec<String> = crate::model::mentioned_people(&blocks);
+            for earlier in comments[..position].iter().filter(|earlier| !earlier.deleted) {
+                if let Some(member_id) = &earlier.member_id {
+                    if !concerned.contains(member_id) {
+                        concerned.push(member_id.clone());
+                    }
+                }
+            }
+            concerned
+        }
+    };
     let mut mails = Vec::new();
     for person_id in concerned {
         if comment.member_id.as_deref() == Some(person_id.as_str()) {
@@ -1641,6 +1708,154 @@ mod tests {
         assert!(waiting(&core, &ken).is_empty(), "not on a Page Ken can no longer read");
     }
 
+    fn editing(page_id: &str, comment_id: &str, text: &str) -> EditedComment {
+        EditedComment { page_id: page_id.into(), comment_id: comment_id.into(), text: text.into() }
+    }
+
+    #[test]
+    fn only_its_author_edits_a_comment_also_through_a_token_and_it_shows_when_it_was_edited() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let (ken, linus) = (member(&core, "Ken", false), member(&core, "Linus", false));
+        give_role(&core, &area_id, &ken, Role::Read);
+        let reviewer = agent(&core, &area_id, "Reviewer", Role::Read);
+        let started = comment(&core, &ken, &page_id, "Is step 3 rihgt?");
+        let written_at = started.comments[0].written_at;
+        let ids = [
+            started.comments[0].id.clone(),
+            reply(&core, &grace, &page_id, &started.id, "Yes.").unwrap().comments[1].id.clone(),
+            reply(&core, &reviewer, &page_id, &started.id, "It names an old host.").unwrap().comments[2].id.clone(),
+        ];
+        assert_eq!((started.comments[0].edited_at, started.comments[0].may_edit), (None, true));
+
+        // An Admin of the Page may delete Ken's Comment, but not edit it.
+        let refused = edit_comment(&core, &grace, editing(&page_id, &ids[0], "Mine now.")).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("not_permitted", "Only whoever wrote the Comment can edit it."));
+        let refused = edit_comment(&core, &reviewer, editing(&page_id, &ids[0], "Mine now.")).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        let refused = edit_comment(&core, &linus, editing(&page_id, &ids[0], "Mine now.")).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Page."));
+        let reading = through_token(&core, &ken, "Reader", true);
+        let refused = catalogue()
+            .call(&core, &reading, "edit_comment", json!({"page_id": page_id, "comment_id": ids[0], "text": "Read-only."}))
+            .unwrap_err();
+        assert_eq!(refused.message(), "This Token is read-only, so it cannot change anything.");
+        let offered = |reader: &Principal| -> Vec<bool> {
+            listed(&core, reader, &page_id, false).threads[0].comments.iter().map(|comment| comment.may_edit).collect()
+        };
+        assert_eq!(offered(&grace), [false, true, false]);
+        assert_eq!(offered(&ken), [true, false, false]);
+        assert_eq!(offered(&reviewer), [false, false, true]);
+        assert_eq!(offered(&reading), [false, false, false]);
+        assert_eq!(texts(&core, &grace, &page_id), [["Is step 3 rihgt?", "Yes.", "It names an old host."]]);
+
+        // The text is checked like a new Comment's.
+        let refused = edit_comment(&core, &ken, editing(&page_id, &ids[0], " \n ")).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("invalid_input", "Write the text of the Comment."));
+        let refused = edit_comment(&core, &ken, editing(&page_id, &ids[0], "# Heading")).unwrap_err();
+        assert_eq!(refused.kind(), "invalid_input");
+        // The same text again is no edit.
+        let same = edit_comment(&core, &ken, editing(&page_id, &ids[0], "Is step 3 rihgt?\n")).unwrap().output;
+        assert_eq!(same.comments[0].edited_at, None);
+
+        core.advance(60);
+        let edited = edit_comment(&core, &ken, editing(&page_id, &ids[0], "Is step 3 **right**?")).unwrap().output;
+        assert_eq!(edited.id, started.id);
+        assert_eq!((edited.comments[0].written_at, edited.comments[0].edited_at), (written_at, Some(written_at + 60)));
+        assert_eq!(
+            edited.comments[0].author,
+            Some(Author::Member { id: "member-ken".into(), name: "Ken".into() })
+        );
+        // The Comment keeps its place, ahead of the replies written before the edit.
+        assert_eq!(texts(&core, &grace, &page_id), [["Is step 3 **right**?", "Yes.", "It names an old host."]]);
+
+        // Ken's Agent acts for him; a standalone Agent edits its own.
+        let claude = through_token(&core, &ken, "Claude", false);
+        catalogue()
+            .call(&core, &claude, "edit_comment", json!({"page_id": page_id, "comment_id": ids[0], "text": "Is step 3 right?"}))
+            .unwrap();
+        edit_comment(&core, &reviewer, editing(&page_id, &ids[2], "It names the old host.")).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), [["Is step 3 right?", "Yes.", "It names the old host."]]);
+
+        // Not a Comment of another Page, one that never was, or a deleted one.
+        let other = page(&core, &grace, &area_id, "Rollback");
+        for (page_id, comment_id) in [(&other, &ids[0]), (&page_id, &"no-such-comment".to_string())] {
+            let refused = edit_comment(&core, &ken, editing(page_id, comment_id, "Hello")).unwrap_err();
+            assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Comment on this Page."));
+        }
+        delete_comment(&core, &ken, deleting(&page_id, &ids[0])).unwrap();
+        assert_eq!(texts(&core, &grace, &page_id), [["(deleted)", "Yes.", "It names the old host."]]);
+        let refused = edit_comment(&core, &ken, editing(&page_id, &ids[0], "Back again.")).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Comment on this Page."));
+        let deleted = &listed(&core, &ken, &page_id, false).threads[0].comments[0];
+        assert_eq!((deleted.edited_at, deleted.may_edit), (None, false));
+    }
+
+    #[test]
+    fn a_comment_near_the_limit_is_edited_as_it_is_shown_with_its_link_texts() {
+        let Engineering { core, grace, area_id, page_id } = engineering();
+        let long = page(&core, &grace, &area_id, &"Runbook ".repeat(20));
+        let started = comment(&core, &grace, &page_id, &format!("{} see [](turtle:{long}).", "a".repeat(9_900)));
+        // As the edit field holds it: the link with the Page's title, past the limit.
+        let shown = started.comments[0].markdown.trim_end().to_string();
+        assert!(shown.chars().count() > MAX_COMMENT_LENGTH);
+        let edited = edit_comment(&core, &grace, editing(&page_id, &started.comments[0].id, &format!("{shown} Done."))).unwrap().output;
+        assert!(edited.comments[0].edited_at.is_some());
+    }
+
+    #[test]
+    fn editing_a_comment_keeps_a_resolved_thread_resolved_and_tells_whoever_has_the_page_open() {
+        let Engineering { core, grace, page_id, .. } = engineering();
+        let started = comment(&core, &grace, &page_id, "Chekc the hosts.");
+        let resolved_at = resolve_thread(&core, &grace, of_page(&page_id, &started.id)).unwrap().output.resolved_at;
+        assert!(resolved_at.is_some());
+        let mut frames = core.live().open(&page_id).unwrap().frames.subscribe();
+
+        core.advance(60);
+        let edited = edit_comment(&core, &grace, editing(&page_id, &started.comments[0].id, "Check the hosts.")).unwrap().output;
+
+        assert_eq!(edited.resolved_at, resolved_at);
+        let seen = listed(&core, &grace, &page_id, false);
+        assert_eq!((seen.threads.len(), seen.resolved_left_out), (0, 1));
+        assert_eq!(frames.try_recv().unwrap(), (crate::live::FROM_TURTLE, vec![crate::live::FRAME_COMMENTS]));
+        assert!(frames.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_edit_mails_only_whom_it_mentions_newly_and_a_thread_waits_for_whom_the_comment_mentions_now() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let Engineering { core, grace, area_id, page_id } = with_core(core);
+        let (ken, ada, linus) = (member(&core, "Ken", false), member(&core, "Ada", false), member(&core, "Linus", false));
+        for person in [&ken, &ada] {
+            give_role(&core, &area_id, person, Role::Read);
+        }
+        let started = comment(&core, &ada, &page_id, "Is step 3 right?");
+        let answer = reply(&core, &grace, &page_id, &started.id, "[@Ken](turtle:member/member-ken) knows.").unwrap();
+        let answer_id = answer.comments[1].id.clone();
+        let to = |from: usize| -> Vec<String> { mailer.sent()[from..].iter().map(|mail| mail.to.clone()).collect() };
+        assert_eq!(to(0), ["member-ken@example.org", "member-ada@example.org"]);
+        assert_eq!(waiting(&core, &ken).len(), 1);
+
+        // Ken was mentioned before and Ada wrote earlier in the Thread: neither is mailed again.
+        edit_comment(&core, &grace, editing(&page_id, &answer_id, "[@Ken](turtle:member/member-ken) knows best.")).unwrap();
+        assert_eq!(to(2), Vec::<String>::new());
+
+        // Ada is mentioned only now; Linus cannot read the Page and Grace wrote the Comment.
+        let text = "[@Ada](turtle:member/member-ada), [@Linus](turtle:member/member-linus) or [@Grace](turtle:member/member-grace) know.";
+        edit_comment(&core, &grace, editing(&page_id, &answer_id, text)).unwrap();
+        let mails = mailer.sent();
+        assert_eq!(to(2), ["member-ada@example.org"]);
+        assert_eq!(mails[2].subject, "Grace commented on Deploy");
+        assert!(mails[2].body.contains("\n\n@Ada, @Linus or @Grace know.\n\n"), "{}", mails[2].body);
+        assert!(mails[2].body.contains(&format!("/p/{page_id}#comment-{answer_id}")), "{}", mails[2].body);
+        assert!(waiting(&core, &ken).is_empty(), "the Mention of Ken is gone");
+        assert!(waiting(&core, &linus).is_empty());
+
+        // A Mention that comes back is new again.
+        edit_comment(&core, &grace, editing(&page_id, &answer_id, "[@Ken](turtle:member/member-ken) knows.")).unwrap();
+        assert_eq!(to(3), ["member-ken@example.org"]);
+        assert_eq!(waiting(&core, &ken), [("Deploy".to_string(), "[@Ken](turtle:member/member-ken) knows.".to_string())]);
+    }
+
     /// The Page holds this Markdown, written by Grace.
     fn written(core: &Core, grace: &Principal, page_id: &str, markdown: &str) {
         replace_page(core, grace, NewContent { page_id: page_id.into(), markdown: markdown.into() }).unwrap();
@@ -1857,6 +2072,91 @@ mod tests {
         crate::ops::versions::restore_version(&core, &grace, restore).unwrap();
         assert_eq!(passages(&core, &grace, &page_id), [Some(("on Monday".into(), false)), Some(("the backups".into(), false))]);
         assert_eq!(texts(&core, &grace, &page_id).len(), 2);
+    }
+
+    #[test]
+    fn a_passage_of_a_word_that_stands_several_times_keeps_its_place_when_its_paragraph_is_split_and_joined_in_the_editor() {
+        use yrs::updates::decoder::Decode;
+        use yrs::{GetString, ReadTxn, Text, Transact, XmlElementPrelim, XmlFragment, XmlOut, XmlTextPrelim};
+        let Engineering { core, grace, page_id, .. } = engineering();
+        written(&core, &grace, &page_id, "Run it now. Then Run it again. And Run it later.");
+        let open = core.live().open(&page_id).unwrap();
+        // The positions of the second "Run", as the Page says it now.
+        let second = || {
+            let (start, end) = crate::passage::find(&open.doc, "Run").1.remove(1).anchor.encode();
+            Anchor { start: BASE64.encode(start), end: BASE64.encode(end) }
+        };
+        let selected = NewComment { page_id: page_id.clone(), text: "Twice?".into(), quote: Some("Run".into()), anchor: Some(second()), ..NewComment::default() };
+        add_comment(&core, &grace, selected).unwrap();
+        // The Thread's passage as listed: whether it is in the Page, and where.
+        let passage = || {
+            let passage = listed(&core, &grace, &page_id, false).threads.remove(0).passage.unwrap();
+            assert_eq!(passage.quote, "Run");
+            (passage.in_page, passage.anchor.start, passage.anchor.end)
+        };
+        let at_second = || {
+            let Anchor { start, end } = second();
+            (true, start, end)
+        };
+        assert_eq!(passage(), at_second());
+
+        // An editor with the Page open, and what it sends as its text changes.
+        let editor = yrs::Doc::new();
+        let state = open.doc.transact().encode_state_as_update_v1(&Default::default());
+        editor.transact_mut().apply_update(yrs::Update::decode_v1(&state).unwrap()).unwrap();
+        let fragment = editor.get_or_insert_xml_fragment("default");
+        let text_of = |block: u32| {
+            let txn = editor.transact();
+            let Some(XmlOut::Element(paragraph)) = fragment.get(&txn, block) else { panic!("no paragraph") };
+            let Some(XmlOut::Text(text)) = paragraph.get(&txn, 0) else { panic!("no text") };
+            text
+        };
+        let send = || {
+            let update = editor.transact().encode_state_as_update_v1(&open.doc.transact().state_vector());
+            // As the editing connection does: the update is passed on first, then the editors are told.
+            if core.live().apply(&open, &update, &crate::live::Author::member(&id_of(&grace))).unwrap() {
+                core.live().passages_moved(&open);
+            }
+        };
+        let mut frames = open.frames.subscribe();
+        let mut told_to_fetch_comments = || std::iter::from_fn(|| frames.try_recv().ok()).filter(|(_, frame)| frame == &[crate::live::FRAME_COMMENTS]).count();
+
+        // Enter before "Then": the editor moves the rest into a new paragraph, made of new text.
+        {
+            let text = text_of(0);
+            let mut txn = editor.transact_mut();
+            text.remove_range(&mut txn, 12, 36);
+            let moved = fragment.insert(&mut txn, 1, XmlElementPrelim::empty("paragraph"));
+            moved.insert(&mut txn, 0, XmlTextPrelim::new("Then Run it again. And Run it later."));
+        }
+        send();
+        assert_eq!(passage(), at_second());
+        assert_eq!(told_to_fetch_comments(), 1, "the editors fetch the new positions");
+
+        // The new positions are stored with the content, so they are there when the Page is opened anew.
+        let stored = || -> (Vec<u8>, Vec<u8>) {
+            core.db().query_row("SELECT passage_start, passage_end FROM comment_threads", [], |row| Ok((row.get(0)?, row.get(1)?))).unwrap()
+        };
+        assert_ne!(BASE64.encode(stored().0), second().start);
+        core.save_changed_pages().unwrap();
+        assert_eq!((BASE64.encode(stored().0), BASE64.encode(stored().1)), (second().start, second().end));
+
+        // Backspace at the start of the new paragraph: its text is made anew at the end of the one before.
+        {
+            let (before, joined) = (text_of(0), text_of(1));
+            let mut txn = editor.transact_mut();
+            let words = joined.get_string(&txn);
+            before.insert(&mut txn, 12, &words);
+            fragment.remove_range(&mut txn, 1, 1);
+        }
+        send();
+        assert_eq!(passage(), at_second());
+
+        // Deleted with the sentence it is in, it is no longer in the Page, though "Run" still stands twice.
+        text_of(0).remove_range(&mut editor.transact_mut(), 12, 19);
+        send();
+        assert_eq!(get_page_markdown(&core, &grace, OfPage { page_id: page_id.clone() }).unwrap().output.markdown, "Run it now. And Run it later.\n");
+        assert!(!passage().0);
     }
 
     #[test]

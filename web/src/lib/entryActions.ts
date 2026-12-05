@@ -5,9 +5,10 @@
  */
 import { t } from './i18n.svelte'
 import { navigation } from './navigation.svelte'
-import type { Area, Entry, Kind } from './operations.gen'
+import type { Area, Entry, Kind, TemplateFor } from './operations.gen'
 import { router } from './router.svelte'
 import { areaAddress, pageAddress } from './routes'
+import { setTemplate } from './templates'
 import { reportFailure } from './toasts'
 import { createEntry, findEntry, renameEntry } from './tree'
 import { moveToTrash } from './trash'
@@ -38,6 +39,17 @@ export async function createAndShow(kind: Kind, area: Pick<Area, 'id'>, parent: 
 /** Renames a Page or Folder and shows the new title in the tree, and on the screen if it is open there. Fails as the operation does. */
 export async function renameAndShow(entry: Entry, area: Pick<Area, 'id'>, title: string) {
   await renameEntry(entry, title)
+  await showTree(area.id, t('common.tree_not_reloaded'))
+}
+
+/** Makes a Page a Template, or with null stops it being one, and shows the change in the tree. A failure is said in a toast. */
+export async function markTemplate(page: Pick<Entry, 'id' | 'title'>, area: Pick<Area, 'id'>, template: TemplateFor | null) {
+  try {
+    await setTemplate(page.id, template)
+  } catch (caught) {
+    reportFailure(caught, t('templates.not_changed', { title: page.title }))
+    return
+  }
   await showTree(area.id, t('common.tree_not_reloaded'))
 }
 

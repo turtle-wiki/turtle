@@ -9,7 +9,7 @@
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
-  import { createAndShow, renameAndShow, trashAndLeave } from '../lib/entryActions'
+  import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from '../lib/entryActions'
   import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { exportToFile } from '../lib/exporting'
@@ -19,7 +19,7 @@
   import { navigation } from '../lib/navigation.svelte'
   import type { Area, Entry, Kind } from '../lib/operations.gen'
   import { reportFailure } from '../lib/toasts'
-  import { setTemplate, templatesFor } from '../lib/templates'
+  import { templatesFor } from '../lib/templates'
   import { collapsed } from '../lib/ui.svelte'
   import AccessDialog from './AccessDialog.svelte'
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
@@ -142,21 +142,6 @@
     // The menu may have been opened on another Entry meanwhile; its Templates would be the wrong ones.
     if (target !== asked || dialogPurpose !== purpose) return
     dialog.open(purpose === 'rename' && target ? target.entry.title : '', templates)
-  }
-
-  /** Makes a Page a Template, or stops it being one, and shows the change in the tree. */
-  async function markTemplate(entry: Entry, area: Area, template: 'area' | 'workspace' | null) {
-    try {
-      await setTemplate(entry.id, template)
-    } catch (caught) {
-      reportFailure(caught, t('templates.not_changed', { title: entry.title }))
-      return
-    }
-    try {
-      await navigation.loadTree(area.id)
-    } catch (caught) {
-      reportFailure(caught, t('common.tree_not_reloaded'))
-    }
   }
 
   async function submit(title: string, templateId?: string) {
