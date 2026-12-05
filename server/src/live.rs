@@ -539,33 +539,23 @@ impl Pages {
     ) -> anyhow::Result<Option<u32>> {
         let mut db = self.db.lock().unwrap();
         let transaction = db.transaction()?;
-        let previous: Option<(u32, String)> = transaction
-            .query_row(
-                "SELECT number, markdown FROM versions WHERE page_id = ?1 ORDER BY number DESC LIMIT 1",
-                [page_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
-        // A Page that has never been recorded starts out empty.
-        let (last_number, last_markdown) = previous.unwrap_or((0, String::new()));
-        if last_markdown == markdown {
-            return Ok(None);
-        }
-        let number = last_number + 1;
-        transaction.execute(
-            "INSERT INTO versions (page_id, number, markdown, recorded_at, restored_from)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![page_id, number, markdown, now, restored_from],
-        )?;
-        for author in authors {
-            let (member_id, agent_id, agent) = author.stored();
-            transaction.execute(
-                "INSERT INTO version_authors (page_id, number, member_id, agent_id, agent) VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![page_id, number, member_id, agent_id, agent],
-            )?;
-        }
+        let number = insert_version(&transaction, page_id, markdown, now, restored_from, authors)?;
         transaction.commit()?;
-        Ok(Some(number))
+        Ok(number)
+    }
+
+    /// Stores a Page that is being created with its content, as its first
+    /// Version by `by`, through the caller's connection: inside the
+    /// transaction that creates the Page, so the Page is never there without
+    /// its content. Only for a Page nobody can have open yet.
+    pub fn store_new(db: &Connection, page_id: &str, blocks: &[Block], by: &Author, now: i64) -> anyhow::Result<()> {
+        let doc = Doc::new();
+        crate::ydoc::write(&doc, blocks);
+        let state = doc.transact().encode_state_as_update_v1(&StateVector::default());
+        db.execute("INSERT INTO pages (id, state) VALUES (?1, ?2)", rusqlite::params![page_id, state])?;
+        let markdown = crate::markdown::to_markdown(&crate::ydoc::read(&doc));
+        insert_version(db, page_id, &markdown, now, None, &BTreeSet::from([by.clone()]))?;
+        Ok(())
     }
 
     /// Writes every changed Page to the database, calls `saved` with the ID
@@ -658,6 +648,45 @@ impl Pages {
 /// editors are told once they were sent the change.
 fn look_for_passages(page: &OpenPage, following: &mut Following) -> bool {
     following.followed.as_mut().is_some_and(|followed| followed.look(&page.doc))
+}
+
+/// Records the content as the Page's next Version, unless it is that of the
+/// previous one, and returns its number. The caller's transaction makes the
+/// Version and its authors one step.
+fn insert_version(
+    db: &Connection,
+    page_id: &str,
+    markdown: &str,
+    now: i64,
+    restored_from: Option<u32>,
+    authors: &BTreeSet<Author>,
+) -> anyhow::Result<Option<u32>> {
+    let previous: Option<(u32, String)> = db
+        .query_row(
+            "SELECT number, markdown FROM versions WHERE page_id = ?1 ORDER BY number DESC LIMIT 1",
+            [page_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    // A Page that has never been recorded starts out empty.
+    let (last_number, last_markdown) = previous.unwrap_or((0, String::new()));
+    if last_markdown == markdown {
+        return Ok(None);
+    }
+    let number = last_number + 1;
+    db.execute(
+        "INSERT INTO versions (page_id, number, markdown, recorded_at, restored_from)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        rusqlite::params![page_id, number, markdown, now, restored_from],
+    )?;
+    for author in authors {
+        let (member_id, agent_id, agent) = author.stored();
+        db.execute(
+            "INSERT INTO version_authors (page_id, number, member_id, agent_id, agent) VALUES (?1, ?2, ?3, ?4, ?5)",
+            rusqlite::params![page_id, number, member_id, agent_id, agent],
+        )?;
+    }
+    Ok(Some(number))
 }
 
 /// The state of an open Page nobody uses, locked: nobody else holds it, no

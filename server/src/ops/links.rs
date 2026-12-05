@@ -22,7 +22,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "list_backlinks",
-            "Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change.",
+            "Lists the Pages that link to the given Page in their content or in a Comment, its Backlinks, in the order of their titles: each once, with its Area, and saying when the link is only in a Comment. Only Pages the caller can read are listed, and none in the Trash; a link in a code block, in a resolved Thread or in a deleted Comment does not count. The list follows the content and the Comments within a few seconds of a change.",
             list_backlinks,
         )
         .changes = false;
@@ -80,7 +80,7 @@ pub struct Backlinks {
     pub pages: Vec<Backlink>,
 }
 
-/// A Page whose content links to the Page asked about.
+/// A Page whose content or Comments link to the Page asked about.
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Backlink {
     /// The ID of the linking Page, which opens with `get_page`.
@@ -88,6 +88,9 @@ pub struct Backlink {
     pub title: String,
     /// The Area the linking Page is in.
     pub area: areas::Area,
+    /// Whether the link is in none of the Page's content, only in a Comment
+    /// of an open Thread, which `list_comments` shows.
+    pub only_in_comments: bool,
 }
 
 pub fn list_backlinks(core: &Core, principal: &Principal, input: BacklinksOfPage) -> OpResult<Backlinks> {
@@ -105,9 +108,12 @@ pub fn list_backlinks(core: &Core, principal: &Principal, input: BacklinksOfPage
     // cannot read; the database has the last word on each. When it drops
     // some, the index is asked for more, so the list is not cut short while
     // readable Backlinks are left.
+    // Nobody reads Comments without an account, so in a Public Turtle a link
+    // in one leaves no trace either.
+    let with_comments = super::comments::readable_by(principal);
     let mut asked = MAX_BACKLINKS;
     loop {
-        let linking = core.search.linking_to(&input.page_id, &readable, asked)?;
+        let linking = core.search.linking_to(&input.page_id, &readable, with_comments, asked)?;
         let exhausted = linking.len() < asked;
         let mut pages = readable_backlinks(&core.db(), principal, linking)?;
         if pages.len() >= MAX_BACKLINKS || exhausted {
@@ -121,9 +127,9 @@ pub fn list_backlinks(core: &Core, principal: &Principal, input: BacklinksOfPage
 /// The linking Pages the principal may read, in the order given. Hidden like
 /// any other Page: also one put in the Trash or out of reach since it was
 /// indexed.
-fn readable_backlinks(db: &Connection, principal: &Principal, linking: Vec<String>) -> Result<Vec<Backlink>, super::OpError> {
+fn readable_backlinks(db: &Connection, principal: &Principal, linking: Vec<crate::search::Linking>) -> Result<Vec<Backlink>, super::OpError> {
     let mut pages = Vec::new();
-    for id in linking {
+    for crate::search::Linking { page_id: id, only_in_comments } in linking {
         let Some(title) = readable_title(db, principal, &id)? else { continue };
         let area_id: String = db.query_row("SELECT area_id FROM nodes WHERE id = ?1", [&id], |row| row.get(0))?;
         let area = match areas::readable_area(db, principal, &area_id) {
@@ -131,7 +137,7 @@ fn readable_backlinks(db: &Connection, principal: &Principal, linking: Vec<Strin
             Err(super::OpError::NotFound(_)) => continue,
             Err(error) => return Err(error),
         };
-        pages.push(Backlink { id, title, area });
+        pages.push(Backlink { id, title, area, only_in_comments });
     }
     Ok(pages)
 }
@@ -545,5 +551,158 @@ mod tests {
 
         let core = Core::open(&db_path).unwrap();
         assert_eq!(backlinks(&core, &grace, &setup), ["FAQ"]);
+    }
+
+    /// The Backlinks of a Page as titles, one whose links are all in
+    /// Comments with " (Comment)" behind it, once the index has caught up.
+    fn marked_backlinks(core: &Core, reader: &Principal, page_id: &str) -> Vec<String> {
+        core.save_changed_pages().unwrap();
+        core.catch_up_search().unwrap();
+        let listed = list_backlinks(core, reader, BacklinksOfPage { page_id: page_id.into() }).unwrap().output;
+        let marked = |page: Backlink| if page.only_in_comments { format!("{} (Comment)", page.title) } else { page.title };
+        listed.pages.into_iter().map(marked).collect()
+    }
+
+    fn comment(core: &Core, by: &Principal, page_id: &str, thread_id: Option<&str>, text: &str) -> crate::ops::comments::Thread {
+        use crate::ops::comments::{add_comment, NewComment};
+        let input = NewComment { page_id: page_id.into(), text: text.into(), thread_id: thread_id.map(String::from), ..NewComment::default() };
+        add_comment(core, by, input).unwrap().output
+    }
+
+    #[test]
+    fn a_page_link_in_a_comment_or_a_reply_makes_its_page_a_backlink_while_the_thread_is_open() {
+        use crate::ops::comments::{delete_comment, reopen_thread, resolve_thread, CommentOfPage, ThreadOfPage};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let laptops = page(&core, &grace, &engineering, "Laptops");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let minutes = page(&core, &grace, &engineering, "Minutes");
+        let of_thread = |page_id: &str, thread_id: &str| ThreadOfPage { page_id: page_id.into(), thread_id: thread_id.into() };
+
+        let on_faq = comment(&core, &grace, &faq, None, &format!("Does [x](turtle:{setup}) cover this?"));
+        let on_minutes = comment(&core, &grace, &minutes, None, "Which laptops?");
+        let answer = comment(&core, &grace, &minutes, Some(&on_minutes.id), &format!("Those in [x](turtle:{laptops})."));
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)"]);
+        assert_eq!(marked_backlinks(&core, &grace, &laptops), ["Minutes (Comment)"]);
+
+        // A resolved Thread is out of the way, and its links with it.
+        resolve_thread(&core, &grace, of_thread(&faq, &on_faq.id)).unwrap();
+        assert!(marked_backlinks(&core, &grace, &setup).is_empty());
+        reopen_thread(&core, &grace, of_thread(&faq, &on_faq.id)).unwrap();
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)"]);
+
+        // A reply reopens its Thread, and with it the links of the Comments before.
+        resolve_thread(&core, &grace, of_thread(&minutes, &on_minutes.id)).unwrap();
+        assert!(marked_backlinks(&core, &grace, &laptops).is_empty());
+        comment(&core, &grace, &minutes, Some(&on_minutes.id), "Thanks.");
+        assert_eq!(marked_backlinks(&core, &grace, &laptops), ["Minutes (Comment)"]);
+
+        // A deleted Comment never counts: a reply that is gone, and one that
+        // leaves a line saying it was deleted for the replies after it.
+        let reply_id = answer.comments[1].id.clone();
+        delete_comment(&core, &grace, CommentOfPage { page_id: minutes.clone(), comment_id: reply_id }).unwrap();
+        assert!(marked_backlinks(&core, &grace, &laptops).is_empty());
+        comment(&core, &grace, &faq, Some(&on_faq.id), "It does.");
+        let first_id = on_faq.comments[0].id.clone();
+        delete_comment(&core, &grace, CommentOfPage { page_id: faq.clone(), comment_id: first_id }).unwrap();
+        assert!(marked_backlinks(&core, &grace, &setup).is_empty());
+    }
+
+    #[test]
+    fn a_page_linking_in_its_content_and_in_a_comment_is_listed_once_and_not_as_in_a_comment() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let handbook = page(&core, &grace, &engineering, "Handbook");
+        write(&core, &grace, &faq, &format!("See [x](turtle:{setup})."));
+        comment(&core, &grace, &faq, None, &format!("And [x](turtle:{setup}) again, [twice](turtle:{setup})."));
+        comment(&core, &grace, &handbook, None, &format!("Move this to [x](turtle:{setup})?"));
+        // A Page's Comment that links to the Page itself lists nothing.
+        comment(&core, &grace, &setup, None, &format!("[Here](turtle:{setup})"));
+
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ", "Handbook (Comment)"]);
+
+        // Once the content no longer links, the Comment still does.
+        write(&core, &grace, &faq, "Nothing to see.");
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)", "Handbook (Comment)"]);
+    }
+
+    #[test]
+    fn a_comment_on_a_page_the_reader_cannot_read_leaves_no_trace_in_the_backlinks() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let board = area(&core, &grace, "Board");
+        give_role(&core, &engineering, &ken, Role::Read);
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let minutes = page(&core, &grace, &board, "Minutes");
+        for commented in [&faq, &minutes] {
+            comment(&core, &grace, commented, None, &format!("[x](turtle:{setup})"));
+        }
+
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)", "Minutes (Comment)"]);
+        assert_eq!(marked_backlinks(&core, &ken, &setup), ["FAQ (Comment)"]);
+        // Nobody signed in to a Public Turtle reads no Comments.
+        assert!(marked_backlinks(&core, &Principal::PublicReader, &setup).is_empty());
+
+        move_to_trash(&core, &grace, EntryId { id: faq }).unwrap();
+        assert!(marked_backlinks(&core, &ken, &setup).is_empty());
+    }
+
+    #[test]
+    fn search_does_not_find_a_page_by_the_words_of_its_comments() {
+        use crate::ops::search::{search, SearchQuery};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        write(&core, &grace, &faq, "Questions about laptops.");
+        comment(&core, &grace, &faq, None, &format!("Mention the zeppelin in [x](turtle:{setup})."));
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)"]);
+
+        let found = |query: &str| -> Vec<String> {
+            let input = SearchQuery { query: query.into(), area_id: None, limit: None };
+            search(&core, &grace, input).unwrap().output.results.into_iter().map(|result| result.title).collect()
+        };
+        assert_eq!(found("laptops"), ["FAQ"]);
+        assert!(found("zeppelin").is_empty());
+    }
+
+    #[test]
+    fn an_index_left_by_a_turtle_before_comments_counted_shows_their_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("turtle.db");
+        let (grace, setup);
+        {
+            let core = Core::open(&db_path).unwrap();
+            grace = member(&core, "Grace", false);
+            let engineering = area(&core, &grace, "Engineering");
+            setup = page(&core, &grace, &engineering, "Setup");
+            let faq = page(&core, &grace, &engineering, "FAQ");
+            comment(&core, &grace, &faq, None, &format!("[x](turtle:{setup})"));
+            core.save_changed_pages().unwrap();
+            core.close_search().unwrap();
+        }
+        // The index as Turtle 0.6 before this left it, closed with nothing
+        // pending: its Pages hold the links of their content only.
+        let search = dir.path().join("search");
+        std::fs::remove_dir_all(&search).unwrap();
+        std::fs::create_dir_all(&search).unwrap();
+        let mut schema = tantivy::schema::Schema::builder();
+        schema.add_text_field("page_id", tantivy::schema::STRING | tantivy::schema::STORED);
+        schema.add_text_field("links", tantivy::schema::STRING);
+        tantivy::Index::create_in_dir(&search, schema.build()).unwrap();
+        std::fs::write(search.join("turtle-search-version"), "4").unwrap();
+        std::fs::write(search.join("turtle-search-closed-cleanly"), "").unwrap();
+
+        let core = Core::open(&db_path).unwrap();
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)"]);
     }
 }

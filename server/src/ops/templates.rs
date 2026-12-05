@@ -182,7 +182,8 @@ fn offered(db: &Connection, principal: &Principal, area_id: &str, template_id: &
 }
 
 /// Creates a Page from a Template: its content as the first Version, by the
-/// principal, with copies of its Attachments, and its Tags.
+/// principal, with copies of its Attachments, and its Tags. The Page is there
+/// with all of that, or not at all.
 pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: NewEntry, template_id: &str) -> OpResult<Entry> {
     areas::signed_in(principal)?;
     {
@@ -201,23 +202,33 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
             )));
         }
     }
+    let author = super::tokens::author_of(core, principal)?;
     let mut content = core.live().content(template_id)?;
-    let created = tree::create_with_id(core, principal, entry, Kind::Page, None)?;
-    let page_id = created.output.id.clone();
-    {
-        let db = core.db();
-        let copies = attachments::copy_all(&db, template_id, &page_id, core.now())?;
+    let now = core.now();
+    let created = {
+        let mut db = core.db();
+        // The Page and all the Template gives it are one step: when any of it
+        // fails, the transaction is dropped and nothing of the Page is left.
+        // The Attachment files need no undoing, for a copy holds the file the
+        // Template's Attachment holds. It takes the write lock before it reads:
+        // a deferred one that reads first fails at its first write when the
+        // open Pages' connection has saved in between.
+        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let created = tree::insert_page(&transaction, principal, entry, now)?;
+        let copies = attachments::copy_all(&transaction, template_id, &created.id, now)?;
         point_at_copies(&mut content, &copies);
-        db.execute(
+        transaction.execute(
             "INSERT INTO page_tags (page_id, tag) SELECT ?1, tag FROM page_tags WHERE page_id = ?2",
-            [&page_id, template_id],
+            [created.id.as_str(), template_id],
         )?;
-    }
-    if !content.is_empty() {
-        super::content::write_content(core, principal, &page_id, content)?;
-    }
-    core.page_changed(&page_id);
-    Ok(created)
+        if !content.is_empty() {
+            crate::live::Pages::store_new(&transaction, &created.id, &content, &author, now)?;
+        }
+        transaction.commit()?;
+        created
+    };
+    core.page_changed(&created.id);
+    Ok(created.into())
 }
 
 /// Points what shows or links to the Template's Attachments at their copies.
@@ -404,6 +415,58 @@ mod tests {
         assert!(refused.message().contains("big.bin"), "{}", refused.message());
         let tree = get_tree(&core, &s.ken, TreeOfArea { area_id: s.engineering }).unwrap().output;
         assert_eq!(tree.entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["Incident"]);
+    }
+
+    /// Everything of an Area that a Page made in it would add to: its tree
+    /// and Trash, and the Pages, Versions, Attachments and Tags stored for
+    /// the whole Turtle, with the Attachment files on disk and what search
+    /// finds.
+    fn everything_there(s: &Setup) -> serde_json::Value {
+        let tree = get_tree(&s.core, &s.ada, TreeOfArea { area_id: s.engineering.clone() }).unwrap().output;
+        let trash = crate::ops::trash::get_trash(&s.core, &s.ada, crate::ops::trash::TrashOfArea { area_id: s.engineering.clone() }).unwrap().output;
+        let count = |table: &str| s.core.db().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0)).unwrap();
+        let stored = ["nodes", "pages", "versions", "version_authors", "attachments", "page_tags"].map(|table| (table, count(table)));
+        let mut files: Vec<String> = std::fs::read_dir(s.core.attachments_dir())
+            .map(|dir| dir.map(|file| file.unwrap().file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        files.sort();
+        s.core.catch_up_search().unwrap();
+        let query = crate::ops::search::SearchQuery { query: "Outage".into(), area_id: None, limit: None };
+        let found = crate::ops::search::search(&s.core, &s.ada, query).unwrap().output;
+        json!({
+            "tree": tree.entries.iter().map(|entry| (&entry.title, entry.children.len())).collect::<Vec<_>>(),
+            "trash": trash.entries.len(),
+            "stored": stored,
+            "files": files,
+            "found": found.results.iter().map(|result| &result.title).collect::<Vec<_>>(),
+        })
+    }
+
+    #[test]
+    fn a_page_from_a_template_is_there_whole_or_not_at_all_when_a_step_fails() {
+        // What the Template gives is stored in these tables, in this order.
+        for failing in ["attachments", "page_tags", "pages", "versions", "version_authors"] {
+            let s = setup();
+            let template = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+            let diagram = attach(&s.core, &s.ada, &template, "diagram.png", b"a diagram");
+            let markdown = format!("Steps\n\n![Flow](/api/attachments/{diagram})\n");
+            crate::ops::content::replace_page(&s.core, &s.ada, crate::ops::content::NewContent { page_id: template.clone(), markdown }).unwrap();
+            add_tag(&s.core, &s.ada, PageTag { page_id: template.clone(), tag: "ops".into() }).unwrap();
+            mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+            let before = everything_there(&s);
+            // The database refuses the step, as a full disk would.
+            let refuse = format!("CREATE TRIGGER refuse BEFORE INSERT ON {failing} BEGIN SELECT RAISE(ABORT, 'refused for the test'); END");
+            s.core.db().execute_batch(&refuse).unwrap();
+
+            let refused = from_template(&s.core, &s.ken, &s.engineering, "Outage", &template).unwrap_err();
+
+            assert_eq!(refused.kind(), "internal", "{failing}");
+            s.core.db().execute_batch("DROP TRIGGER refuse").unwrap();
+            assert_eq!(everything_there(&s), before, "after {failing} failed");
+            // Nothing is left in the way of the next try.
+            let made = from_template(&s.core, &s.ken, &s.engineering, "Outage", &template).unwrap();
+            assert!(markdown_of(&s.core, &s.ken, &made.id).starts_with("Steps\n"));
+        }
     }
 
     #[test]
