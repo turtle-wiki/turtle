@@ -87,6 +87,9 @@ export type Backlink = {
   area: Area
   /** The ID of the linking Page, which opens with `get_page`. */
   id: string
+  /** Whether the link is in none of the Page's content, only in a Comment
+of an open Thread, which `list_comments` shows. */
+  only_in_comments: boolean
   title: string
 }
 
@@ -1200,6 +1203,11 @@ export type WaitingThread = {
   comment: Comment
   page_id: string
   page_title: string
+  /** The passage of the Page the Thread is about, on one line: all of a
+short one, the first 200 characters or so of a longer one, ending
+in `…`. None for a Thread about the whole Page. It is the text the
+Thread quoted when it started, whether or not the Page still says it. */
+  quote?: string | null
   thread_id: string
 }
 
@@ -1885,7 +1893,7 @@ characters. */
     }
     output: Thread
   }
-  /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
+  /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
   list_waiting_threads: {
     input: Record<string, never>
     output: WaitingThreads
@@ -2285,7 +2293,7 @@ kept for an hour, and an import uses it up. */
     }
     output: PageTitles
   }
-  /** Lists the Pages whose content links to the given Page, its Backlinks, in the order of their titles: each once, with its Area. Only Pages the caller can read are listed, and none in the Trash; a link in a code block does not count. The list follows the content within a few seconds of a change. */
+  /** Lists the Pages that link to the given Page in their content or in a Comment, its Backlinks, in the order of their titles: each once, with its Area, and saying when the link is only in a Comment. Only Pages the caller can read are listed, and none in the Trash; a link in a code block, in a resolved Thread or in a deleted Comment does not count. The list follows the content and the Comments within a few seconds of a change. */
   list_backlinks: {
     input: {
       /** The ID of the Page that is linked to. */
