@@ -283,23 +283,30 @@ async function resolving(page: Entry): Promise<Step> {
   }
 }
 
-/** A PDF of the Subtree of a Page, in the PDF Style chosen when there is more than one. */
-async function exportingPdf(area: Area, page: Entry): Promise<Step | (() => Promise<void>)> {
-  const exporting = (pdf_style_id?: string) => async () => {
-    try {
-      await exportPdfToFile({ area_id: area.id, entry_id: page.id, ...(pdf_style_id ? { pdf_style_id } : {}) })
-    } catch (caught) {
-      reportFailure(caught, t('exporting.failed', { title: page.title }))
-    }
-  }
+/**
+ * A PDF of the Subtree of a Page, as its dialog (PdfExportDialog.svelte) makes
+ * it: in the PDF Style chosen when there is more than one, with the subtitle
+ * asked for last, which may be left empty.
+ */
+async function exportingPdf(area: Area, page: Entry): Promise<Step> {
+  const subtitled = (pdf_style_id?: string) =>
+    text(`${t('pdf_export_dialog.subtitle')} ${t('pdf_export_dialog.optional')}`, typed => {
+      const subtitle = typed.trim()
+      return exportPdfToFile({
+        area_id: area.id,
+        entry_id: page.id,
+        ...(subtitle ? { subtitle } : {}),
+        ...(pdf_style_id ? { pdf_style_id } : {}),
+      })
+    })
   let styles
   try {
     styles = (await call('list_pdf_styles', {})).pdf_styles
   } catch {
     // Without the list, the PDF is made with the default PDF Style.
-    return exporting()
+    return subtitled()
   }
-  if (styles.length < 2) return exporting()
+  if (styles.length < 2) return subtitled()
   const ordered = [...styles.filter(style => style.is_default), ...styles.filter(style => !style.is_default)]
   return {
     kind: 'choice',
@@ -307,7 +314,7 @@ async function exportingPdf(area: Area, page: Entry): Promise<Step | (() => Prom
     choices: ordered.map(style => ({
       key: style.id,
       name: style.is_default ? t('pdf_export_dialog.default_style', { name: style.name }) : style.name,
-      pick: exporting(style.id),
+      pick: async () => subtitled(style.id),
     })),
   }
 }
