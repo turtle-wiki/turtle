@@ -1618,7 +1618,7 @@ Group. */
     }
     output: null
   }
-  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. Needs the Write Role, and the Read Role on the Template. */
+  /** Creates a Page at the end of its parent: the top of an Area, or beneath a Page or Folder, optionally with content in Markdown, which is recorded as its first Version. Or it starts from a Template, one list_templates offers for the Area: the new Page gets the Template's content as its first Version, by the caller, with copies of the Template's Attachments, and the Template's Tags. A placeholder in the Template, written `:placeholder[Today's date]{fill=date}` or `:placeholder[Your name]{fill=creator}`, becomes plain text in the new Page: the day's date, written out in the language the caller chose, or the caller's name, which for an Agent is the name its changes are shown under. Needs the Write Role, and the Read Role on the Template. */
   create_page: {
     input: {
       area_id: string

@@ -1132,6 +1132,27 @@ mod tests {
         assert_eq!(without_ids(&exported(&copy)), without_ids(&exported(&original)));
     }
 
+    #[test]
+    fn a_templates_placeholders_come_through_an_export_and_an_import_as_written() {
+        use crate::ops::export::{export, ToExport};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let original = area(&core, &grace, "Engineering");
+        let markdown = "# Meeting on :placeholder[Today's date]{fill=date}\n\n| By |\n| --- |\n| :placeholder[Your name]{fill=creator} |\n\nDue :placeholder[Later]{fill=tomorrow}\n";
+        let entry = NewEntry { area_id: original.clone(), parent_id: None, title: "Meeting".into() };
+        tree::create_page(&core, &grace, tree::NewPage::with_markdown(entry, Some(markdown.into()))).unwrap();
+        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None }).unwrap().output.content;
+        let copy = area(&core, &grace, "Copy");
+
+        let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported) }).unwrap().output;
+
+        assert!(imported.problems.is_empty());
+        let tree = tree::get_tree(&core, &grace, tree::TreeOfArea { area_id: copy }).unwrap().output;
+        let page_id = tree.entries[0].id.clone();
+        let read = crate::ops::content::get_page_markdown(&core, &grace, crate::ops::content::OfPage { page_id }).unwrap().output.markdown;
+        assert_eq!(read, markdown);
+    }
+
     /// The files of a ZIP in base64, by path, without their `id:` lines.
     fn without_ids(zip: &str) -> std::collections::BTreeMap<String, Vec<u8>> {
         use std::io::Read;

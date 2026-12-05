@@ -368,7 +368,11 @@ impl Chapter<'_> {
             Inline::Mention { person_id } => {
                 found.names.get(person_id).map(|name| pdf::Inline::Mention { name: name.clone() })
             }
-            Inline::UnknownDirective { source } => Some(pdf::Inline::Unknown { name: directive_name(source) }),
+            // A placeholder of a Template shows what it stands for, as in the app.
+            Inline::UnknownDirective { source } => match crate::model::placeholder(source) {
+                Some(placeholder) if !placeholder.label.is_empty() => Some(plain(&placeholder.label, None)),
+                _ => Some(pdf::Inline::Unknown { name: directive_name(source) }),
+            },
             // Shown in uppercase, as in the app.
             Inline::Status { text, color } => {
                 (!text.trim().is_empty()).then(|| pdf::Inline::Status { text: text.to_uppercase(), color: color.name() })
@@ -585,6 +589,20 @@ mod tests {
                  done open quoted WARNING Careful. NAME ROLE Grace Admin fn main() {} The end. 3"
             )
         );
+    }
+
+    #[test]
+    fn a_placeholder_of_a_template_is_shown_as_its_label() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let markdown = "Held on :placeholder[Today's date]{fill=date} by :placeholder[Your name]{fill=creator}, :placeholder{fill=date}.\n";
+        page(&core, &grace, &area_id, None, "Meeting", markdown);
+
+        let pages = pages_of(&export_area(&core, &grace, &area_id));
+
+        // One without a label has nothing to show but what it is.
+        assert_eq!(pages[2], squashed("ENGINEERING Meeting Held on Today's date by Your name, Unknown element: placeholder. 3"));
     }
 
     #[test]
