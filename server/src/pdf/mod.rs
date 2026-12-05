@@ -153,7 +153,9 @@ impl Language {
         }
     }
 
-    fn date(self, date: Date) -> String {
+    /// A date written out, as the language writes one: "14 November 2023",
+    /// "14. November 2023".
+    pub(crate) fn date(self, date: Date) -> String {
         const MONTHS: [&str; 12] = [
             "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
             "November", "December",

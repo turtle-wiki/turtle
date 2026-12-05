@@ -1,5 +1,5 @@
 import { getSchema } from '@tiptap/core'
-import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state'
 import StarterKit from '@tiptap/starter-kit'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test } from 'vitest'
@@ -26,7 +26,12 @@ function shared(...content: object[]) {
 function editorOf(doc: Y.Doc, onchoose?: (threadId: string) => void) {
   const type = doc.getXmlFragment('default')
   const { doc: content, meta } = initProseMirrorDoc(type, schema)
-  const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding: { mapping: meta.mapping } }), apply: (_tr, value) => value } })
+  // A change that arrived brings the mapping of the content made from it, as the binding's is by then.
+  const apply = (tr: Transaction, value: object) => {
+    const mapping = (tr.getMeta(ySyncPluginKey) as { mapping?: unknown } | undefined)?.mapping
+    return mapping ? { ...value, binding: { mapping } } : value
+  }
+  const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding: { mapping: meta.mapping } }), apply } })
   return EditorState.create({ doc: content, plugins: [sync, commentPassagesPlugin(onchoose)] })
 }
 
@@ -194,6 +199,79 @@ test('a lost passage whose quote stands twice, overlapping, is no longer highlig
   // "na na" runs from 1 to 6, and stands again from 4 to 9 once the paragraph is split before it.
   const doc = shared(paragraph(text('na na na')))
   expect(highlightedAfter(doc, 1, 6, () => split(doc, 0, 0))).toEqual([])
+})
+
+/** The editor's state once a change to the shared document arrived: its content is replaced by the document's, as the binding does. */
+function arrived(state: EditorState, doc: Y.Doc) {
+  const { doc: content, meta } = initProseMirrorDoc(doc.getXmlFragment('default'), schema)
+  return state.apply(state.tr.replaceWith(0, state.doc.content.size, content.content).setMeta(ySyncPluginKey, { isChangeOrigin: true, mapping: meta.mapping }))
+}
+
+/** Where each highlighted passage starts, with its text. */
+const highlightedFrom = (state: EditorState) => placedPassages(state).map(({ from, to }) => [from, state.doc.textBetween(from, to, '\n')])
+
+/** An editor showing a passage on the second "Run" of a sentence that says it three times, with its shared document. */
+function secondRun() {
+  // The sentence starts at 1: the three "Run" start at 1, 18 and 36.
+  const doc = shared(paragraph(text('Run it now. Then Run it again. And Run it later.')))
+  const state = editorOf(doc)
+  return { doc, state: state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 18, 21)! }])) }
+}
+
+test('a passage of a word that stands several times stays highlighted where it is as a split and a join arrive', () => {
+  const { doc, state } = secondRun()
+  expect(highlightedFrom(state)).toEqual([[18, 'Run']])
+  // Someone presses Enter before "Then": a new paragraph opens there, so everything after is 2 further on.
+  split(doc, 0, 12)
+  const afterSplit = arrived(state, doc)
+  expect(highlightedFrom(afterSplit)).toEqual([[20, 'Run']])
+  // A change elsewhere arrives while the positions are still the lost ones.
+  firstText(doc).insert(0, 'Run first. ')
+  const afterTyping = arrived(afterSplit, doc)
+  expect(highlightedFrom(afterTyping)).toEqual([[31, 'Run']])
+  // Backspace at the start of the new paragraph joins it to the one before.
+  join(doc, 1)
+  expect(highlightedFrom(arrived(afterTyping, doc))).toEqual([[29, 'Run']])
+})
+
+test('a passage of a word that stands several times stays highlighted after splitting here, as the next change arrives', () => {
+  const doc = shared(paragraph(text('Run it now. Then Run it again. And Run it later.')), paragraph(text('The pipeline takes about ten minutes to finish.')))
+  const state = editorOf(doc)
+  const shown = state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 18, 21)! }]))
+  // Enter here before "Then": the editor moves the highlight with its text, and the binding makes the moved text anew.
+  const here = shown.apply(shown.tr.split(13))
+  split(doc, 0, 12)
+  expect(highlightedFrom(here)).toEqual([[20, 'Run']])
+  // Someone else's change arrives, at the end of the Page: what stands around the passage is as it was.
+  const { other, sync } = copyOf(doc)
+  const last = (other.getXmlFragment('default').get(2) as Y.XmlElement).get(0) as Y.XmlText
+  last.insert(last.length, ' Run it once more.')
+  sync()
+  const after = arrived(here, doc)
+  expect(after.doc.textContent.endsWith('to finish. Run it once more.')).toBe(true)
+  expect(highlightedFrom(after)).toEqual([[20, 'Run']])
+})
+
+test('a passage that is deleted is no longer highlighted though its word stands elsewhere', () => {
+  const { doc, state } = secondRun()
+  // "Then Run it again. " goes; "Run" still stands twice.
+  firstText(doc).delete(12, 19)
+  const gone = arrived(state, doc)
+  expect(gone.doc.textContent).toBe('Run it now. And Run it later.')
+  expect(highlightedFrom(gone)).toEqual([])
+  // Also when it then stands only once.
+  firstText(doc).delete(12, 17)
+  expect(highlightedFrom(arrived(gone, doc))).toEqual([])
+})
+
+test('a passage whose surroundings stand twice is no longer highlighted once its positions are lost', () => {
+  // Sixteen times the same sentence: around the eighth "Run" stands what stands around the seventh and the ninth.
+  const doc = shared(paragraph(text(Array(16).fill('Run it.').join(' '))))
+  const state = editorOf(doc)
+  const shown = state.apply(showPassages(state, [{ threadId: 't1', ...passageBetween(state, 57, 60)! }]))
+  expect(highlightedFrom(shown)).toEqual([[57, 'Run']])
+  split(doc, 0, 8)
+  expect(highlightedFrom(arrived(shown, doc))).toEqual([])
 })
 
 test('a Comment on a passage the server finds changed is sent once more after a moment, and only once', async () => {

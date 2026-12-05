@@ -19,6 +19,7 @@
 //! itself an import never holds more than one Attachment at a time.
 
 use super::comment_file::{self, Importing, IncomingComments};
+use super::templates::TemplateFor;
 use super::tree::{self, Entry, Kind, NewEntry};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use crate::model::{Block, Inline, Marks};
@@ -39,7 +40,7 @@ pub use uploads::{forget_old as forget_old_uploads, receive as receive_upload, r
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "import",
-        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role.",
+        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role.",
         import,
     );
     catalogue.add(
@@ -344,6 +345,9 @@ pub(super) struct Incoming {
     pub content: Vec<Block>,
     /// A Page's Tags, as written; a Folder has none.
     pub tags: Vec<String>,
+    /// What the source says the Page is a Template for, as written, such as
+    /// `area` in an Export's frontmatter.
+    pub template: Option<String>,
     /// What the links in the content point to, by the address they are
     /// written with. A link to anything else stays as it is.
     pub links: HashMap<String, Target>,
@@ -442,6 +446,8 @@ pub(super) fn write_bundle(
         for message in comment_file::write(core, &page_id, threads, &importing)? {
             created.problems.push(Problem::new(path.clone(), message));
         }
+        // The Page links in its Comments count as Backlinks.
+        core.page_changed(&page_id);
         if let Err(error) = core.let_go_of_page(&page_id) {
             eprintln!("letting go of imported Page {page_id} failed: {error:#}");
         }
@@ -602,12 +608,62 @@ fn create_all(
                 Err(error) => return Err(error),
             }
         }
+        if let Some(written) = incoming.template {
+            created.template = mark_as_template(core, principal, &created, &incoming.key, &written, &mut created_so_far.problems)?;
+        }
         creating.done += 1;
         (creating.progress)(Step::Creating { done: creating.done, total: creating.total });
         created.children = create_all(core, principal, area_id, Some(&created.id), incoming.children, created_so_far, creating)?;
         entries.push(created);
     }
     Ok(entries)
+}
+
+/// Makes an imported Page the Template its source says it was, by the rules
+/// of set_template, and returns what it is one for now. One for the whole
+/// Workspace that whoever imports may not make becomes one for its Area.
+/// What cannot be done is told, and the Page comes in all the same.
+fn mark_as_template(
+    core: &Core,
+    principal: &Principal,
+    created: &Entry,
+    key: &str,
+    written: &str,
+    problems: &mut Vec<Problem>,
+) -> Result<Option<TemplateFor>, OpError> {
+    if created.kind == Kind::Folder {
+        problems.push(Problem::new(key, format!("Its frontmatter says `template: {written}`, but only a Page can be a Template, so the Folder is none.")));
+        return Ok(None);
+    }
+    let Some(wanted) = TemplateFor::from_stored(written) else {
+        problems.push(Problem::new(
+            key,
+            format!("Its frontmatter says `template: {written}`, which Turtle does not know, so it is no Template. Turtle knows `area` and `workspace`."),
+        ));
+        return Ok(None);
+    };
+    let mark = |template| {
+        let input = super::templates::TemplateMark { page_id: created.id.clone(), template: Some(template) };
+        super::templates::set_template(core, principal, input).map(|_| Some(template))
+    };
+    match mark(wanted) {
+        Err(OpError::NotPermitted(why)) if wanted == TemplateFor::Workspace => match mark(TemplateFor::Area) {
+            Ok(marked) => {
+                problems.push(Problem::new(key, format!("It was a Template for the whole Workspace and is one for this Area now: {why}")));
+                Ok(marked)
+            }
+            Err(OpError::NotPermitted(why)) => {
+                problems.push(Problem::new(key, format!("It was a Template and is none now: {why}")));
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        },
+        Err(OpError::NotPermitted(why)) => {
+            problems.push(Problem::new(key, format!("It was a Template and is none now: {why}")));
+            Ok(None)
+        }
+        marked => marked,
+    }
 }
 
 #[cfg(test)]
@@ -732,6 +788,138 @@ mod tests {
         );
 
         assert_eq!(outline(&core, &grace, &area_id), ["Zebra", "Apple", "Banana", "Mango"]);
+    }
+
+    /// What each of the Pages at the top of an Area is a Template for, by title.
+    fn templates_in(core: &Core, reader: &Principal, area_id: &str) -> Vec<(String, Option<crate::ops::templates::TemplateFor>)> {
+        let tree = get_tree(core, reader, TreeOfArea { area_id: area_id.into() }).unwrap().output;
+        tree.entries.into_iter().map(|entry| (entry.title, entry.template)).collect()
+    }
+
+    /// An Export of an Area with a Template of the Area, one of the whole
+    /// Workspace and a Page that is none, as a ZIP in base64.
+    fn export_with_templates(core: &Core, admin: &Principal) -> String {
+        use crate::ops::export::{export, ToExport};
+        use crate::ops::templates::{set_template, TemplateFor, TemplateMark};
+        let area_id = area(core, admin, "Handbook");
+        for (title, template) in [("Runbook", Some(TemplateFor::Area)), ("Decision record", Some(TemplateFor::Workspace)), ("Notes", None)] {
+            let entry = NewEntry { area_id: area_id.clone(), parent_id: None, title: title.into() };
+            let page_id = crate::ops::tree::create_page(core, admin, entry.into()).unwrap().output.id;
+            set_template(core, admin, TemplateMark { page_id, template }).unwrap();
+        }
+        export(core, admin, ToExport { area_id, entry_id: None, comments: false }).unwrap().output.content
+    }
+
+    fn import_zip(core: &Core, by: &Principal, area_id: &str, zip: &str) -> Imported {
+        import(core, by, ToImport { area_id: area_id.into(), parent_id: None, zip: ZipGiven::sent(zip.to_string()) }).unwrap().output
+    }
+
+    #[test]
+    fn the_templates_of_an_export_are_templates_again_when_a_workspace_admin_imports_it() {
+        use crate::ops::templates::TemplateFor;
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let zip = export_with_templates(&core, &ada);
+        let area_id = area(&core, &ada, "Engineering");
+
+        let imported = import_zip(&core, &ada, &area_id, &zip);
+
+        assert_eq!(
+            templates_in(&core, &ada, &area_id),
+            [("Runbook".into(), Some(TemplateFor::Area)), ("Decision record".into(), Some(TemplateFor::Workspace)), ("Notes".into(), None)]
+        );
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+        assert_eq!(imported.report_page_id, None);
+    }
+
+    #[test]
+    fn a_template_of_the_whole_workspace_comes_back_as_one_of_its_area_where_the_importer_may_not_make_one() {
+        use crate::ops::templates::TemplateFor;
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let ken = member(&core, "Ken", false);
+        let zip = export_with_templates(&core, &ada);
+        let engineering = area(&core, &ada, "Engineering");
+        crate::ops::testing::give_role(&core, &engineering, &ken, crate::ops::permissions::Role::Write);
+        let came_back = [("Runbook".to_string(), Some(TemplateFor::Area)), ("Decision record".to_string(), Some(TemplateFor::Area)), ("Notes".to_string(), None)];
+        let told = |imported: &Imported| -> Vec<(String, String)> {
+            imported.problems.iter().map(|problem| (problem.file.clone(), problem.message.clone())).collect()
+        };
+
+        // Ken is no Workspace Admin.
+        let by_ken = import_zip(&core, &ken, &engineering, &zip);
+        assert_eq!(templates_in(&core, &ken, &engineering)[..3], came_back);
+        assert_eq!(
+            told(&by_ken),
+            [(
+                "Decision record.md".to_string(),
+                "It was a Template for the whole Workspace and is one for this Area now: Only a Workspace Admin can make a Template for the whole Workspace or change one.".to_string()
+            )]
+        );
+
+        // Ada is one, but a Page in a Personal Area is a Template for that Area only.
+        let personal = crate::ops::testing::personal_area(&core, &ada);
+        let by_ada = import_zip(&core, &ada, &personal, &zip);
+        assert_eq!(templates_in(&core, &ada, &personal)[..3], came_back);
+        assert_eq!(
+            told(&by_ada),
+            [(
+                "Decision record.md".to_string(),
+                "It was a Template for the whole Workspace and is one for this Area now: A Page in a Personal Area can be a Template for that Area only.".to_string()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_template_mark_the_import_does_not_know_or_on_a_folder_is_left_out_and_told() {
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let area_id = area(&core, &ada, "Engineering");
+
+        let imported = import_into(
+            &core,
+            &ada,
+            &area_id,
+            &[
+                ("Elsewhere.md", "---\ntemplate: post.html\n---\nText"),
+                ("Guides.md", "---\nkind: folder\ntemplate: area\n---\n"),
+                ("Runbook.md", "---\ntemplate: \"area\"\n---\nSteps"),
+            ],
+        );
+
+        assert_eq!(
+            templates_in(&core, &ada, &area_id)[..3],
+            [("Elsewhere".to_string(), None), ("Guides".to_string(), None), ("Runbook".to_string(), Some(crate::ops::templates::TemplateFor::Area))]
+        );
+        let told: Vec<(&str, &str)> = imported.problems.iter().map(|problem| (problem.file.as_str(), problem.message.as_str())).collect();
+        assert_eq!(
+            told,
+            [
+                ("Elsewhere.md", "Its frontmatter says `template: post.html`, which Turtle does not know, so it is no Template. Turtle knows `area` and `workspace`."),
+                ("Guides.md", "Its frontmatter says `template: area`, but only a Page can be a Template, so the Folder is none."),
+            ]
+        );
+    }
+
+    #[test]
+    fn undoing_an_import_takes_its_templates_away_again() {
+        use crate::ops::templates::{list_templates, TemplatesOfArea};
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let zip = export_with_templates(&core, &ada);
+        let area_id = area(&core, &ada, "Engineering");
+        let offered = || -> Vec<String> {
+            let listed = list_templates(&core, &ada, TemplatesOfArea { area_id: area_id.clone() }).unwrap().output;
+            let mut offered: Vec<String> = listed.templates.into_iter().map(|template| format!("{} in {}", template.title, template.area_name)).collect();
+            offered.sort();
+            offered
+        };
+        let imported = import_zip(&core, &ada, &area_id, &zip);
+        assert_eq!(offered(), ["Decision record in Engineering", "Decision record in Handbook", "Runbook in Engineering"]);
+
+        record::undo_import(&core, &ada, record::ImportToUndo { import_id: imported.import_id }).unwrap();
+
+        assert_eq!(offered(), ["Decision record in Handbook"]);
     }
 
     #[test]
@@ -970,6 +1158,27 @@ mod tests {
         assert_eq!(without_ids(&exported(&copy)), without_ids(&exported(&original)));
     }
 
+    #[test]
+    fn a_templates_placeholders_come_through_an_export_and_an_import_as_written() {
+        use crate::ops::export::{export, ToExport};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let original = area(&core, &grace, "Engineering");
+        let markdown = "# Meeting on :placeholder[Today's date]{fill=date}\n\n| By |\n| --- |\n| :placeholder[Your name]{fill=creator} |\n\nDue :placeholder[Later]{fill=tomorrow}\n";
+        let entry = NewEntry { area_id: original.clone(), parent_id: None, title: "Meeting".into() };
+        tree::create_page(&core, &grace, tree::NewPage::with_markdown(entry, Some(markdown.into()))).unwrap();
+        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None, comments: false }).unwrap().output.content;
+        let copy = area(&core, &grace, "Copy");
+
+        let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported) }).unwrap().output;
+
+        assert!(imported.problems.is_empty());
+        let tree = tree::get_tree(&core, &grace, tree::TreeOfArea { area_id: copy }).unwrap().output;
+        let page_id = tree.entries[0].id.clone();
+        let read = crate::ops::content::get_page_markdown(&core, &grace, crate::ops::content::OfPage { page_id }).unwrap().output.markdown;
+        assert_eq!(read, markdown);
+    }
+
     /// The files of a ZIP in base64, by path, without their `id:` lines.
     fn without_ids(zip: &str) -> std::collections::BTreeMap<String, Vec<u8>> {
         use std::io::Read;
@@ -1165,6 +1374,7 @@ mod tests {
             id: None,
             content: crate::markdown::from_markdown(markdown),
             tags: Vec::new(),
+            template: None,
             links,
             attachments: Vec::new(),
             children: Vec::new(),

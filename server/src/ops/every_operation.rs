@@ -219,6 +219,12 @@ fn table() -> Vec<Row> {
             |f| json!({"page_id": f.page_id, "comment_id": f.comment_id}),
             [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
         ),
+        // Grace wrote the Comment; no Role lets anyone else edit it.
+        (
+            "edit_comment",
+            |f| json!({"page_id": f.page_id, "comment_id": f.comment_id, "text": "Agreed, mostly."}),
+            [REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED, REFUSED],
+        ),
         ("list_waiting_threads", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         // "hello" in base64.
         ("attach_file", |f| json!({"page_id": f.page_id, "name": "a.txt", "content": "aGVsbG8="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
@@ -500,6 +506,8 @@ fn a_personal_area_answers_to_its_member_alone() {
             let addresses_it = [&fixture.area_id, &fixture.page_id, &fixture.folder_id, &fixture.trashed_id, &fixture.attachment_id].iter().any(|id| text.contains(id.as_str()));
             let expected = match (caller_is, addresses_it) {
                 ("its Member", true) if NEVER_IN_A_PERSONAL_AREA.contains(&name) => REFUSED,
+                // Its Member wrote the Comment, which is what lets them edit it, not their Role.
+                ("its Member", true) if name == "edit_comment" => OK,
                 ("its Member", true) => by_role[0],
                 ("its Member" | "another Member", false) => by_role[3],
                 ("Workspace Admin", false) => by_role[4],

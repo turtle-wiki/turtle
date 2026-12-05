@@ -45,6 +45,10 @@ struct FileThread {
 struct FileComment {
     /// In UTC, as `2026-12-04T12:13:14Z`.
     written_at: String,
+    /// When its author last changed its text; left out for a Comment that
+    /// reads as it was written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    edited_at: Option<String>,
     /// Left out once it is deleted or its author was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     author: Option<FileAuthor>,
@@ -106,6 +110,7 @@ pub(super) fn exported(core: &Core, reader: &Principal, page_id: &str, point: &d
             };
             written.push(FileComment {
                 written_at: time_written(comment.written_at),
+                edited_at: comment.edited_at.filter(|_| !comment.deleted).map(time_written),
                 author: author_of(&comment),
                 deleted: comment.deleted,
                 markdown,
@@ -155,6 +160,7 @@ pub(in crate::ops) struct IncomingThread {
 
 pub(in crate::ops) struct IncomingComment {
     written_at: i64,
+    edited_at: Option<i64>,
     author: Option<FileAuthor>,
     deleted: bool,
     pub content: Vec<Block>,
@@ -204,8 +210,13 @@ fn read_thread(thread: FileThread) -> Result<Option<IncomingThread>, String> {
         }
         // A reply is dated no earlier than what it answers, so the Thread keeps the file's order.
         let written_at = time(&comment.written_at)?.max(read.last().map_or(i64::MIN, |before: &IncomingComment| before.written_at));
+        let edited_at = match comment.edited_at.as_deref().filter(|_| !comment.deleted) {
+            Some(edited_at) => Some(time(edited_at)?),
+            None => None,
+        };
         read.push(IncomingComment {
             written_at,
+            edited_at,
             author: comment.author.filter(|_| !comment.deleted),
             deleted: comment.deleted,
             content: if comment.deleted { Vec::new() } else { crate::markdown::from_markdown(comment.markdown.trim()) },
@@ -321,8 +332,8 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
                 None => {}
             }
             transaction.execute(
-                "INSERT INTO comments (id, thread_id, markdown, written_at, member_id, agent_id, agent, author_name, deleted_at, import_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                "INSERT INTO comments (id, thread_id, markdown, written_at, member_id, agent_id, agent, author_name, deleted_at, import_id, edited_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 rusqlite::params![
                     accounts::random_hex(16)?,
                     thread_id,
@@ -334,6 +345,7 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
                     author_name,
                     comment.deleted.then(|| core.now()),
                     by.import_id,
+                    comment.edited_at,
                 ],
             )?;
         }
@@ -618,6 +630,11 @@ mod tests {
             copied[1].comments[1].author,
             Some(Author::AgentForMember { name: "Claude".into(), member_id: "member-ken".into(), member_name: "Ken".into() })
         );
+        // That link counts as a Backlink of the imported Page, as one in a Comment written here does.
+        core.save_changed_pages().unwrap();
+        core.catch_up_search().unwrap();
+        let linking = crate::ops::links::list_backlinks(&core, &ken, crate::ops::links::BacklinksOfPage { page_id: new_hosts.id.clone() }).unwrap().output;
+        assert_eq!(linking.pages.iter().map(|page| (page.id.as_str(), page.only_in_comments)).collect::<Vec<_>>(), [(new_deploy.id.as_str(), true)]);
         let of_hosts = threads(&core, &ken, &new_hosts.id);
         assert_eq!(of_hosts[0].comments.iter().map(|comment| comment.deleted).collect::<Vec<_>>(), [true, false]);
 
@@ -677,6 +694,45 @@ mod tests {
                 .unwrap();
             assert_eq!((comments, of_this_import), (5, 5));
         }
+    }
+
+    #[test]
+    fn an_edited_comment_says_when_it_was_edited_in_the_export_and_after_the_import() {
+        use crate::ops::comments::{edit_comment, EditedComment};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let deploy = page(&core, &grace, &area_id, None, "Deploy", "Check the hosts.");
+        let started = comment(&core, &grace, &deploy, "Chekc all of them?", None, None);
+        comment(&core, &grace, &deploy, "Yes.", Some(&started.id), None);
+        core.advance(90);
+        let edit = EditedComment { page_id: deploy.clone(), comment_id: started.comments[0].id.clone(), text: "Check all of them?".into() };
+        edit_comment(&core, &grace, edit).unwrap();
+
+        let zip = exported(&core, &grace, &area_id, true);
+        let file: serde_json::Value = serde_json::from_str(&unzip(&zip)["Deploy/_comments.json"]).unwrap();
+        assert_eq!(
+            file["threads"][0]["comments"],
+            serde_json::json!([
+                {
+                    "written_at": "2023-11-14T22:13:20Z",
+                    "edited_at": "2023-11-14T22:14:50Z",
+                    "author": {"kind": "member", "id": "member-grace", "name": "Grace"},
+                    "markdown": "Check all of them?",
+                },
+                {"written_at": "2023-11-14T22:13:20Z", "author": {"kind": "member", "id": "member-grace", "name": "Grace"}, "markdown": "Yes."},
+            ])
+        );
+
+        let copy = area(&core, &grace, "Copy");
+        let imported = import_zip(&core, &grace, &copy, zip);
+        let comments = threads(&core, &grace, &imported.entries[0].id).remove(0).comments;
+        let original = threads(&core, &grace, &deploy).remove(0).comments;
+        assert_eq!(
+            comments.iter().map(|comment| comment.edited_at).collect::<Vec<_>>(),
+            original.iter().map(|comment| comment.edited_at).collect::<Vec<_>>()
+        );
+        assert_eq!(comments[0].edited_at, Some(comments[0].written_at + 90));
     }
 
     #[test]

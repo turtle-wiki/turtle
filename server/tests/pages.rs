@@ -121,3 +121,35 @@ async fn opening_a_page_brings_its_tags_at_once() {
         .await;
     server.stop().await;
 }
+
+#[tokio::test]
+async fn a_template_mark_set_by_someone_else_shows_at_once_on_the_open_page() {
+    let mut server = TestServer::start().await;
+    let admin = server.sign_up().await;
+    let page = admin.create_page("Runbook").await;
+    let reader = server.sign_in().await;
+    let open = server.connect(&reader, &page).await;
+
+    for (mark, shown) in [(json!("area"), Some("area")), (json!("workspace"), Some("workspace")), (json!(null), None)] {
+        admin.call("set_template", json!({ "page_id": page, "template": mark })).await;
+
+        let shown = Some(shown.map(String::from));
+        open.wait_until(&format!("the open Page shows the mark {mark}"), |content| content.template == shown).await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn opening_a_page_brings_its_template_mark_at_once() {
+    let mut server = TestServer::start().await;
+    let admin = server.sign_up().await;
+    let marked = admin.create_page("Runbook").await;
+    let plain = admin.create_page("Notes").await;
+    admin.call("set_template", json!({ "page_id": marked, "template": "area" })).await;
+
+    let open = server.connect(&admin, &marked).await;
+    open.wait_until("the Template arrives with its mark", |content| content.template == Some(Some("area".to_string()))).await;
+    let open = server.connect(&admin, &plain).await;
+    open.wait_until("a Page that is no Template arrives saying so", |content| content.template == Some(None)).await;
+    server.stop().await;
+}

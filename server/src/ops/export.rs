@@ -18,7 +18,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "export",
-            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, and a Page's Tags. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
+            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
             export,
         )
         .changes = false;
@@ -143,6 +143,8 @@ struct Placed {
     /// Counted from 1 among its siblings in the export.
     position: usize,
     tags: Vec<String>,
+    /// What a Page is a Template for, if it is one.
+    template: Option<super::templates::TemplateFor>,
     /// Whether it has a directory, for what is beneath it: a Folder always does.
     has_directory: bool,
     /// A Page's Attachments, which are in its directory.
@@ -203,6 +205,7 @@ fn place(db: &Connection, entries: &[Entry], within: &[String], names: &mut Name
             name,
             position: index + 1,
             tags: tags::tags_of(db, &entry.id)?,
+            template: entry.template,
             has_directory: entry.kind == Kind::Folder || !entry.children.is_empty() || !attachments.is_empty() || comments,
             attachments: Vec::new(),
             comments,
@@ -402,7 +405,13 @@ fn entry_file(core: &Core, principal: &Principal, entry: &Placed, addresses: &Ad
     }
     let page = entry;
     let tags: Vec<String> = page.tags.iter().map(|tag| quoted(tag)).collect();
-    file.push_str(&format!("tags: [{}]\n---\n", tags.join(", ")));
+    file.push_str(&format!("tags: [{}]\n", tags.join(", ")));
+    // Only a Template has the line, so a Page that is none is exported as
+    // it was before there were Templates.
+    if let Some(template) = page.template {
+        file.push_str(&format!("template: {}\n", template.stored()));
+    }
+    file.push_str("---\n");
     let mut blocks = core.live().content(&page.id)?;
     point_into_export(&mut blocks, &page.within, addresses);
     // A link to a Page outside the export stays a Page link, shown as
@@ -537,6 +546,29 @@ mod tests {
         assert_eq!(frontmatter(&files["Notes (3).md"], "title"), "title: \"Notes\"");
         assert_eq!(frontmatter(&files["Notes (3).md"], "position"), "position: 3");
         assert_eq!(frontmatter(&files["CI-CD- -why--.md"], "title"), "title: \"CI/CD: \\\"why?\\\"\"");
+    }
+
+    #[test]
+    fn a_templates_file_says_what_it_is_a_template_for_and_no_other_file_says_anything() {
+        use crate::ops::templates::{set_template, TemplateFor, TemplateMark};
+        let core = fresh();
+        let grace = member(&core, "Grace", true);
+        let area_id = area(&core, &grace, "Engineering");
+        let runbook = page(&core, &grace, &area_id, None, "Runbook", "Steps");
+        let record = page(&core, &grace, &area_id, None, "Decision record", "");
+        let notes = page(&core, &grace, &area_id, None, "Notes", "Hello");
+        set_template(&core, &grace, TemplateMark { page_id: runbook.clone(), template: Some(TemplateFor::Area) }).unwrap();
+        set_template(&core, &grace, TemplateMark { page_id: record.clone(), template: Some(TemplateFor::Workspace) }).unwrap();
+
+        let files = export_area(&core, &grace, &area_id);
+
+        assert_eq!(
+            files["Runbook.md"],
+            format!("---\nid: \"{runbook}\"\nkind: page\ntitle: \"Runbook\"\nposition: 1\ntags: []\ntemplate: area\n---\n\nSteps\n")
+        );
+        assert_eq!(frontmatter(&files["Decision record.md"], "template"), "template: workspace");
+        // A Page that is no Template is exported as it was before there were any.
+        assert_eq!(files["Notes.md"], format!("---\nid: \"{notes}\"\nkind: page\ntitle: \"Notes\"\nposition: 3\ntags: []\n---\n\nHello\n"));
     }
 
     #[test]

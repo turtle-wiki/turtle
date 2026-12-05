@@ -24,7 +24,7 @@ use tantivy::{IndexReader, IndexWriter, TantivyDocument, Term};
 
 /// Changes whenever the schema or the analysis changes, so an index written
 /// by an older Turtle is rebuilt instead of read wrongly.
-const SCHEMA_VERSION: &str = "4";
+const SCHEMA_VERSION: &str = "5";
 const VERSION_FILE: &str = "turtle-search-version";
 /// Present only while no Turtle has the index open and everything was
 /// written before it closed. Without it, changes may have been lost in a
@@ -50,6 +50,17 @@ pub struct PageDocument {
     pub attachment_names: Vec<String>,
     /// The IDs of the Pages its content links to, each once.
     pub links: Vec<String>,
+    /// The IDs of the Pages its Comments link to, those that count for
+    /// Backlinks. Their text is not in the index, so search does not find it.
+    pub comment_links: Vec<String>,
+}
+
+/// A Page that links to another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Linking {
+    pub page_id: String,
+    /// Whether none of its content links there, only its Comments.
+    pub only_in_comments: bool,
 }
 
 /// What a query asks.
@@ -60,7 +71,9 @@ pub struct Search<'a> {
     pub tags: &'a [String],
     /// Only Pages of this Area; every Area if absent.
     pub area_id: Option<&'a str>,
-    /// Only Pages whose `access` is one of these; every Page if absent.
+    /// Only Pages whose `access` is one of these; every Page if absent. A
+    /// first filter: the index holds each Page's `access` as it was when it
+    /// last caught up, so whoever asks checks each hit against the database.
     pub readable: Option<&'a [String]>,
     /// Only these Pages; every Page if absent.
     pub pages: Option<&'a [String]>,
@@ -115,6 +128,8 @@ struct Fields {
     tags: Field,
     /// The Pages the content links to, one value each.
     links: Field,
+    /// The Pages the Comments link to, one value each.
+    comment_links: Field,
     /// The title in lower case, to list Pages alphabetically.
     title_order: Field,
     title: Words,
@@ -286,6 +301,9 @@ impl Index {
         for link in &page.links {
             document.add_text(fields.links, link);
         }
+        for link in &page.comment_links {
+            document.add_text(fields.comment_links, link);
+        }
         document.add_text(fields.title_order, page.title.to_lowercase());
         fields.title.add(&mut document, &page.title);
         fields.text.add(&mut document, &page.text);
@@ -295,16 +313,21 @@ impl Index {
         document
     }
 
-    /// The Pages whose content links to the given Page, other than that Page
-    /// itself, among those whose `access` is one of `readable`, in the order
-    /// of their titles and at most `limit` of them.
-    pub fn linking_to(&self, page_id: &str, readable: &[String], limit: usize) -> anyhow::Result<Vec<String>> {
+    /// The Pages whose content links to the given Page, or whose Comments do
+    /// when `with_comments`, other than that Page itself, among those whose
+    /// `access` is one of `readable`, in the order of their titles and at
+    /// most `limit` of them.
+    pub fn linking_to(&self, page_id: &str, readable: &[String], with_comments: bool, limit: usize) -> anyhow::Result<Vec<Linking>> {
         if readable.is_empty() {
             return Ok(Vec::new());
         }
         let terms = readable.iter().map(|node| Term::from_field_text(self.fields.access, node));
+        let mut linking = vec![term(self.fields.links, page_id)];
+        if with_comments {
+            linking.push(term(self.fields.comment_links, page_id));
+        }
         let matching = BooleanQuery::new(vec![
-            (Occur::Must, term(self.fields.links, page_id)),
+            (Occur::Must, Box::new(BooleanQuery::union(linking))),
             (Occur::Must, Box::new(TermSetQuery::new(terms))),
             (Occur::MustNot, term(self.fields.page_id, page_id)),
         ]);
@@ -313,11 +336,12 @@ impl Index {
         let mut pages = Vec::new();
         for (_, address) in searcher.search(&matching, &ordered)? {
             let document: TantivyDocument = searcher.doc(address)?;
-            let page_id = document
+            let linking = document
                 .get_first(self.fields.page_id)
                 .and_then(|value| value.as_str())
                 .context("a search document without a Page")?;
-            pages.push(page_id.to_string());
+            let in_content = document.get_all(self.fields.links).any(|link| link.as_str() == Some(page_id));
+            pages.push(Linking { page_id: linking.to_string(), only_in_comments: !in_content });
         }
         Ok(pages)
     }
@@ -631,7 +655,9 @@ fn schema() -> (Schema, Fields) {
         area_id: builder.add_text_field("area_id", STRING),
         access: builder.add_text_field("access", STRING),
         tags: builder.add_text_field("tags", STRING),
-        links: builder.add_text_field("links", STRING),
+        // Kept as written too, to tell a link in the content from one in a Comment.
+        links: builder.add_text_field("links", STRING | STORED),
+        comment_links: builder.add_text_field("comment_links", STRING),
         title_order: builder.add_text_field(TITLE_ORDER, STRING | FAST),
         title,
         text: body,

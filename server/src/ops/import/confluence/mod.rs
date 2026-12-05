@@ -451,6 +451,7 @@ impl Space {
                 id: None,
                 content: Vec::new(),
                 tags: self.tags.get(&page.id).cloned().unwrap_or_default(),
+                template: None,
                 links: HashMap::new(),
                 attachments: attachments.remove(&page.id).unwrap_or_default(),
                 children: Vec::new(),

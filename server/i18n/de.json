@@ -124,6 +124,7 @@
   "error.only_whoever_started_thread_reopen": "Nur wer die Unterhaltung begonnen hat oder die Rolle Schreiben auf der Seite hat, kann sie wieder öffnen.",
   "error.only_whoever_started_thread_resolve": "Nur wer die Unterhaltung begonnen hat oder die Rolle Schreiben auf der Seite hat, kann sie abschließen.",
   "error.only_whoever_wrote_comment_delete": "Nur wer den Kommentar geschrieben hat oder ein Admin der Seite kann ihn löschen.",
+  "error.only_whoever_wrote_comment_edit": "Nur wer den Kommentar geschrieben hat, kann ihn bearbeiten.",
   "error.only_workspace_admin_can_make_template": "Nur ein Workspace-Admin kann eine Vorlage für den ganzen Workspace machen oder eine solche ändern.",
   "error.only_workspace_admin_change_how_people": "Nur ein Workspace-Admin kann ändern, wie sich Personen anmelden.",
   "error.only_workspace_admin_manage_agents": "Nur ein Workspace-Admin kann Agenten verwalten.",
