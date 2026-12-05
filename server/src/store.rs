@@ -527,6 +527,9 @@ const MIGRATIONS: &[&str] = &[
     // When its author last changed a Comment's text; none for one that
     // reads as it was written. The earlier text is kept nowhere.
     "ALTER TABLE comments ADD COLUMN edited_at INTEGER;",
+    // Whether Turtle mails a Member or Guest about Comments: on for
+    // everyone, also for accounts that exist, until they turn it off.
+    "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
     // Comments an import brought in. Where no account is the author, the
     // Comment keeps the name the Export held and belongs to nobody:
     // `author_name` is the person's name, with `agent` the Agent that wrote

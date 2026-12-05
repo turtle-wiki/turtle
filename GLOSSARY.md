@@ -164,7 +164,7 @@ _Avoid_: Incoming link, inbound link, reverse link, referrer
 _German_: Rückverweis
 
 **Mention**:
-A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and on their start screen; one in a Page's content notifies nobody.
+A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and they have not turned the mails about Comments off, and on their start screen; one in a Page's content notifies nobody.
 _Avoid_: User tag, user badge, @-link
 _German_: Erwähnung
 
