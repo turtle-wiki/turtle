@@ -528,10 +528,11 @@ const MIGRATIONS: &[&str] = &[
     // Comment keeps the name the Export held and belongs to nobody:
     // `author_name` is the person's name, with `agent` the Agent that wrote
     // for them, or empty for a standalone Agent, whose name is in `agent`.
-    // `imported` marks every Comment an import wrote, which makes no Thread
-    // wait for anyone.
+    // Every Comment an import wrote points at that import, as a Page from
+    // Confluence does, so it is known who brought it in and when; such a
+    // Comment makes no Thread wait for anyone.
     "ALTER TABLE comments ADD COLUMN author_name TEXT;
-     ALTER TABLE comments ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;",
+     ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

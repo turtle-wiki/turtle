@@ -164,7 +164,7 @@ _Avoid_: User tag, user badge, @-link
 _German_: Erwähnung
 
 **Comment**:
-Running text about a Page, written by anyone who can read it, a person or an Agent, and shown after the Page's content. A Comment is not content: it is in no Markdown or Version of the Page, in an Export only when that is asked for, and nobody reading without an account sees it. A Comment an import brought in whose author has no account keeps the author's name and belongs to nobody.
+Running text about a Page, written by anyone who can read it, a person or an Agent, and shown after the Page's content. A Comment is not content: it is in no Markdown or Version of the Page, in an Export only when that is asked for, and nobody reading without an account sees it. A Comment an import brought in keeps its author's name and belongs to nobody, unless an Admin of the Area imported it and an account has its author's ID.
 _Avoid_: Remark, annotation, note
 _German_: Kommentar
 

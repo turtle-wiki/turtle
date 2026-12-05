@@ -160,6 +160,14 @@ pub(in crate::ops) struct IncomingComment {
     pub content: Vec<Block>,
 }
 
+/// The import that writes Comments.
+pub(in crate::ops) struct Importing<'a> {
+    pub import_id: &'a str,
+    /// Whether its Comments go to the accounts here that have their authors'
+    /// IDs: only where an Admin of the Area imports.
+    pub gives_to_accounts: bool,
+}
+
 /// Reads a `_comments.json`: its Threads, and what is wrong with each one
 /// that cannot be read, as a sentence. Fails, with the sentence to tell,
 /// when the whole file is not one Turtle wrote.
@@ -215,12 +223,14 @@ fn read_thread(thread: FileThread) -> Result<Option<IncomingThread>, String> {
 
 /// Writes the Threads an import read onto a Page it created, once the Page
 /// has its content, and returns what was left out, as sentences. Nobody is
-/// mailed and no Thread waits for anyone. An account here with the ID a
-/// Comment's author had is its author; otherwise the Comment keeps the name
-/// and belongs to nobody. A passage is found by its text where that stands
-/// exactly once in the Page; otherwise the Thread keeps the text it quoted,
-/// no longer in the Page.
-pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThread>) -> Result<Vec<String>, OpError> {
+/// mailed and no Thread waits for anyone. Each Comment points at the import
+/// that wrote it. Where an Admin of the Area imports, an account here with
+/// the ID a Comment's author had is its author; otherwise, and for anyone
+/// else's import, the Comment keeps the name and belongs to nobody, so
+/// nobody who may only write puts words in someone's mouth. A passage is
+/// found by its text where that stands exactly once in the Page; otherwise
+/// the Thread keeps the text it quoted, no longer in the Page.
+pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThread>, by: &Importing) -> Result<Vec<String>, OpError> {
     let mut problems = Vec::new();
     let mut to_write = Vec::new();
     for thread in threads {
@@ -263,6 +273,9 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
     let db = core.db();
     let transaction = db.unchecked_transaction()?;
     let exists = |table: &str, id: &str| -> rusqlite::Result<bool> {
+        if !by.gives_to_accounts {
+            return Ok(false);
+        }
         transaction.query_row(&format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"), [id], |row| row.get(0))
     };
     for ((thread, markdown), passage) in to_write.into_iter().zip(passages) {
@@ -308,8 +321,8 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
                 None => {}
             }
             transaction.execute(
-                "INSERT INTO comments (id, thread_id, markdown, written_at, member_id, agent_id, agent, author_name, deleted_at, imported)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
+                "INSERT INTO comments (id, thread_id, markdown, written_at, member_id, agent_id, agent, author_name, deleted_at, import_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 rusqlite::params![
                     accounts::random_hex(16)?,
                     thread_id,
@@ -320,6 +333,7 @@ pub(in crate::ops) fn write(core: &Core, page_id: &str, threads: Vec<IncomingThr
                     agent,
                     author_name,
                     comment.deleted.then(|| core.now()),
+                    by.import_id,
                 ],
             )?;
         }
@@ -619,6 +633,50 @@ mod tests {
         let gone = list_comments(&core, &grace, CommentsOfPage { page_id: new_deploy.id.clone(), include_resolved: true }).unwrap_err();
         assert_eq!(gone.kind(), "not_found");
         assert_eq!(waiting(&ken), before.1);
+    }
+
+    #[test]
+    fn only_an_admin_of_the_area_imports_comments_as_their_authors_accounts_and_each_points_at_its_import() {
+        let core = fresh();
+        let Engineering { grace, ken, area_id, .. } = engineering(&core);
+        let zip = exported(&core, &grace, &area_id, true);
+        let copy = area(&core, &grace, "Copy");
+        give_role(&core, &copy, &ken, Role::Write);
+
+        // Ken may write in Copy, which does not let him say what Grace wrote, nor what he wrote himself.
+        let by_ken = import_zip(&core, &ken, &copy, zip.clone());
+        let named: Vec<_> = threads(&core, &ken, &by_ken.entries[0].id)
+            .iter()
+            .flat_map(|thread| &thread.comments)
+            .map(|comment| (comment.author.clone(), comment.named_author.clone(), comment.may_delete))
+            .collect();
+        assert_eq!(
+            named,
+            [
+                (None, Some(NamedAuthor::Member { name: "Ken".into() }), false),
+                (None, Some(NamedAuthor::Member { name: "Grace".into() }), false),
+                (None, Some(NamedAuthor::AgentForMember { name: "Claude".into(), member_name: "Ken".into() }), false),
+            ]
+        );
+        // Grace is Admin of Copy: the same file gives the Comments to the accounts.
+        let by_grace = import_zip(&core, &grace, &copy, zip);
+        let first = &threads(&core, &ken, &by_grace.entries[0].id)[0].comments[0];
+        assert_eq!((&first.author, &first.named_author), (&Some(Author::Member { id: "member-ken".into(), name: "Ken".into() }), &None));
+
+        // Each imported Comment points at the import that wrote it, which says who brought it in and when.
+        let db = core.db();
+        for imported in [&by_ken, &by_grace] {
+            let (comments, of_this_import): (i64, i64) = db
+                .query_row(
+                    "SELECT count(*), count(CASE WHEN comments.import_id = ?2 THEN 1 END)
+                     FROM comments JOIN comment_threads ON comment_threads.id = comments.thread_id
+                     WHERE comment_threads.page_id IN (?1, ?3)",
+                    rusqlite::params![imported.entries[0].id, imported.import_id, imported.entries[0].children[0].id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((comments, of_this_import), (5, 5));
+        }
     }
 
     #[test]

@@ -516,7 +516,7 @@ pub(super) fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Res
         "SELECT comments.id, comments.markdown, comments.written_at, comments.deleted_at IS NOT NULL,
                 comments.member_id, comments.agent_id,
                 members.id, members.name, comments.agent, agents.id, agents.name,
-                comments.author_name, comments.imported
+                comments.author_name, comments.import_id IS NOT NULL
          FROM comments
          LEFT JOIN members ON members.id = comments.member_id
          LEFT JOIN agents ON agents.id = comments.agent_id

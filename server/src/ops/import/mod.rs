@@ -18,7 +18,7 @@
 //! way the files in it stay there until each is attached, so beside the ZIP
 //! itself an import never holds more than one Attachment at a time.
 
-use super::comment_file::{self, IncomingComments};
+use super::comment_file::{self, Importing, IncomingComments};
 use super::tree::{self, Entry, Kind, NewEntry};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use crate::model::{Block, Inline, Marks};
@@ -426,13 +426,20 @@ pub(super) fn write_bundle(
         progress(Step::Writing { done: written as u32 + 1, total: to_write });
     }
     // Comments come last: a passage is found in the content its Page now has.
+    let importing = Importing {
+        import_id,
+        gives_to_accounts: !bundle.comments.is_empty() && {
+            let db = core.db();
+            super::permissions::role_on(&db, principal, &tree::root_of(&db, area_id)?)? == Some(super::permissions::Role::Admin)
+        },
+    };
     for (key, comments) in bundle.comments {
         let Some(page_id) = created.pages.get(&key).cloned() else { continue };
         let IncomingComments { path, links, mut threads } = comments;
         for comment in threads.iter_mut().flat_map(|thread| &mut thread.comments) {
             point_links(&mut comment.content, &links, &created);
         }
-        for message in comment_file::write(core, &page_id, threads)? {
+        for message in comment_file::write(core, &page_id, threads, &importing)? {
             created.problems.push(Problem::new(path.clone(), message));
         }
         if let Err(error) = core.let_go_of_page(&page_id) {
