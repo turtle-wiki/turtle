@@ -5,6 +5,8 @@ import {
   encodeAwarenessUpdate,
   removeAwarenessStates,
 } from 'y-protocols/awareness'
+import type { TemplateFor } from './operations.gen'
+import { templateSent } from './templates'
 
 // The first byte of every frame says what the rest is. Mirrors the server.
 const FRAME_UPDATE = 0
@@ -13,6 +15,7 @@ const FRAME_PRESENCE_REQUEST = 2
 const FRAME_AGENT_UPDATE = 3
 const FRAME_TAGS = 4
 const FRAME_COMMENTS = 5
+const FRAME_TEMPLATE = 6
 
 export type Status = 'connecting' | 'connected' | 'disconnected'
 
@@ -46,6 +49,8 @@ export class Connection {
     private readonly onTags: (tags: string[]) => void = () => {},
     /** Called whenever someone writes or deletes a Comment, or resolves or reopens a Thread. */
     private readonly onComments: () => void = () => {},
+    /** Called with what the Page is a Template for, null for none, when it arrives and whenever someone changes it. */
+    private readonly onTemplate: (template: TemplateFor | null) => void = () => {},
   ) {
     this.awareness = new Awareness(doc)
 
@@ -106,6 +111,9 @@ export class Connection {
         if (tags) this.onTags(tags)
       } else if (data[0] === FRAME_COMMENTS) {
         this.onComments()
+      } else if (data[0] === FRAME_TEMPLATE) {
+        const template = templateSent(payload)
+        if (template !== undefined) this.onTemplate(template)
       }
     }
     socket.onclose = () => {

@@ -20,6 +20,8 @@ This covers people as much as Pages: a Profile, a person's name and their pictur
 
 `permissions::role_on` is where reading is decided. A reader that decides it some other way, such as the search index through `readable_through` and `governing_node`, or `list_tags`, applies every exclusion `role_on` makes itself, such as leaving out what is in the Trash.
 
+The search index is a first filter and never the last word: it learns of a change a moment after the database does. What it returns, as `search` and `list_backlinks` do, is asked of `role_on` Page by Page before anything of it reaches the caller, and the index is asked for more when some were dropped.
+
 ## Messages are for people
 
 Error messages are whole sentences that say what to do next ("Enter a title."), name things with glossary terms, and never expose internals. Internal failures are logged on the server, not described to the caller.

@@ -17,7 +17,7 @@
   import { t, locale } from '../lib/i18n.svelte'
   import { Connection, type ChangingAgent, type Status } from '../lib/connection'
   import { call } from '../lib/ops'
-  import type { Anchor, Attachment, Page, Thread } from '../lib/operations.gen'
+  import type { Anchor, Attachment, Page, TemplateFor, Thread } from '../lib/operations.gen'
   import { currentPerson, type Present } from '../lib/person'
   import { router } from '../lib/router.svelte'
   import { areaAddress, pageAddress } from '../lib/routes'
@@ -42,6 +42,7 @@
     page,
     ondisconnect,
     onagent,
+    ontemplate,
   }: {
     /** A Page that has been found and may be read. It is opened once and stays open while this lives. */
     page: Page
@@ -49,6 +50,8 @@
     ondisconnect: () => void
     /** Called when Turtle announces an Agent, once its change is recorded as a Version. */
     onagent: () => void
+    /** Called with what the Page is a Template for, null for none, whenever Turtle says so. */
+    ontemplate: (template: TemplateFor | null) => void
   } = $props()
   const id = untrack(() => page.id)
   const editable = $derived(page.role !== 'read')
@@ -207,6 +210,7 @@
     agentChanged,
     changed => (tags = changed),
     () => void comments?.load(),
+    template => ontemplate(template),
   )
 
   /** As long as the mark holds and fades in the editor's styles. */
@@ -355,7 +359,7 @@
 
       <!-- Someone who can only read gets no formatting buttons. -->
       {#if editable && editor}
-        <Toolbar {editor} />
+        <Toolbar {editor} template={!!page.template} />
       {/if}
 
       <!-- The editor starts only once the stored content is here, so it never

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { groupTemplates, setTemplate, templatesFor } from './templates'
+import { groupTemplates, setTemplate, templateSent, templatesFor } from './templates'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -35,4 +35,20 @@ test('stopping a Page being a Template sends null', async () => {
   await setTemplate('p1', null)
 
   expect(fetch).toHaveBeenCalledWith('/api/set_template', expect.objectContaining({ body: JSON.stringify({ page_id: 'p1', template: null }) }))
+})
+
+test('a Template mark sent to an open Page is read as what the Page is a Template for', () => {
+  const sent = (mark: string) => new TextEncoder().encode(mark)
+
+  expect(templateSent(sent('"area"'))).toBe('area')
+  expect(templateSent(sent('"workspace"'))).toBe('workspace')
+  expect(templateSent(sent('null'))).toBeNull()
+})
+
+test('a Template mark that cannot be read changes nothing', () => {
+  const sent = (mark: string) => new TextEncoder().encode(mark)
+
+  expect(templateSent(sent('"everyone"'))).toBeUndefined()
+  expect(templateSent(sent('{'))).toBeUndefined()
+  expect(templateSent(new Uint8Array())).toBeUndefined()
 })

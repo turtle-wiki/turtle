@@ -2,7 +2,9 @@
 //! an ordinary Page, written, versioned, moved and trashed like any other and
 //! read only by whoever may read it; it is marked as one for the Area it is
 //! in, or for the whole Workspace. A Page made from it is a copy of its
-//! content, Attachments and Tags, and owes it nothing afterwards.
+//! content, Attachments and Tags, and owes it nothing afterwards. The mark is
+//! no part of the content, so whoever has the Page open is told of a change
+//! to it the way they are told of its Tags.
 
 use super::areas;
 use super::attachments;
@@ -10,7 +12,9 @@ use super::export::{attachment_id, for_each_inline};
 use super::permissions::{self, Role};
 use super::tree::{self, Entry, Kind, NewEntry, Page, PageId};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
-use crate::model::{Inline, Marks};
+use super::accounts::InterfaceLanguage;
+use crate::live::Author;
+use crate::model::{placeholder, Fill, Inline, Marks};
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,7 +46,7 @@ pub enum TemplateFor {
 }
 
 impl TemplateFor {
-    fn stored(self) -> &'static str {
+    pub(super) fn stored(self) -> &'static str {
         match self {
             TemplateFor::Area => "area",
             TemplateFor::Workspace => "workspace",
@@ -149,13 +153,16 @@ pub fn set_template(core: &Core, principal: &Principal, input: TemplateMark) -> 
             "UPDATE nodes SET template = ?1 WHERE id = ?2",
             rusqlite::params![input.template.map(TemplateFor::stored), input.page_id],
         )?;
+        // Told while the database is held, so two changes reach an open Page
+        // in the order they were made.
+        core.live().template_changed(&input.page_id, &input.template);
     }
     core.page_changed(&input.page_id);
     tree::get_page(core, principal, PageId { id: input.page_id })
 }
 
 /// Whether a Page is a Template, and for what. Does not check who may read it.
-pub(super) fn template_of(db: &Connection, page_id: &str) -> rusqlite::Result<Option<TemplateFor>> {
+pub fn template_of(db: &Connection, page_id: &str) -> rusqlite::Result<Option<TemplateFor>> {
     let stored: Option<Option<String>> =
         db.query_row("SELECT template FROM nodes WHERE id = ?1", [page_id], |row| row.get(0)).optional()?;
     Ok(stored.flatten().as_deref().and_then(TemplateFor::from_stored))
@@ -182,7 +189,9 @@ fn offered(db: &Connection, principal: &Principal, area_id: &str, template_id: &
 }
 
 /// Creates a Page from a Template: its content as the first Version, by the
-/// principal, with copies of its Attachments, and its Tags.
+/// principal, with its placeholders filled in, with copies of its
+/// Attachments, and its Tags. The Page is there with all of that, or not at
+/// all.
 pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: NewEntry, template_id: &str) -> OpResult<Entry> {
     areas::signed_in(principal)?;
     {
@@ -201,23 +210,92 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
             )));
         }
     }
+    let author = super::tokens::author_of(core, principal)?;
     let mut content = core.live().content(template_id)?;
-    let created = tree::create_with_id(core, principal, entry, Kind::Page, None)?;
-    let page_id = created.output.id.clone();
-    {
-        let db = core.db();
-        let copies = attachments::copy_all(&db, template_id, &page_id, core.now())?;
+    // Filled in before the Page is made, so a failure leaves nothing behind.
+    fill_placeholders(core, principal, &mut content)?;
+    let now = core.now();
+    let created = {
+        let mut db = core.db();
+        // The Page and all the Template gives it are one step: when any of it
+        // fails, the transaction is dropped and nothing of the Page is left.
+        // The Attachment files need no undoing, for a copy holds the file the
+        // Template's Attachment holds. It takes the write lock before it reads:
+        // a deferred one that reads first fails at its first write when the
+        // open Pages' connection has saved in between.
+        let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let created = tree::insert_page(&transaction, principal, entry, now)?;
+        let copies = attachments::copy_all(&transaction, template_id, &created.id, now)?;
         point_at_copies(&mut content, &copies);
-        db.execute(
+        transaction.execute(
             "INSERT INTO page_tags (page_id, tag) SELECT ?1, tag FROM page_tags WHERE page_id = ?2",
-            [&page_id, template_id],
+            [created.id.as_str(), template_id],
         )?;
+        if !content.is_empty() {
+            crate::live::Pages::store_new(&transaction, &created.id, &content, &author, now)?;
+        }
+        transaction.commit()?;
+        created
+    };
+    core.page_changed(&created.id);
+    Ok(created.into())
+}
+
+/// Turns each placeholder of a Template's content into the plain text it
+/// stands for, as a Page is made from it: today's date, written out in the
+/// creator's language, and the creator's name. One whose `fill` this Turtle
+/// does not know stays a placeholder.
+fn fill_placeholders(core: &Core, principal: &Principal, content: &mut [crate::model::Block]) -> Result<(), OpError> {
+    // Most Templates hold none, and then nobody's name or language is looked up.
+    let mut fills = Vec::new();
+    for_each_inline(content, &mut |inline| {
+        if let Inline::UnknownDirective { source } = inline {
+            fills.extend(placeholder(source).and_then(|placeholder| placeholder.fill));
+        }
+    });
+    if fills.is_empty() {
+        return Ok(());
     }
-    if !content.is_empty() {
-        super::content::write_content(core, principal, &page_id, content)?;
-    }
-    core.page_changed(&page_id);
-    Ok(created)
+    let date = if fills.contains(&Fill::Date) { today_in_words(core, principal)? } else { String::new() };
+    let creator = if fills.contains(&Fill::Creator) { creator_name(core, principal)? } else { String::new() };
+    for_each_inline(content, &mut |inline| {
+        let Inline::UnknownDirective { source } = inline else { return };
+        let text = match placeholder(source).and_then(|placeholder| placeholder.fill) {
+            Some(Fill::Date) => date.clone(),
+            Some(Fill::Creator) => creator.clone(),
+            None => return,
+        };
+        *inline = Inline::Text { text, marks: Marks::default() };
+    });
+    Ok(())
+}
+
+/// Today's date written out in the language of whoever makes the Page: the
+/// one the Member chose for the web app, also when an Agent acts for them;
+/// English for a Member who follows their browser, which an operation does
+/// not see, and for a standalone Agent. The day is the one in UTC.
+fn today_in_words(core: &Core, principal: &Principal) -> Result<String, OpError> {
+    let chosen = match principal {
+        Principal::Member { id, .. } => super::accounts::chosen_language(&core.db(), id)?,
+        _ => None,
+    };
+    let language = match chosen {
+        Some(InterfaceLanguage::De) => crate::pdf::Language::German,
+        Some(InterfaceLanguage::En) | None => crate::pdf::Language::English,
+    };
+    Ok(language.date(crate::pdf::Date::of(core.now())))
+}
+
+/// The name of whoever makes the Page, as plain text: a Member's name, and
+/// for an Agent the name its changes are shown under, which is its Token's
+/// when it acts for a Member.
+fn creator_name(core: &Core, principal: &Principal) -> Result<String, OpError> {
+    let (table, id) = match super::tokens::author_of(core, principal)? {
+        Author::AgentForMember { agent, .. } => return Ok(agent),
+        Author::Member(id) => ("members", id),
+        Author::Agent(id) => ("agents", id),
+    };
+    Ok(core.db().query_row(&format!("SELECT name FROM {table} WHERE id = ?1"), [id], |row| row.get(0))?)
 }
 
 /// Points what shows or links to the Template's Attachments at their copies.
@@ -237,13 +315,25 @@ fn point_at_copies(content: &mut [crate::model::Block], copies: &HashMap<String,
 
 /// Turns the Workspace-wide Templates among these nodes into Templates of
 /// their Area, for they were moved into a Personal Area, whose Pages are its
-/// Member's alone.
-pub(super) fn keep_to_personal_area<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<()> {
+/// Member's alone. Gives the Pages it changed, so whoever has one of them open
+/// is told once the move is committed.
+pub(super) fn keep_to_personal_area<'a>(db: &Connection, nodes: impl IntoIterator<Item = &'a String>) -> rusqlite::Result<Vec<String>> {
     let mut statement = db.prepare("UPDATE nodes SET template = 'area' WHERE id = ?1 AND template = 'workspace'")?;
+    let mut changed = Vec::new();
     for node in nodes {
-        statement.execute([node])?;
+        if statement.execute([node])? > 0 {
+            changed.push(node.clone());
+        }
     }
-    Ok(())
+    Ok(changed)
+}
+
+/// Tells whoever has one of these Pages open that it is a Template of its
+/// Area now, after `keep_to_personal_area` made it one.
+pub(super) fn kept_to_personal_area(core: &Core, pages: &[String]) {
+    for page in pages {
+        core.live().template_changed(page, &Some(TemplateFor::Area));
+    }
 }
 
 #[cfg(test)]
@@ -406,6 +496,58 @@ mod tests {
         assert_eq!(tree.entries.iter().map(|entry| entry.title.as_str()).collect::<Vec<_>>(), ["Incident"]);
     }
 
+    /// Everything of an Area that a Page made in it would add to: its tree
+    /// and Trash, and the Pages, Versions, Attachments and Tags stored for
+    /// the whole Turtle, with the Attachment files on disk and what search
+    /// finds.
+    fn everything_there(s: &Setup) -> serde_json::Value {
+        let tree = get_tree(&s.core, &s.ada, TreeOfArea { area_id: s.engineering.clone() }).unwrap().output;
+        let trash = crate::ops::trash::get_trash(&s.core, &s.ada, crate::ops::trash::TrashOfArea { area_id: s.engineering.clone() }).unwrap().output;
+        let count = |table: &str| s.core.db().query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get::<_, i64>(0)).unwrap();
+        let stored = ["nodes", "pages", "versions", "version_authors", "attachments", "page_tags"].map(|table| (table, count(table)));
+        let mut files: Vec<String> = std::fs::read_dir(s.core.attachments_dir())
+            .map(|dir| dir.map(|file| file.unwrap().file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        files.sort();
+        s.core.catch_up_search().unwrap();
+        let query = crate::ops::search::SearchQuery { query: "Outage".into(), area_id: None, limit: None };
+        let found = crate::ops::search::search(&s.core, &s.ada, query).unwrap().output;
+        json!({
+            "tree": tree.entries.iter().map(|entry| (&entry.title, entry.children.len())).collect::<Vec<_>>(),
+            "trash": trash.entries.len(),
+            "stored": stored,
+            "files": files,
+            "found": found.results.iter().map(|result| &result.title).collect::<Vec<_>>(),
+        })
+    }
+
+    #[test]
+    fn a_page_from_a_template_is_there_whole_or_not_at_all_when_a_step_fails() {
+        // What the Template gives is stored in these tables, in this order.
+        for failing in ["attachments", "page_tags", "pages", "versions", "version_authors"] {
+            let s = setup();
+            let template = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+            let diagram = attach(&s.core, &s.ada, &template, "diagram.png", b"a diagram");
+            let markdown = format!("Steps\n\n![Flow](/api/attachments/{diagram})\n");
+            crate::ops::content::replace_page(&s.core, &s.ada, crate::ops::content::NewContent { page_id: template.clone(), markdown }).unwrap();
+            add_tag(&s.core, &s.ada, PageTag { page_id: template.clone(), tag: "ops".into() }).unwrap();
+            mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+            let before = everything_there(&s);
+            // The database refuses the step, as a full disk would.
+            let refuse = format!("CREATE TRIGGER refuse BEFORE INSERT ON {failing} BEGIN SELECT RAISE(ABORT, 'refused for the test'); END");
+            s.core.db().execute_batch(&refuse).unwrap();
+
+            let refused = from_template(&s.core, &s.ken, &s.engineering, "Outage", &template).unwrap_err();
+
+            assert_eq!(refused.kind(), "internal", "{failing}");
+            s.core.db().execute_batch("DROP TRIGGER refuse").unwrap();
+            assert_eq!(everything_there(&s), before, "after {failing} failed");
+            // Nothing is left in the way of the next try.
+            let made = from_template(&s.core, &s.ken, &s.engineering, "Outage", &template).unwrap();
+            assert!(markdown_of(&s.core, &s.ken, &made.id).starts_with("Steps\n"));
+        }
+    }
+
     #[test]
     fn an_area_is_offered_its_own_templates_and_those_of_the_workspace_its_caller_can_read() {
         let s = setup();
@@ -533,6 +675,119 @@ mod tests {
         move_to(&record, &personal);
         assert_eq!(offered_titles(&s.core, &s.ada, &personal), [("Decision record".into(), TemplateFor::Area)]);
         assert!(offered_titles(&s.core, &s.ada, &s.engineering).is_empty());
+    }
+
+    const WITH_PLACEHOLDERS: &str = "# Meeting on :placeholder[Today's date]{fill=date}\n\nMinutes by :placeholder[Your name]{fill=creator}, :placeholder[Date]{fill=date}\n\n| When | Who |\n| --- | --- |\n| :placeholder[Today's date]{fill=date} | :placeholder[Your name]{fill=creator} |\n";
+
+    fn speaks(core: &Core, member: &Principal, language: InterfaceLanguage) {
+        crate::ops::accounts::set_language(core, member, crate::ops::accounts::LanguageChoice { language: Some(language) }).unwrap();
+    }
+
+    #[test]
+    fn placeholders_become_todays_date_and_the_creators_name_as_plain_text() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Meeting", WITH_PLACEHOLDERS);
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        // The Template keeps its placeholders, exactly as written.
+        assert_eq!(markdown_of(&s.core, &s.ada, &template), WITH_PLACEHOLDERS);
+
+        // The test clock stands at 14 November 2023, and moves on a day.
+        let first = from_template(&s.core, &s.ken, &s.engineering, "Weekly", &template).unwrap();
+        s.core.advance(86_400);
+        let second = from_template(&s.core, &s.ada, &s.engineering, "Retro", &template).unwrap();
+
+        assert_eq!(
+            markdown_of(&s.core, &s.ken, &first.id),
+            "# Meeting on 14 November 2023\n\nMinutes by Ken, 14 November 2023\n\n| When | Who |\n| --- | --- |\n| 14 November 2023 | Ken |\n"
+        );
+        assert_eq!(
+            markdown_of(&s.core, &s.ken, &second.id),
+            "# Meeting on 15 November 2023\n\nMinutes by Ada, 15 November 2023\n\n| When | Who |\n| --- | --- |\n| 15 November 2023 | Ada |\n"
+        );
+        assert_eq!(markdown_of(&s.core, &s.ada, &template), WITH_PLACEHOLDERS, "the Template is as it was");
+    }
+
+    #[test]
+    fn the_date_is_written_in_the_language_the_creator_chose() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Meeting", "On :placeholder[Today's date]{fill=date}\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        let made = |by: &Principal| markdown_of(&s.core, by, &from_template(&s.core, by, &s.engineering, "Weekly", &template).unwrap().id);
+
+        speaks(&s.core, &s.ken, InterfaceLanguage::De);
+        assert_eq!(made(&s.ken), "On 14. November 2023\n");
+        speaks(&s.core, &s.ken, InterfaceLanguage::En);
+        assert_eq!(made(&s.ken), "On 14 November 2023\n");
+        // Ada chose none, and follows her browser.
+        assert_eq!(made(&s.ada), "On 14 November 2023\n");
+    }
+
+    #[test]
+    fn a_placeholder_turtle_does_not_know_stays_and_other_content_is_copied_exactly() {
+        let s = setup();
+        let unknown = "Due :placeholder[Next Friday]{fill=friday}, by :placeholder[Someone], see :acme.placeholder[x]{fill=date} and :status[DRAFT]{color=yellow}\n";
+        let template = page(&s.core, &s.ada, &s.engineering, "Task", unknown);
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+
+        let made = from_template(&s.core, &s.ken, &s.engineering, "Mine", &template).unwrap();
+
+        assert_eq!(markdown_of(&s.core, &s.ken, &made.id), unknown);
+        // A Template without placeholders gives an exact copy.
+        let plain = page(&s.core, &s.ada, &s.engineering, "Plain", MEETING);
+        mark(&s.core, &s.ada, &plain, Some(TemplateFor::Area)).unwrap();
+        let copy = from_template(&s.core, &s.ken, &s.engineering, "Copy", &plain).unwrap();
+        assert_eq!(markdown_of(&s.core, &s.ken, &copy.id), MEETING);
+    }
+
+    #[test]
+    fn a_page_not_made_from_a_template_keeps_its_placeholders() {
+        let s = setup();
+        let written = "On :placeholder[Today's date]{fill=date} by :placeholder[Your name]{fill=creator}\n";
+
+        let made = page(&s.core, &s.ken, &s.engineering, "Notes", written);
+
+        assert_eq!(markdown_of(&s.core, &s.ken, &made), written);
+    }
+
+    #[test]
+    fn an_agent_making_a_page_is_named_as_its_changes_are() {
+        let s = setup();
+        let template = page(&s.core, &s.ada, &s.engineering, "Report", ":placeholder[Your name]{fill=creator} on :placeholder[Today's date]{fill=date}\n");
+        mark(&s.core, &s.ada, &template, Some(TemplateFor::Area)).unwrap();
+        speaks(&s.core, &s.ken, InterfaceLanguage::De);
+        // An Agent acting for Ken through his Token, as MCP calls create_page.
+        let token = crate::ops::tokens::create_token(&s.core, &s.ken, serde_json::from_value(json!({"name": "Claude on Ken's laptop"})).unwrap()).unwrap().output;
+        let for_ken = crate::ops::tokens::principal_for_token(&s.core, &token.value).unwrap().unwrap();
+        let input = json!({"area_id": s.engineering, "title": "By Claude", "template_id": template});
+
+        let made = catalogue().call(&s.core, &for_ken, "create_page", input).unwrap().output;
+
+        assert_eq!(markdown_of(&s.core, &s.ken, made["id"].as_str().unwrap()), "Claude on Ken's laptop on 14. November 2023\n");
+    }
+
+    #[test]
+    fn people_with_the_page_open_are_told_whenever_its_template_mark_changes() {
+        let s = setup();
+        let record = page(&s.core, &s.ada, &s.engineering, "Decision record", "");
+        let mut frames = s.core.live().open(&record).unwrap().frames.subscribe();
+
+        mark(&s.core, &s.ken, &record, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &record, Some(TemplateFor::Workspace)).unwrap();
+        // Moved into a Personal Area, it is a Template of that Area only.
+        let to = crate::ops::moves::Place { area_id: personal_area(&s.core, &s.ada), parent_id: None, before_id: None };
+        crate::ops::moves::move_entry(&s.core, &s.ada, crate::ops::moves::MoveEntry { id: record.clone(), to }).unwrap();
+        mark(&s.core, &s.ada, &record, None).unwrap();
+        // A refused change tells nobody anything.
+        mark(&s.core, &s.dennis, &record, Some(TemplateFor::Area)).unwrap_err();
+
+        let mut sent = Vec::new();
+        while let Ok((from, frame)) = frames.try_recv() {
+            if frame[0] == crate::live::FRAME_TEMPLATE {
+                assert_eq!(from, crate::live::FROM_TURTLE);
+                sent.push(serde_json::from_slice::<serde_json::Value>(&frame[1..]).unwrap());
+            }
+        }
+        assert_eq!(sent, [json!("area"), json!("workspace"), json!("area"), json!(null)]);
     }
 
     #[test]

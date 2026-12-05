@@ -2,7 +2,8 @@
  * The command palette a search field becomes once its text starts with `>`
  * (commands.ts decides what it lists). Choosing a command runs it, or first
  * asks in the same field for what it needs: a text such as a title, or a
- * choice from a list typed to filter. What follows a command is what follows
+ * choice from a list typed to filter, and one answer can lead to the next
+ * question. What follows a command is what follows
  * the same action from a menu: the new Page opens, the tree shows the new
  * title, and so on.
  */
@@ -10,7 +11,8 @@ import { toast } from 'svelte-sonner'
 import { availableCommands, commandFilter, listCommands, matches, readRecent, rememberRun, type Command, type CommandId } from './commands'
 import { areaName } from './areaName'
 import { copyMarkdown } from './copyPage'
-import { createAndShow, renameAndShow, trashAndLeave } from './entryActions'
+import { oneLine } from './comments'
+import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from './entryActions'
 import { exportPdfToFile, exportToFile } from './exporting'
 import { language, t } from './i18n.svelte'
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from './language'
@@ -25,18 +27,24 @@ import { moveMark, place } from './search'
 import { session } from './session.svelte'
 import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
+import { authorName } from './versions'
 import { ui } from './ui.svelte'
 
+/** What an answer leads to: the next thing the command asks for, or nothing once it has run. */
+type Next = Promise<Step | void>
+
 /** Something to pick from the list while a command asks for a choice. */
-export type Choice = { key: string; name: string; detail?: string; pick: () => Promise<void> }
+export type Choice = { key: string; name: string; detail?: string; pick: () => Next }
 
 /** What a command asks for before it runs. */
 export type Step =
-  | { kind: 'text'; label: string; initial: string; submit: (text: string) => Promise<void> }
+  | { kind: 'text'; label: string; initial: string; submit: (text: string) => Next }
   | {
       kind: 'choice'
       label: string
       choices: Choice[]
+      /** What to say when there is nothing to choose from at all. */
+      empty?: string
       /** Where the choices go on with Pages the search finds for what is typed, as in moving: the choice a result offers, or null for none. */
       found?: (result: SearchResult) => Choice | null
     }
@@ -52,6 +60,9 @@ type Context = { area?: Area; page?: Entry }
 
 /** The most choices listed at once; typing finds the others. */
 const MOST_CHOICES = 50
+
+/** How much of a Comment names its Thread in the list. */
+const THREAD_BEGINNING = 80
 
 const RECENT_KEY = 'turtle.recentCommands'
 
@@ -94,7 +105,7 @@ function context(): Context {
   return {}
 }
 
-function text(label: string, submit: (text: string) => Promise<void>, initial = ''): Step {
+function text(label: string, submit: (text: string) => Next, initial = ''): Step {
   return { kind: 'text', label, initial, submit }
 }
 
@@ -104,12 +115,29 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
     switch (id) {
       case 'new-page':
         return text(t('entry_menu.new_page_label', { title: page.title }), title => createAndShow('page', area, page, title.trim()))
+      case 'new-page-from-template':
+        return startingFrom(area, templateId =>
+          text(t('entry_menu.new_page_label', { title: page.title }), title => createAndShow('page', area, page, title.trim(), templateId)),
+        )
       case 'new-folder':
         return text(t('entry_menu.new_folder_label', { title: page.title }), title => createAndShow('folder', area, page, title.trim()))
       case 'rename':
         return text(t('entry_menu.rename_label', { title: page.title }), title => renameAndShow(page, area, title.trim()), page.title)
       case 'move':
         return moving(page)
+      case 'make-template':
+        return () => markTemplate(page, area, 'area')
+      case 'make-workspace-template':
+        return () => markTemplate(page, area, 'workspace')
+      case 'stop-template':
+        return () => markTemplate(page, area, null)
+      case 'comment':
+        return text(t('comments.field_label'), async comment => {
+          // The Comment shows once the Page's connection reports it, as when someone else writes one.
+          await call('add_comment', { page_id: page.id, text: comment, thread_id: null })
+        })
+      case 'resolve-thread':
+        return resolving(page)
       case 'add-tag':
         return text(t('tags.new_label'), async tag => {
           // The Tag shows once the Page's connection reports it, as when it is added beside the title.
@@ -133,6 +161,10 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
     switch (id) {
       case 'new-page-at-top':
         return text(t('sidebar.new_page_label', { area: areaName(area) }), title => createAndShow('page', area, undefined, title.trim()))
+      case 'new-page-at-top-from-template':
+        return startingFrom(area, templateId =>
+          text(t('sidebar.new_page_label', { area: areaName(area) }), title => createAndShow('page', area, undefined, title.trim(), templateId)),
+        )
       case 'new-folder-at-top':
         return text(t('sidebar.new_folder_label', { area: areaName(area) }), title => createAndShow('folder', area, undefined, title.trim()))
       case 'rename-area':
@@ -203,23 +235,78 @@ function moving(entry: Entry): Step {
   }
 }
 
-/** A PDF of the Subtree of a Page, in the PDF Style chosen when there is more than one. */
-async function exportingPdf(area: Area, page: Entry): Promise<Step | (() => Promise<void>)> {
-  const exporting = (pdf_style_id?: string) => async () => {
-    try {
-      await exportPdfToFile({ area_id: area.id, entry_id: page.id, ...(pdf_style_id ? { pdf_style_id } : {}) })
-    } catch (caught) {
-      reportFailure(caught, t('exporting.failed', { title: page.title }))
-    }
+/**
+ * The Templates a new Page in an Area can start from, as its dialog
+ * (NameDialog.svelte) offers them; the one picked leads to `then`. Unlike the
+ * dialog, which can still create an empty Page, Templates that cannot be
+ * listed are a failure here, not "no Template".
+ */
+async function startingFrom(area: Area, then: (templateId: string) => Step): Promise<Step> {
+  const { templates } = await call('list_templates', { area_id: area.id })
+  return {
+    kind: 'choice',
+    label: t('templates.start_from'),
+    empty: t('command_palette.no_template'),
+    choices: templates.map(template => ({
+      key: template.id,
+      name: template.template === 'area' ? template.title : t('templates.option_in_area', { title: template.title, area: template.area_name }),
+      detail: t(template.template === 'area' ? 'templates.mark_area' : 'templates.mark_workspace'),
+      pick: async () => then(template.id),
+    })),
   }
+}
+
+/** The open Threads of a Page that the person may resolve, each by how its first Comment begins and who wrote it. */
+async function resolving(page: Entry): Promise<Step> {
+  const { threads } = await call('list_comments', { page_id: page.id, include_resolved: false })
+  return {
+    kind: 'choice',
+    label: t('command_palette.resolve_thread_label'),
+    empty: t('command_palette.no_thread'),
+    choices: threads
+      .filter(thread => thread.may_resolve && thread.resolved_at == null)
+      .map(thread => {
+        const [first] = thread.comments
+        const begins = first.deleted ? t('comments.deleted') : oneLine(first.paragraphs, t('page_link.no_access'))
+        // Cut by characters, not UTF-16 units, so an emoji is not split in two.
+        const characters = Array.from(begins)
+        return {
+          key: thread.id,
+          name: characters.length > THREAD_BEGINNING ? `${characters.slice(0, THREAD_BEGINNING).join('').trimEnd()}…` : begins,
+          detail: first.author ? authorName(first.author) : undefined,
+          pick: async () => {
+            // The Thread goes from the Page once its connection reports it, as when someone else resolves one.
+            await call('resolve_thread', { page_id: page.id, thread_id: thread.id })
+          },
+        }
+      }),
+  }
+}
+
+/**
+ * A PDF of the Subtree of a Page, as its dialog (PdfExportDialog.svelte) makes
+ * it: in the PDF Style chosen when there is more than one, with the subtitle
+ * asked for last, which may be left empty.
+ */
+async function exportingPdf(area: Area, page: Entry): Promise<Step> {
+  const subtitled = (pdf_style_id?: string) =>
+    text(`${t('pdf_export_dialog.subtitle')} ${t('pdf_export_dialog.optional')}`, typed => {
+      const subtitle = typed.trim()
+      return exportPdfToFile({
+        area_id: area.id,
+        entry_id: page.id,
+        ...(subtitle ? { subtitle } : {}),
+        ...(pdf_style_id ? { pdf_style_id } : {}),
+      })
+    })
   let styles
   try {
     styles = (await call('list_pdf_styles', {})).pdf_styles
   } catch {
     // Without the list, the PDF is made with the default PDF Style.
-    return exporting()
+    return subtitled()
   }
-  if (styles.length < 2) return exporting()
+  if (styles.length < 2) return subtitled()
   const ordered = [...styles.filter(style => style.is_default), ...styles.filter(style => !style.is_default)]
   return {
     kind: 'choice',
@@ -227,7 +314,7 @@ async function exportingPdf(area: Area, page: Entry): Promise<Step | (() => Prom
     choices: ordered.map(style => ({
       key: style.id,
       name: style.is_default ? t('pdf_export_dialog.default_style', { name: style.name }) : style.name,
-      pick: exporting(style.id),
+      pick: async () => subtitled(style.id),
     })),
   }
 }
@@ -270,8 +357,10 @@ async function invite(email: string) {
  */
 export function commandPalette(field: { readonly value: string; set(value: string): void }, finished: () => void) {
   let step = $state.raw<Step | null>(null)
-  /** What followed the `>` when the step began, to go back to. */
+  /** What followed the `>` when the first step began, to go back to. */
   let filterBefore = ''
+  /** The steps answered on the way to this one, each with the text its answer was typed as, to step back to. */
+  let answered: { step: Step; typed: string }[] = []
   let ran: CommandId | null = null
   /** Counts the times the palette was left, so a command still being begun then does not ask afterwards. */
   let left = 0
@@ -333,6 +422,7 @@ export function commandPalette(field: { readonly value: string; set(value: strin
 
   function reset() {
     step = null
+    answered = []
     ran = null
     error = null
     marked = 0
@@ -356,6 +446,11 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     let begun: Step | (() => Promise<void>)
     try {
       begun = await begin(command.id, here)
+    } catch (caught) {
+      // What a command asks for could not be read, such as the Threads of a Page: the commands stay, to try again.
+      // A command left while it was beginning says nothing afterwards.
+      if (left === leftBefore) error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      return
     } finally {
       busy = false
     }
@@ -371,21 +466,40 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       return
     }
     filterBefore = filter ?? ''
-    step = begun
-    marked = 0
-    field.set(begun.kind === 'text' ? begun.initial : '')
+    ask(begun)
   }
 
-  /** Runs what was asked for; a refusal is shown in the palette, which stays open to try again. */
-  async function settle(run: () => Promise<void>) {
-    if (busy) return
+  /** Puts a question in the field, with what it starts from. */
+  function ask(asked: Step, typed = asked.kind === 'text' ? asked.initial : '') {
+    step = asked
+    marked = 0
+    field.set(typed)
+  }
+
+  /**
+   * Runs what was asked for, or goes on to what the command asks next; a
+   * refusal is shown in the palette, which stays open to try again.
+   */
+  async function settle(run: () => Next) {
+    if (busy || !step) return
     busy = true
     error = null
+    const from = { step, typed: field.value }
+    const leftBefore = left
     try {
-      await run()
-      done()
+      const next = await run()
+      // As with a command left while it was beginning, an answer left meanwhile asks for nothing
+      // more, and leaves the field and the focus to what the person went on to.
+      if (left !== leftBefore) return
+      if (!next) done()
+      else {
+        answered.push(from)
+        ask(next)
+      }
     } catch (caught) {
-      error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
+      // Left meanwhile, the palette no longer shows a refusal, so a toast says it.
+      if (left !== leftBefore) reportFailure(caught, t('common.something_went_wrong'))
+      else error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
     } finally {
       busy = false
     }
@@ -440,8 +554,16 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       if (event.key === 'Escape') {
         if (!step) return false
         event.preventDefault()
-        reset()
-        field.set(`>${filterBefore}`)
+        // An answer being run is not taken back: stepping back now would let it finish in a step it no longer belongs to.
+        if (busy) return true
+        const before = answered.pop()
+        if (before) {
+          error = null
+          ask(before.step, before.typed)
+        } else {
+          reset()
+          field.set(`>${filterBefore}`)
+        }
         return true
       }
       if (event.key === 'Enter') {

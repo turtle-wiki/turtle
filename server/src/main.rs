@@ -32,7 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use futures_util::{SinkExt, StreamExt};
-use live::{frame, read_varuint, write_varuint, OpenPage, FRAME_PRESENCE, FRAME_PRESENCE_REQUEST, FRAME_TAGS, FRAME_UPDATE};
+use live::{frame, read_varuint, write_varuint, OpenPage, FRAME_PRESENCE, FRAME_PRESENCE_REQUEST, FRAME_TAGS, FRAME_TEMPLATE, FRAME_UPDATE};
 use ops::permissions::Role;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
@@ -642,13 +642,21 @@ async fn serve_connection(
     // The Tags as they are now, so a change made before this connection, or
     // while an editor was reconnecting, is not missed. One made meanwhile
     // follows as a frame of its own.
-    let tags = {
+    // Likewise what the Page is a Template for.
+    let (tags, template) = {
         let core = access.core.clone();
         let page_id = access.page_id.clone();
-        tokio::task::spawn_blocking(move || ops::tags::tags_of(&core.db(), &page_id)).await??
+        tokio::task::spawn_blocking(move || {
+            let db = core.db();
+            anyhow::Ok((ops::tags::tags_of(&db, &page_id)?, ops::templates::template_of(&db, &page_id)?))
+        })
+        .await??
     };
     outgoing
         .send(Message::Binary(Bytes::from(frame(FRAME_TAGS, &serde_json::to_vec(&tags)?))))
+        .await?;
+    outgoing
+        .send(Message::Binary(Bytes::from(frame(FRAME_TEMPLATE, &serde_json::to_vec(&template)?))))
         .await?;
     let public_reader = access.author.is_none();
     if !public_reader {
@@ -697,10 +705,14 @@ async fn serve_connection(
                             Err(_) => break Ok(()),
                         }
                         let Some(author) = &access.author else { continue };
-                        if let Err(error) = access.core.live().apply(&page, &data[1..], author) {
-                            break Err(error);
-                        }
+                        let moved = match access.core.live().apply(&page, &data[1..], author) {
+                            Ok(moved) => moved,
+                            Err(error) => break Err(error),
+                        };
                         let _ = page.frames.send((connection, data.to_vec()));
+                        if moved {
+                            access.core.live().passages_moved(&page);
+                        }
                     }
                     Some(&FRAME_PRESENCE) => {
                         // The first presence a connection sends is its own.

@@ -242,7 +242,7 @@ fn entries_in(within: &str, files: &Files, unreadable: &HashSet<String>, on_page
             let children = entries_in(&format!("{within}{name}/"), files, unreadable, on_pages);
             let Some(file) = files.get(&format!("{within}{name}.md")) else {
                 let key = format!("{within}{name}/");
-                let folder = Incoming { key, kind: Kind::Folder, title: name, id: None, content: Vec::new(), tags: Vec::new(), links: HashMap::new(), attachments: Vec::new(), children };
+                let folder = Incoming { key, kind: Kind::Folder, title: name, id: None, content: Vec::new(), tags: Vec::new(), template: None, links: HashMap::new(), attachments: Vec::new(), children };
                 return (None, folder);
             };
             let key = format!("{within}{name}.md");
@@ -268,7 +268,8 @@ fn entries_in(within: &str, files: &Files, unreadable: &HashSet<String>, on_page
                 Kind::Folder => Vec::new(),
             };
             let id = frontmatter.scalar("id").map(str::to_string);
-            (position, Incoming { key, kind, title, id, content, tags, links, attachments, children })
+            let template = frontmatter.scalar("template").map(str::to_string);
+            (position, Incoming { key, kind, title, id, content, tags, template, links, attachments, children })
         })
         .collect();
     placed.sort_by_key(|(position, _)| (position.is_none(), *position));
