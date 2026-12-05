@@ -44,9 +44,14 @@ _Avoid_: Note, draft, scratch, memo
 _German_: Schnellnotiz
 
 **Template**:
-A Page marked as a starting point for new Pages, for its own Area or for the whole Workspace. Someone creating a Page may start from a Template they can read: the new Page begins as a copy of its content, Attachments and Tags, and owes it nothing afterwards. A Template stays an ordinary Page, written, versioned, moved and trashed like any other; only a Workspace Admin makes one for the whole Workspace, and one in a Personal Area is for that Area only. An Admin of an Area may choose one of the Templates offered there as its default Template: where the web app asks what a new Page there starts from, it is chosen to begin with, and the person may pick an empty Page or another Template instead. A Page created without being asked, as from the command palette or by an Agent, starts empty.
+A Page marked as a starting point for new Pages, for its own Area or for the whole Workspace. Someone creating a Page may start from a Template they can read: the new Page begins as a copy of its content, Attachments and Tags, and owes it nothing afterwards. A Template stays an ordinary Page, written, versioned, moved and trashed like any other; only a Workspace Admin makes one for the whole Workspace, and one in a Personal Area is for that Area only. An Export says which of its Pages are Templates, and an import marks them again. An Admin of an Area may choose one of the Templates offered there as its default Template: where the web app asks what a new Page there starts from, it is chosen to begin with, and the person may pick an empty Page or another Template instead. A Page created without being asked, as from the command palette or by an Agent, starts empty.
 _Avoid_: Blueprint, boilerplate, preset, Vorlage
 _German_: Vorlage
+
+**Placeholder**:
+A mark in the content of a Template that is filled in when a Page is made from it: today's date, written out in the language of whoever creates the Page, or their name, as plain text. It is written as the directive `:placeholder[Today's date]{fill=date}` or `:placeholder[Your name]{fill=creator}` and shows in the Template as a locked piece with its label, which can be moved and deleted. A Page made any other way keeps its placeholders, and one whose `fill` Turtle does not know is never filled in.
+_Avoid_: Merge field, template variable, Platzhalter
+_German_: Platzhalter
 
 **Folder**:
 A container in the tree of an Area that groups Pages and other Folders and has no content of its own.

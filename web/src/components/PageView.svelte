@@ -359,7 +359,7 @@
 
       <!-- Someone who can only read gets no formatting buttons. -->
       {#if editable && editor}
-        <Toolbar {editor} />
+        <Toolbar {editor} template={!!page.template} />
       {/if}
 
       <!-- The editor starts only once the stored content is here, so it never
