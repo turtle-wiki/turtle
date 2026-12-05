@@ -1,7 +1,8 @@
 //! Comments on a Page, at its end: Threads of a Comment and its replies, one
 //! level deep, which can be resolved and reopened. A Comment is not content
-//! (ADR-0006): no Version, Markdown, Export or Share Link holds it, and
-//! nobody reading without an account sees it. A Mention in a Comment reaches
+//! (ADR-0006): no Version, Markdown or Share Link holds it, an Export only
+//! when asked to (`comment_file`), and nobody reading without an account
+//! sees it. A Mention in a Comment reaches
 //! the person: by mail when Turtle sends mail, and on their start screen.
 //!
 //! A Thread may be about a passage of the Page (`crate::passage`): kept
@@ -67,7 +68,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
 /// The longest Comment, generous for a few paragraphs.
 const MAX_COMMENT_LENGTH: usize = 10_000;
 /// The longest passage a Thread can be about.
-const MAX_QUOTE_LENGTH: usize = 10_000;
+pub(super) const MAX_QUOTE_LENGTH: usize = 10_000;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct CommentsOfPage {
@@ -143,6 +144,23 @@ pub struct Comment {
     pub paragraphs: Vec<Vec<Piece>>,
     /// Whether the caller may delete it.
     pub may_delete: bool,
+    /// Who wrote it, by name only, for a Comment an import brought in whose
+    /// author has no account here: it belongs to nobody. None otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_author: Option<NamedAuthor>,
+}
+
+/// Who wrote a Comment that an import brought in, as the Export named them,
+/// where no account here is that author.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NamedAuthor {
+    /// A Member or Guest.
+    Member { name: String },
+    /// An Agent acting for a person.
+    AgentForMember { name: String, member_name: String },
+    /// A standalone Agent.
+    Agent { name: String },
 }
 
 /// A piece of a Comment's running text.
@@ -380,7 +398,7 @@ pub fn delete_comment(core: &Core, principal: &Principal, input: CommentOfPage) 
     if first == input.comment_id && replies_follow {
         // The replies keep their place under a line saying it was deleted.
         transaction.execute(
-            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', deleted_at = ?1
+            "UPDATE comments SET markdown = '', member_id = NULL, agent_id = NULL, agent = '', author_name = NULL, deleted_at = ?1
              WHERE id = ?2",
             rusqlite::params![core.now(), input.comment_id],
         )?;
@@ -431,6 +449,8 @@ pub fn list_waiting_threads(core: &Core, principal: &Principal, _: Nothing) -> O
         let after = last_own.map_or(0, |own| own + 1);
         let newest = comments[after..].iter().rev().find(|comment| {
             !comment.deleted
+                // What an import brought in makes no Thread wait for anyone.
+                && !comment.imported
                 && comment.member_id.as_deref() != Some(me.as_str())
                 && (last_own.is_some() || mentioning_me.contains(&comment.id))
         });
@@ -475,22 +495,28 @@ fn threads_of(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<(String, O
 }
 
 /// A Comment as it is stored.
-struct Stored {
-    id: String,
-    markdown: String,
-    written_at: i64,
-    deleted: bool,
-    member_id: Option<String>,
-    agent_id: Option<String>,
-    author: Option<Author>,
+pub(super) struct Stored {
+    pub(super) id: String,
+    pub(super) markdown: String,
+    pub(super) written_at: i64,
+    pub(super) deleted: bool,
+    pub(super) member_id: Option<String>,
+    pub(super) agent_id: Option<String>,
+    pub(super) author: Option<Author>,
+    /// Who wrote it, by name only, where an import brought it in and no
+    /// account here is its author.
+    pub(super) named_author: Option<NamedAuthor>,
+    /// Whether an import brought it in.
+    pub(super) imported: bool,
 }
 
 /// The Comments of a Thread in the order they were written.
-fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Stored>> {
+pub(super) fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Stored>> {
     let mut statement = db.prepare(
         "SELECT comments.id, comments.markdown, comments.written_at, comments.deleted_at IS NOT NULL,
                 comments.member_id, comments.agent_id,
-                members.id, members.name, comments.agent, agents.id, agents.name
+                members.id, members.name, comments.agent, agents.id, agents.name,
+                comments.author_name, comments.import_id IS NOT NULL
          FROM comments
          LEFT JOIN members ON members.id = comments.member_id
          LEFT JOIN agents ON agents.id = comments.agent_id
@@ -498,6 +524,16 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
          ORDER BY comments.written_at, comments.rowid",
     )?;
     let comments = statement.query_map([thread_id], |row| {
+        let author = stored_author(row, 6)?;
+        // Kept as the author is: the person's name, with the Agent that
+        // wrote for them if one did, or no person for a standalone Agent.
+        let named_author = match (row.get::<_, Option<String>>(11)?, row.get::<_, String>(8)?) {
+            _ if author.is_some() => None,
+            (None, _) => None,
+            (Some(name), agent) if agent.is_empty() => Some(NamedAuthor::Member { name }),
+            (Some(member_name), name) if member_name.is_empty() => Some(NamedAuthor::Agent { name }),
+            (Some(member_name), name) => Some(NamedAuthor::AgentForMember { name, member_name }),
+        };
         Ok(Stored {
             id: row.get(0)?,
             markdown: row.get(1)?,
@@ -505,7 +541,9 @@ fn stored_comments(db: &Connection, thread_id: &str) -> rusqlite::Result<Vec<Sto
             deleted: row.get(3)?,
             member_id: row.get(4)?,
             agent_id: row.get(5)?,
-            author: stored_author(row, 6)?,
+            author,
+            named_author,
+            imported: row.get(12)?,
         })
     })?;
     comments.collect()
@@ -699,7 +737,7 @@ fn passage_of(core: &Core, principal: &Principal, input: &NewComment) -> Result<
 }
 
 /// The start of a text, with an ellipsis when there is more.
-fn shortened(text: &str, length: usize) -> String {
+pub(super) fn shortened(text: &str, length: usize) -> String {
     if text.chars().count() <= length {
         text.to_string()
     } else {
@@ -747,6 +785,7 @@ fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -
             markdown: String::new(),
             paragraphs: Vec::new(),
             may_delete: false,
+            named_author: None,
         });
     }
     let blocks = crate::markdown::from_markdown(&comment.markdown);
@@ -759,13 +798,14 @@ fn shown(db: &Connection, principal: &Principal, role: Role, comment: &Stored) -
         paragraphs: paragraphs(db, principal, &blocks)?,
         may_delete: may_change(principal).is_ok()
             && (role == Role::Admin || same_person(principal, comment.member_id.as_deref(), comment.agent_id.as_deref())),
+        named_author: comment.named_author.clone(),
     })
 }
 
 /// The Markdown of a Comment as `reader` sees it: a Page link with the title
 /// they may see or NO_ACCESS, a Mention with the person's current name, as
 /// in content (`links.rs`).
-fn markdown_for(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite::Result<String> {
+pub(super) fn markdown_for(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite::Result<String> {
     let titles: std::collections::HashMap<String, String> = crate::model::linked_pages(blocks)
         .into_iter()
         .map(|page_id| {
@@ -818,7 +858,7 @@ fn paragraphs(db: &Connection, reader: &Principal, blocks: &[Block]) -> rusqlite
 
 /// The text of a Comment as content, refused when it is blank, too long or
 /// more than running text in paragraphs.
-fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
+pub(super) fn valid_text(text: &str) -> Result<Vec<Block>, OpError> {
     if text.chars().count() > MAX_COMMENT_LENGTH {
         return Err(OpError::InvalidInput(format!(
             "Keep a Comment to at most {MAX_COMMENT_LENGTH} characters."

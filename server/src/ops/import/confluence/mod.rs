@@ -487,7 +487,7 @@ impl Space {
             .into_iter()
             .map(|(id, key, title, tally)| FoundOnPage { key, path: path_to(&parents, &id), tally, origin: origin::Origin { page_id: id, title } })
             .collect();
-        ReadExport { bundle: Bundle { source, entries, problems, archive }, coverage, space_key: self.key, found }
+        ReadExport { bundle: Bundle { source, entries, problems, archive, comments: Default::default() }, coverage, space_key: self.key, found }
     }
 }
 

@@ -143,7 +143,12 @@
     requestAnimationFrame(() => replyField?.focus())
   }
 
-  const author = (comment: Comment) => (comment.author ? authorName(comment.author) : t('comments.author_gone'))
+  /** Who wrote a Comment: an account here, or for one an import brought in the name it kept. */
+  const writer = (comment: Comment) => comment.author ?? comment.named_author ?? null
+  const author = (comment: Comment) => {
+    const by = writer(comment)
+    return by ? authorName(by) : t('comments.author_gone')
+  }
 </script>
 
 <section class="section comments" aria-labelledby="comments-title">
@@ -181,7 +186,11 @@
                   <p class="hint">{t('comments.deleted')}</p>
                 {:else}
                   <div class="head">
-                    <span class="author" class:agent={comment.author != null && comment.author.kind !== 'member'}>{author(comment)}</span>
+                    <span
+                      class="author"
+                      class:agent={writer(comment) != null && writer(comment)?.kind !== 'member'}
+                      title={comment.named_author ? t('comments.named_author_hint') : undefined}>{author(comment)}</span
+                    >
                     <time class="hint" datetime={new Date(comment.written_at * 1000).toISOString()} title={exactTime(comment.written_at)}>
                       {relativeTime(comment.written_at, now)}
                     </time>

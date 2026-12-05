@@ -289,7 +289,7 @@ fn live_beneath(db: &Connection, id: &str) -> Result<Vec<(String, String)>, OpEr
 
 /// The date of a moment, in seconds since the Unix epoch, as `YYYY-MM-DD`
 /// in UTC.
-pub(super) fn date_of(seconds: i64) -> String {
+pub(in crate::ops) fn date_of(seconds: i64) -> String {
     // Days to a civil date, after Howard Hinnant's `civil_from_days`.
     let days = seconds.div_euclid(86_400);
     let z = days + 719_468;

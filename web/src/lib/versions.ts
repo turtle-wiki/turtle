@@ -1,5 +1,5 @@
 import { t } from './i18n.svelte'
-import type { Author, VersionSummary } from './operations.gen'
+import type { Author, NamedAuthor, VersionSummary } from './operations.gen'
 
 /**
  * The authors of a Version as a sentence lists them, every Agent recognisable
@@ -27,8 +27,12 @@ export function previousNumber(versions: Pick<VersionSummary, 'number'>[], numbe
   return index < 0 ? null : (versions[index + 1]?.number ?? null)
 }
 
-/** One author as a sentence names them, an Agent recognisable as one: "Ada via Claude". */
-export function authorName(author: Author): string {
+/**
+ * One author as a sentence names them, an Agent recognisable as one: "Ada
+ * via Claude". Also who wrote a Comment an import brought in, of whom only
+ * the name is known.
+ */
+export function authorName(author: Author | NamedAuthor): string {
   switch (author.kind) {
     case 'member':
       return author.name
