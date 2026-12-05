@@ -44,7 +44,7 @@ pub enum TemplateFor {
 }
 
 impl TemplateFor {
-    fn stored(self) -> &'static str {
+    pub(super) fn stored(self) -> &'static str {
         match self {
             TemplateFor::Area => "area",
             TemplateFor::Workspace => "workspace",
