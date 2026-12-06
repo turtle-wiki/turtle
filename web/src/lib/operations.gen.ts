@@ -1023,6 +1023,11 @@ Provider this is always true, whatever was set before. */
   /** Whether the caller's own session was started through the provider,
 which turning password sign-in for Members off requires. */
   signed_in_through_provider: boolean
+  /** After how many days without a sign-in through the provider a
+Member's Tokens and connected apps stop, until they next sign in
+through it. Absent while they never stop, which is also so without
+an Identity Provider, whatever was set before. */
+  tokens_need_sign_in_days?: number | null
 }
 
 export type SingleUseLink = {
@@ -1097,6 +1102,11 @@ owner by hand. Its value was never shown to anyone. */
   last_used_at?: number | null
   name: string
   read_only: boolean
+  /** Since when it is stopped, in seconds since the Unix epoch, because
+its Member has not signed in through the Identity Provider for as
+long as the Workspace allows. It is not revoked: it works again once
+they sign in through the provider. Absent while it works. */
+  stopped_since?: number | null
 }
 
 export type TooLarge = {
@@ -1429,6 +1439,16 @@ nobody in without an invitation. */
     input: {
       /** Whether Members may sign in with a password. */
       on: boolean
+    }
+    output: SignInSettings
+  }
+  /** Sets after how many days without a sign-in through the Identity Provider a Member's Tokens and connected apps stop, so that someone the provider disabled loses them; without a number, they never stop. They work again once the Member signs in through the provider. Guests, Members who never signed in through the provider and standalone Agents are not affected. Only for a Workspace Admin. */
+  set_tokens_need_sign_in: {
+    input: {
+      /** After how many days without a sign-in through the Identity Provider
+a Member's Tokens and connected apps stop, from 1 to 3650. Absent
+lets them work however long ago the Member signed in. */
+      days?: number | null
     }
     output: SignInSettings
   }
@@ -2499,6 +2519,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   get_sign_in_settings: { browser_only: false, changes: false },
   set_allowed_email_domains: { browser_only: false, changes: true },
   set_member_password_sign_in: { browser_only: false, changes: true },
+  set_tokens_need_sign_in: { browser_only: false, changes: true },
   get_profile: { browser_only: false, changes: false },
   list_profiles: { browser_only: false, changes: false },
   get_mentioned_people: { browser_only: false, changes: false },

@@ -6,6 +6,7 @@
 
 use crate::i18n;
 use crate::ops::accounts::InterfaceLanguage;
+use crate::ops::tokens::TokenUse;
 use crate::ops::{self, Catalogue, Core, OpError, Principal, SessionChange};
 use axum::extract::rejection::StringRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
@@ -291,6 +292,9 @@ pub enum Refusal {
     /// The request carries a Token that is unknown, expired or revoked, or
     /// whose owner was deactivated.
     InvalidToken,
+    /// The request carries a Token that is good, but stopped until its
+    /// Member signs in through the Identity Provider again.
+    StoppedToken(ops::identity_provider::StoppedTokens),
     Op(OpError),
 }
 
@@ -306,6 +310,7 @@ impl Refusal {
             Refusal::InvalidToken => unauthorized(
                 "This Token is not valid: it is unknown, has expired or was revoked. Create a new one in Turtle.",
             ),
+            Refusal::StoppedToken(stopped) => unauthorized(&stopped.message()),
             Refusal::Op(error) => error_response_in(error, language),
         }
     }
@@ -330,9 +335,10 @@ pub fn principal(core: &Core, headers: &HeaderMap) -> Result<Principal, Refusal>
 
 /// Who acts through a Token value; refused if it is not valid.
 pub fn principal_for_bearer(core: &Core, token: &str) -> Result<Principal, Refusal> {
-    match ops::tokens::principal_for_token(core, token) {
-        Ok(Some(principal)) => Ok(principal),
-        Ok(None) => Err(Refusal::InvalidToken),
+    match ops::tokens::token_use(core, token) {
+        Ok(TokenUse::Acts(principal)) => Ok(principal),
+        Ok(TokenUse::Stopped(stopped)) => Err(Refusal::StoppedToken(stopped)),
+        Ok(TokenUse::Nobody) => Err(Refusal::InvalidToken),
         Err(error) => Err(Refusal::Op(error)),
     }
 }
