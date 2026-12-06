@@ -6,7 +6,7 @@
 //! no part of the content, so whoever has the Page open is told of a change
 //! to it the way they are told of its Tags.
 
-use super::areas;
+use super::areas::{self, Area};
 use super::attachments;
 use super::export::{attachment_id, for_each_inline};
 use super::permissions::{self, Role};
@@ -32,6 +32,11 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "set_template",
         "Makes a Page a Template, a starting point for new Pages, for its own Area or for the whole Workspace, or stops it being one; returns the Page. It stays an ordinary Page in every other way. Needs the Write Role on the Page; only a Workspace Admin makes a Template for the whole Workspace or changes one, and a Page in a Personal Area is a Template for that Area only.",
         set_template,
+    );
+    catalogue.add(
+        "set_default_template",
+        "Chooses the Template a new Page of an Area starts from in the web app, unless whoever creates it picks an empty Page or another Template, or chooses none again; returns the Area, whose `default_template_id` tells it. It is one of the Templates list_templates offers for the Area: one of the Area or one of the whole Workspace. create_page is not changed by it: it starts from a Template only when given one. Needs the Admin Role on the Area; a Member chooses it for their Personal Area too.",
+        set_default_template,
     );
 }
 
@@ -87,6 +92,10 @@ pub struct OfferedTemplate {
     /// The Area the Template is in.
     pub area_id: String,
     pub area_name: String,
+    /// Whether it is the one a new Page of the Area asked for starts from in
+    /// the web app, as its Admin chose with set_default_template. At most
+    /// one is.
+    pub is_default: bool,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -95,6 +104,15 @@ pub struct TemplateMark {
     /// What the Page is a Template for; absent or null to stop it being one.
     #[serde(default)]
     pub template: Option<TemplateFor>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct DefaultTemplate {
+    pub area_id: String,
+    /// The ID of a Template list_templates offers for the Area; absent or
+    /// null for new Pages to start empty.
+    #[serde(default)]
+    pub template_id: Option<String>,
 }
 
 const NO_SUCH_TEMPLATE: &str = "There is no such Template.";
@@ -112,13 +130,15 @@ pub fn list_templates(core: &Core, principal: &Principal, input: TemplatesOfArea
     let rows = statement.query_map([&area.id], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, String>(4)?))
     })?;
+    let default = default_in(&db, principal, &area.id)?;
     let mut templates = Vec::new();
     for row in rows {
         let (id, title, template, area_id, area_name) = row?;
         let Some(template) = TemplateFor::from_stored(&template) else { continue };
         // Hidden is not found, and the Trash is out of reach: role_on decides both.
         if permissions::role_on(&db, principal, &id)?.is_some() {
-            templates.push(OfferedTemplate { id, title, template, area_id, area_name });
+            let is_default = default.as_ref() == Some(&id);
+            templates.push(OfferedTemplate { id, title, template, area_id, area_name, is_default });
         }
     }
     templates.sort_by(|a, b| {
@@ -159,6 +179,43 @@ pub fn set_template(core: &Core, principal: &Principal, input: TemplateMark) -> 
     }
     core.page_changed(&input.page_id);
     tree::get_page(core, principal, PageId { id: input.page_id })
+}
+
+pub fn set_default_template(core: &Core, principal: &Principal, input: DefaultTemplate) -> OpResult<Area> {
+    areas::signed_in(principal)?;
+    let db = core.db();
+    // Access is checked before the input, so an unreadable Area stays hidden
+    // whatever Template is sent.
+    let area = areas::readable_area(&db, principal, &input.area_id)?;
+    if area.role < Role::Admin {
+        return Err(OpError::NotPermitted(
+            "Only an Admin of this Area can choose the Template its new Pages start from.".into(),
+        ));
+    }
+    if let Some(template_id) = &input.template_id {
+        offered(&db, principal, &area.id, template_id)?;
+    }
+    db.execute(
+        "UPDATE areas SET default_template_id = ?1 WHERE id = ?2",
+        rusqlite::params![input.template_id, area.id],
+    )?;
+    Ok(Area { default_template_id: input.template_id, ..area }.into())
+}
+
+/// The Template a new Page of the Area starts from for this principal: the
+/// one its Admin chose, while it is a Template offered to them there. Chosen
+/// once, it stops holding without an error when it is unmarked, moved to
+/// another Area, put in the Trash or hidden from them, and holds again when
+/// that is undone.
+pub(super) fn default_in(db: &Connection, principal: &Principal, area_id: &str) -> Result<Option<String>, OpError> {
+    let chosen: Option<Option<String>> =
+        db.query_row("SELECT default_template_id FROM areas WHERE id = ?1", [area_id], |row| row.get(0)).optional()?;
+    let Some(template_id) = chosen.flatten() else { return Ok(None) };
+    match offered(db, principal, area_id, &template_id) {
+        Ok(()) => Ok(Some(template_id)),
+        Err(OpError::NotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether a Page is a Template, and for what. Does not check who may read it.
@@ -675,6 +732,144 @@ mod tests {
         move_to(&record, &personal);
         assert_eq!(offered_titles(&s.core, &s.ada, &personal), [("Decision record".into(), TemplateFor::Area)]);
         assert!(offered_titles(&s.core, &s.ada, &s.engineering).is_empty());
+    }
+
+    fn choose(core: &Core, by: &Principal, area_id: &str, template_id: Option<&str>) -> Result<Area, OpError> {
+        let input = DefaultTemplate { area_id: area_id.into(), template_id: template_id.map(Into::into) };
+        set_default_template(core, by, input).map(|reply| reply.output)
+    }
+
+    /// The Area's default Template as `to` is told it: by the Area, and by
+    /// the Templates offered there, which agree.
+    fn default_for(core: &Core, to: &Principal, area_id: &str) -> Option<String> {
+        let told = areas::get_area(core, to, areas::AreaId { id: area_id.into() }).unwrap().output.default_template_id;
+        let listed = list_templates(core, to, TemplatesOfArea { area_id: area_id.into() }).unwrap().output.templates;
+        let marked: Vec<String> = listed.into_iter().filter(|template| template.is_default).map(|template| template.id).collect();
+        assert_eq!(marked, told.clone().into_iter().collect::<Vec<_>>(), "list_templates and the Area agree");
+        told
+    }
+
+    #[test]
+    fn an_admin_of_an_area_chooses_its_default_template_and_clears_it() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+        assert_eq!(default_for(&s.core, &s.ken, &s.engineering), None);
+
+        // Write is not enough, and an Area out of reach is not found.
+        assert_eq!(choose(&s.core, &s.ken, &s.engineering, Some(&runbook)).unwrap_err().kind(), "not_permitted");
+        assert_eq!(choose(&s.core, &s.dennis, &s.engineering, None).unwrap_err().kind(), "not_permitted");
+        assert_eq!(choose(&s.core, &s.ken, &s.sales, Some(&runbook)).unwrap_err().kind(), "not_found");
+        assert_eq!(choose(&s.core, &Principal::Anonymous, &s.engineering, None).unwrap_err().kind(), "not_permitted");
+        assert_eq!(default_for(&s.core, &s.ken, &s.engineering), None);
+
+        give_role(&s.core, &s.engineering, &s.ken, Role::Admin);
+        let chosen = choose(&s.core, &s.ken, &s.engineering, Some(&runbook)).unwrap();
+        assert_eq!(chosen.default_template_id, Some(runbook.clone()));
+        // Everyone who can read the Template is told, in the Area and in the list of Areas.
+        assert_eq!(default_for(&s.core, &s.dennis, &s.engineering), Some(runbook.clone()));
+        let listed = areas::list_areas(&s.core, &s.dennis, crate::ops::accounts::Nothing {}).unwrap().output.areas;
+        let engineering = listed.iter().find(|area| area.id == s.engineering).unwrap();
+        assert_eq!(engineering.default_template_id, Some(runbook.clone()));
+        assert_eq!(default_for(&s.core, &s.ada, &s.sales), None, "another Area has its own");
+
+        assert_eq!(choose(&s.core, &s.ken, &s.engineering, None).unwrap().default_template_id, None);
+        assert_eq!(default_for(&s.core, &s.dennis, &s.engineering), None);
+    }
+
+    #[test]
+    fn the_default_is_one_of_the_templates_offered_in_the_area() {
+        let s = setup();
+        let theirs = page(&s.core, &s.ada, &s.sales, "Offer", "");
+        let everyones = page(&s.core, &s.ada, &s.sales, "Decision record", "");
+        let unmarked = page(&s.core, &s.ada, &s.engineering, "Notes", "");
+        mark(&s.core, &s.ada, &theirs, Some(TemplateFor::Area)).unwrap();
+        mark(&s.core, &s.ada, &everyones, Some(TemplateFor::Workspace)).unwrap();
+
+        // A Template of another Area, a Page that is none and one that does not exist answer alike.
+        for not_offered in [theirs.as_str(), unmarked.as_str(), "0123456789abcdef0123456789abcdef"] {
+            let refused = choose(&s.core, &s.ada, &s.engineering, Some(not_offered)).unwrap_err();
+            assert_eq!((refused.kind(), refused.message()), ("not_found", NO_SUCH_TEMPLATE), "{not_offered}");
+        }
+        // So does one the Admin choosing cannot read: Ken does not reach Sales.
+        give_role(&s.core, &s.engineering, &s.ken, Role::Admin);
+        let hidden = choose(&s.core, &s.ken, &s.engineering, Some(&everyones)).unwrap_err();
+        assert_eq!((hidden.kind(), hidden.message()), ("not_found", NO_SUCH_TEMPLATE));
+        assert_eq!(default_for(&s.core, &s.ada, &s.engineering), None);
+
+        // A Template of the whole Workspace can be the default of any Area.
+        choose(&s.core, &s.ada, &s.engineering, Some(&everyones)).unwrap();
+        assert_eq!(default_for(&s.core, &s.ada, &s.engineering), Some(everyones.clone()));
+        // Someone who cannot read it has no default, and is not told there is one.
+        assert_eq!(default_for(&s.core, &s.ken, &s.engineering), None);
+        give_role(&s.core, &s.sales, &s.ken, Role::Read);
+        assert_eq!(default_for(&s.core, &s.ken, &s.engineering), Some(everyones));
+    }
+
+    #[test]
+    fn a_member_chooses_the_default_template_of_their_personal_area() {
+        let s = setup();
+        let personal = personal_area(&s.core, &s.ken);
+        let own = page(&s.core, &s.ken, &personal, "Journal", "");
+        mark(&s.core, &s.ken, &own, Some(TemplateFor::Area)).unwrap();
+
+        assert_eq!(choose(&s.core, &s.ken, &personal, Some(&own)).unwrap().default_template_id, Some(own.clone()));
+        assert_eq!(default_for(&s.core, &s.ken, &personal), Some(own));
+        // Nobody else reaches it, a Workspace Admin neither.
+        assert_eq!(choose(&s.core, &s.ada, &personal, None).unwrap_err().kind(), "not_found");
+    }
+
+    #[test]
+    fn the_default_stops_holding_when_the_template_is_unmarked_moved_away_or_in_the_trash() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+        choose(&s.core, &s.ada, &s.engineering, Some(&runbook)).unwrap();
+        let holds = || default_for(&s.core, &s.ken, &s.engineering);
+        let move_to = |area_id: &str| {
+            let to = crate::ops::moves::Place { area_id: area_id.into(), parent_id: None, before_id: None };
+            crate::ops::moves::move_entry(&s.core, &s.ada, crate::ops::moves::MoveEntry { id: runbook.clone(), to }).unwrap();
+        };
+        let entry = || crate::ops::trash::EntryId { id: runbook.clone() };
+
+        mark(&s.core, &s.ada, &runbook, None).unwrap();
+        assert_eq!(holds(), None, "unmarked");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+        assert_eq!(holds(), Some(runbook.clone()));
+
+        move_to(&s.sales);
+        assert_eq!(holds(), None, "moved to another Area");
+        assert_eq!(default_for(&s.core, &s.ada, &s.sales), None, "and not the default where it is now");
+        move_to(&s.engineering);
+        assert_eq!(holds(), Some(runbook.clone()));
+
+        crate::ops::trash::move_to_trash(&s.core, &s.ada, entry()).unwrap();
+        assert_eq!(holds(), None, "in the Trash");
+        crate::ops::trash::restore_from_trash(&s.core, &s.ada, entry()).unwrap();
+        assert_eq!(holds(), Some(runbook.clone()));
+
+        crate::ops::trash::move_to_trash(&s.core, &s.ada, entry()).unwrap();
+        crate::ops::trash::delete_from_trash(&s.core, &s.ada, entry()).unwrap();
+        assert_eq!(holds(), None, "deleted for good");
+    }
+
+    #[test]
+    fn create_page_without_a_template_makes_an_empty_page_also_where_a_default_is_chosen() {
+        let s = setup();
+        let runbook = page(&s.core, &s.ada, &s.engineering, "Runbook", "Steps\n");
+        mark(&s.core, &s.ada, &runbook, Some(TemplateFor::Area)).unwrap();
+        choose(&s.core, &s.ada, &s.engineering, Some(&runbook)).unwrap();
+
+        let input = json!({"area_id": s.engineering, "title": "By an Agent"});
+        let made = catalogue().call(&s.core, &s.ken, "create_page", input).unwrap().output;
+
+        assert_eq!(markdown_of(&s.core, &s.ken, made["id"].as_str().unwrap()), "");
+        // The Area tells an Agent the default, which it then names itself.
+        let area = catalogue().call(&s.core, &s.ken, "get_area", json!({"id": s.engineering})).unwrap().output;
+        assert_eq!(area["default_template_id"], json!(runbook));
+        let input = json!({"area_id": s.engineering, "title": "From the default", "template_id": area["default_template_id"]});
+        let made = catalogue().call(&s.core, &s.ken, "create_page", input).unwrap().output;
+        assert_eq!(markdown_of(&s.core, &s.ken, made["id"].as_str().unwrap()), "Steps\n");
     }
 
     const WITH_PLACEHOLDERS: &str = "# Meeting on :placeholder[Today's date]{fill=date}\n\nMinutes by :placeholder[Your name]{fill=creator}, :placeholder[Date]{fill=date}\n\n| When | Who |\n| --- | --- |\n| :placeholder[Today's date]{fill=date} | :placeholder[Your name]{fill=creator} |\n";

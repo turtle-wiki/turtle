@@ -27,6 +27,7 @@ const offeredTemplate = (id: string, title: string, template: 'area' | 'workspac
   template,
   area_id: 'a1',
   area_name,
+  is_default: false,
 })
 const written = (text: string, author = 'Ada'): Comment =>
   ({

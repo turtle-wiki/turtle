@@ -17,6 +17,7 @@
   import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
   import TemplateMark from '../components/TemplateMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
+  import DefaultTemplateDialog from '../components/DefaultTemplateDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
   import PdfExportDialog from '../components/PdfExportDialog.svelte'
@@ -122,6 +123,7 @@
   let confluenceDialog = $state<ConfluenceImportDialog>()
   let moreMenu = $state() as HTMLDivElement
   let newPageDialog = $state<NameDialog>()
+  let defaultTemplateDialog = $state<DefaultTemplateDialog>()
   let menu = $state<EntryMenu>()
   /** The Entry whose menu is open, so its row stays marked. */
   let menuFor = $state<string | null>(null)
@@ -267,6 +269,12 @@
             {#if shares}
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && shareDialog?.open(area))}>{t('area_screen.share')}</button>
             {/if}
+            {#if area.role === 'admin'}
+              <!-- Also in a Personal Area, whose Member is its Admin. -->
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && defaultTemplateDialog?.open(area))}>
+                {t('area_screen.default_template')}
+              </button>
+            {/if}
             {#if area.role === 'admin' && !area.personal}
               <hr />
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>{t('common.rename')}</button>
@@ -331,6 +339,7 @@
   <ShareDialog bind:this={shareDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
   <ConfluenceImportDialog bind:this={confluenceDialog} />
+  <DefaultTemplateDialog bind:this={defaultTemplateDialog} onchange={changed => (area = changed)} />
   <NameDialog bind:this={renameDialog} label={t('area_screen.name_label')} action={t('common.rename')} onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}

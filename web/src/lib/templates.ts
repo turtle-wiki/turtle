@@ -3,7 +3,7 @@
  * Page as one (set_template).
  */
 import { call } from './ops'
-import type { OfferedTemplate, Page, TemplateFor } from './operations.gen'
+import type { Area, OfferedTemplate, Page, TemplateFor } from './operations.gen'
 
 /**
  * The Templates a new Page in an Area can start from. None when they cannot
@@ -20,6 +20,22 @@ export async function templatesFor(areaId: string): Promise<OfferedTemplate[]> {
 /** Makes a Page a Template for its Area or the whole Workspace, or, with null, stops it being one. */
 export function setTemplate(pageId: string, template: TemplateFor | null): Promise<Page> {
   return call('set_template', { page_id: pageId, template })
+}
+
+/**
+ * Chooses the Template new Pages of an Area start from, one of those offered
+ * there, or, with null, lets them start empty again.
+ */
+export function setDefaultTemplate(areaId: string, templateId: string | null): Promise<Area> {
+  return call('set_default_template', { area_id: areaId, template_id: templateId })
+}
+
+/**
+ * What a new Page starts from unless the person picks something else: the ID
+ * of the Area's default Template among those offered, or '' for an empty Page.
+ */
+export function startsFrom(templates: OfferedTemplate[]): string {
+  return templates.find(template => template.is_default)?.id ?? ''
 }
 
 /**

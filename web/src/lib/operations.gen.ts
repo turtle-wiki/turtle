@@ -21,6 +21,13 @@ export type Anchor = {
 }
 
 export type Area = {
+  /** The ID of the Template a new Page of the Area starts from in the web
+app, unless whoever creates it picks an empty Page or another
+Template; set_default_template chooses it. Null when none is chosen,
+or while the one chosen is not a Template list_templates offers the
+caller here. create_page does not start from it by itself: give it
+there as `template_id`. */
+  default_template_id?: string | null
   id: string
   name: string
   /** Whether the caller reaches only some Subtrees of the Area, through
@@ -642,6 +649,10 @@ export type OfferedTemplate = {
   area_name: string
   /** The Template's ID, which create_page takes as `template_id`. */
   id: string
+  /** Whether it is the one a new Page of the Area asked for starts from in
+the web app, as its Admin chose with set_default_template. At most
+one is. */
+  is_default: boolean
   /** Whether it is the Area's own or one of the whole Workspace. */
   template: TemplateFor
   title: string
@@ -1848,6 +1859,16 @@ in "deploy #runbook"; a Tag with spaces is written with hyphens. */
     }
     output: Page
   }
+  /** Chooses the Template a new Page of an Area starts from in the web app, unless whoever creates it picks an empty Page or another Template, or chooses none again; returns the Area, whose `default_template_id` tells it. It is one of the Templates list_templates offers for the Area: one of the Area or one of the whole Workspace. create_page is not changed by it: it starts from a Template only when given one. Needs the Admin Role on the Area; a Member chooses it for their Personal Area too. */
+  set_default_template: {
+    input: {
+      area_id: string
+      /** The ID of a Template list_templates offers for the Area; absent or
+null for new Pages to start empty. */
+      template_id?: string | null
+    }
+    output: Area
+  }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
     input: {
@@ -2567,6 +2588,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   remove_tag: { browser_only: false, changes: true },
   list_templates: { browser_only: false, changes: false },
   set_template: { browser_only: false, changes: true },
+  set_default_template: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },
