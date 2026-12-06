@@ -12,7 +12,6 @@
   import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from '../lib/entryActions'
   import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
-  import { exportToFile } from '../lib/exporting'
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { menuKeys, openMenu } from '../lib/menu'
@@ -25,6 +24,7 @@
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
   import MoveDialog from './MoveDialog.svelte'
   import NameDialog from './NameDialog.svelte'
+  import MarkdownExportDialog from './MarkdownExportDialog.svelte'
   import PdfExportDialog from './PdfExportDialog.svelte'
   import ShareDialog from './ShareDialog.svelte'
 
@@ -56,6 +56,7 @@
   /** The Entry the menu is open for, and the Area it is in. */
   let target = $state.raw<{ entry: Entry; area: Area } | null>(null)
   let pdfDialog: PdfExportDialog
+  let markdownDialog: MarkdownExportDialog
   let confluenceDialog: ConfluenceImportDialog
   type DialogPurpose = Exclude<EntryMenuItem, 'make-template' | 'make-workspace-template' | 'stop-template' | 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
   /** What the dialog asks for (its value is the Entry's title), what its button says, and what it creates. */
@@ -104,7 +105,7 @@
     }
     if (item === 'export-markdown') {
       const { entry, area } = target
-      void exportToFile({ area_id: area.id, entry_id: entry.id }, entry.title)
+      markdownDialog.open(area.id, entry.id, entry.title)
       return
     }
     if (item === 'import-markdown' || item === 'import-confluence') {
@@ -198,6 +199,8 @@
 <ShareDialog bind:this={shareDialog} />
 
 <PdfExportDialog bind:this={pdfDialog} />
+
+<MarkdownExportDialog bind:this={markdownDialog} />
 
 <ConfluenceImportDialog bind:this={confluenceDialog} />
 

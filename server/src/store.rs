@@ -549,6 +549,15 @@ const MIGRATIONS: &[&str] = &[
     // Area, which is decided when it is read; removing the Page for good
     // clears it.
     "ALTER TABLE areas ADD COLUMN default_template_id TEXT REFERENCES nodes (id) ON DELETE SET NULL;",
+    // Comments an import brought in. Where no account is the author, the
+    // Comment keeps the name the Export held and belongs to nobody:
+    // `author_name` is the person's name, with `agent` the Agent that wrote
+    // for them, or empty for a standalone Agent, whose name is in `agent`.
+    // Every Comment an import wrote points at that import, as a Page from
+    // Confluence does, so it is known who brought it in and when; such a
+    // Comment makes no Thread wait for anyone.
+    "ALTER TABLE comments ADD COLUMN author_name TEXT;
+     ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

@@ -130,6 +130,9 @@ see and each Mention with the person's current name. */
   may_delete: boolean
   /** Whether the caller may edit it: only its author may. */
   may_edit: boolean
+  /** Who wrote it, by name only, for a Comment an import brought in whose
+author has no account here: it belongs to nobody. None otherwise. */
+  named_author?: NamedAuthor | null
   /** The same text in paragraphs of pieces, for showing it. */
   paragraphs: (Piece[])[]
   /** Seconds since the Unix epoch. */
@@ -624,6 +627,18 @@ holds one, "All Members" first. Absent when that did not change. */
   title: string
   /** Where it was: moving it there puts it back. */
   was: Place
+}
+
+export type NamedAuthor = {
+  kind: "member"
+  name: string
+} | {
+  kind: "agent_for_member"
+  member_name: string
+  name: string
+} | {
+  kind: "agent"
+  name: string
 }
 
 export type NotImported = {
@@ -2043,10 +2058,15 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Needs the Read Role. */
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
   export: {
     input: {
       area_id: string
+      /** Whether to include the Comments on the Pages: the Threads with their
+replies, who wrote them and when. An Export is often handed to
+others, and Comments are what a team said among itself, so they are
+left out when this is. */
+      comments?: boolean
       /** The Page or Folder whose Subtree to export; the whole Area if absent. */
       entry_id?: string | null
     }

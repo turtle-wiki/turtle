@@ -20,6 +20,7 @@
   import DefaultTemplateDialog from '../components/DefaultTemplateDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
+  import MarkdownExportDialog from '../components/MarkdownExportDialog.svelte'
   import PdfExportDialog from '../components/PdfExportDialog.svelte'
   import { toast } from 'svelte-sonner'
   import { menuKeys, openMenu } from '../lib/menu'
@@ -31,7 +32,6 @@
   import { router } from '../lib/router.svelte'
   import { areaAddress, pageAddress } from '../lib/routes'
   import { ask } from '../lib/confirm.svelte'
-  import { exportToFile } from '../lib/exporting'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { reportFailure } from '../lib/toasts'
   import { t, type MessageKey } from '../lib/i18n.svelte'
@@ -118,6 +118,7 @@
 
   let renameDialog = $state<NameDialog>()
   let pdfDialog = $state<PdfExportDialog>()
+  let markdownDialog = $state<MarkdownExportDialog>()
   let shareDialog = $state<ShareDialog>()
   let importsDialog = $state<ImportsDialog>()
   let confluenceDialog = $state<ConfluenceImportDialog>()
@@ -253,7 +254,7 @@
               {t('area_screen.export_pdf')}
             </button>
             {#if !session.reader}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && exportToFile({ area_id: id }, area.name))}>
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && markdownDialog?.open(id, undefined, area.name))}>
                 {t('area_screen.export_markdown')}
               </button>
             {/if}
@@ -336,6 +337,7 @@
 
   <EntryMenu bind:this={menu} onclose={() => (menuFor = null)} />
   <PdfExportDialog bind:this={pdfDialog} />
+  <MarkdownExportDialog bind:this={markdownDialog} />
   <ShareDialog bind:this={shareDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
   <ConfluenceImportDialog bind:this={confluenceDialog} />
