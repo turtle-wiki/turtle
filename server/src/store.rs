@@ -530,6 +530,19 @@ const MIGRATIONS: &[&str] = &[
     // Whether Turtle mails a Member or Guest about Comments: on for
     // everyone, also for accounts that exist, until they turn it off.
     "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
+    // Tokens that need a recent sign-in (#179): after how many days without
+    // a sign-in through the Identity Provider a Member's Tokens stop, NULL
+    // while the Workspace has not set it, and when each linked account last
+    // signed in through the provider. A link made before this starts from
+    // the newest session its person started through the provider, else from
+    // when it was made, so that setting the days does not stop everyone at
+    // once.
+    "ALTER TABLE workspace_settings ADD COLUMN tokens_need_sign_in_days INTEGER;
+     ALTER TABLE provider_links ADD COLUMN last_sign_in_at INTEGER NOT NULL DEFAULT 0;
+     UPDATE provider_links SET last_sign_in_at = COALESCE(
+         (SELECT MAX(sessions.created_at) FROM sessions
+          WHERE sessions.member_id = provider_links.member_id AND sessions.through_provider),
+         linked_at);",
     // Comments an import brought in. Where no account is the author, the
     // Comment keeps the name the Export held and belongs to nobody:
     // `author_name` is the person's name, with `agent` the Agent that wrote
@@ -779,6 +792,49 @@ mod tests {
         assert_eq!(templates, 0);
         let title: String = db.query_row("SELECT title FROM nodes WHERE id = 'p1'", [], |row| row.get(0)).unwrap();
         assert_eq!(title, "Runbook");
+    }
+
+    #[test]
+    fn a_link_to_the_provider_starts_from_its_persons_newest_session_through_it_else_from_when_it_was_made() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        {
+            // As the database was before Tokens could need a recent sign-in.
+            // Found by what it adds, for a later migration may be added
+            // behind it.
+            let old = Connection::open(&path).unwrap();
+            let before = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN last_sign_in_at "))
+                .expect("the migration that brings the time of the last sign-in");
+            for migration in &MIGRATIONS[..before] {
+                old.execute_batch(migration).unwrap();
+            }
+            old.pragma_update(None, "user_version", before as i64).unwrap();
+            old.execute_batch(
+                "INSERT INTO members (id, email, name, password_hash, workspace_admin, created_at) VALUES
+                     ('m1', 'ada@example.org', 'Ada', '', 1, 0),
+                     ('m2', 'grace@example.org', 'Grace', '', 0, 0);
+                 INSERT INTO provider_links (issuer, subject, member_id, linked_at) VALUES
+                     ('https://id.example.org', 's1', 'm1', 100),
+                     ('https://id.example.org', 's2', 'm2', 200);
+                 INSERT INTO sessions (id, member_id, created_at, expires_at, through_provider) VALUES
+                     ('older', 'm1', 300, 900, 1),
+                     ('newest through the provider', 'm1', 400, 900, 1),
+                     ('with a password', 'm1', 500, 900, 0),
+                     ('with a password too', 'm2', 600, 900, 0);",
+            )
+            .unwrap();
+        }
+
+        let db = open(&path).unwrap();
+
+        let mut statement = db.prepare("SELECT member_id, last_sign_in_at FROM provider_links ORDER BY member_id").unwrap();
+        let starts: Vec<(String, i64)> =
+            statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(starts, [("m1".to_string(), 400), ("m2".to_string(), 200)]);
+        let days: Option<i64> = db.query_row("SELECT tokens_need_sign_in_days FROM workspace_settings", [], |row| row.get(0)).unwrap();
+        assert_eq!(days, None, "nothing is set, so nothing changes");
     }
 
     #[test]

@@ -10,6 +10,8 @@
   import { router } from '../lib/router.svelte'
   import { access, revokeOnceSure, type Revoking } from '../lib/connectedApps'
   import { call } from '../lib/ops'
+  import { providerStartAddress } from '../lib/providerSignIn'
+  import { session } from '../lib/session.svelte'
   import type { TokenSummary } from '../lib/operations.gen'
   import { exactTime, nowInSeconds as now, relativeTime } from '../lib/time'
 
@@ -24,6 +26,11 @@
   $effect(() => {
     document.title = t('document.title', { screen: t('connected_apps_screen.title') })
   })
+
+  // A Member's apps and Tokens stop together, when the Workspace wants a
+  // more recent sign-in through the Identity Provider than theirs.
+  const stopped = $derived(apps?.some(app => app.stopped_since) ?? false)
+  const provider = $derived(session.identityProvider)
 
   let forDevelopers = $state<HTMLElement | null>(null)
 
@@ -66,6 +73,22 @@
   {:else if apps !== null}
     {#if revoking.error}
       <p class="error section" role="alert">{revoking.error}</p>
+    {/if}
+
+    {#if stopped}
+      <section class="notice section" role="status">
+        <strong>{t('connected_apps_screen.stopped_heading')}</strong>
+        {#if provider}
+          <p>{t('connected_apps_screen.stopped_text', { provider: provider.name })}</p>
+          <p>
+            <a class="btn primary" href={providerStartAddress(provider, '/settings/connected-apps')}
+              >{t('provider_sign_in.sign_in_with', { provider: provider.name })}</a
+            >
+          </p>
+        {:else}
+          <p>{t('connected_apps_screen.stopped_text_no_provider')}</p>
+        {/if}
+      </section>
     {/if}
 
     {#if apps.length === 0}
