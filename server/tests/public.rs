@@ -87,7 +87,7 @@ async fn nobody_signed_in_reads_a_public_turtle_but_its_personal_areas() {
     assert_eq!((session["public"].clone(), session["member"].clone()), (json!(true), Value::Null));
     let (status, areas) = anonymous(&server, "list_areas", json!({})).await;
     assert_eq!(status, 200, "{areas}");
-    assert_eq!(areas["areas"], json!([{"id": written.handbook, "name": "Handbook", "role": "read", "personal": false, "partial": false}]));
+    assert_eq!(areas["areas"], json!([{"id": written.handbook, "name": "Handbook", "role": "read", "personal": false, "partial": false, "default_template_id": null}]));
     let (status, tree) = anonymous(&server, "get_tree", json!({"area_id": written.handbook})).await;
     assert_eq!((status, tree["entries"][0]["title"].clone()), (200, json!("Install & run")));
 
