@@ -543,6 +543,15 @@ const MIGRATIONS: &[&str] = &[
          (SELECT MAX(sessions.created_at) FROM sessions
           WHERE sessions.member_id = provider_links.member_id AND sessions.through_provider),
          linked_at);",
+    // Comments an import brought in. Where no account is the author, the
+    // Comment keeps the name the Export held and belongs to nobody:
+    // `author_name` is the person's name, with `agent` the Agent that wrote
+    // for them, or empty for a standalone Agent, whose name is in `agent`.
+    // Every Comment an import wrote points at that import, as a Page from
+    // Confluence does, so it is known who brought it in and when; such a
+    // Comment makes no Thread wait for anyone.
+    "ALTER TABLE comments ADD COLUMN author_name TEXT;
+     ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
 ];
 
 pub fn open(path: &Path) -> anyhow::Result<Connection> {

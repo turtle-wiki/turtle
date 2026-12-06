@@ -11,6 +11,7 @@ pub mod attempts;
 pub mod attachments;
 pub mod areas;
 pub mod comments;
+mod comment_file;
 pub mod connections;
 pub mod content;
 pub mod export;

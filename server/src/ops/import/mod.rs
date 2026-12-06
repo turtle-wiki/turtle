@@ -18,11 +18,12 @@
 //! way the files in it stay there until each is attached, so beside the ZIP
 //! itself an import never holds more than one Attachment at a time.
 
+use super::comment_file::{self, Importing, IncomingComments};
 use super::templates::TemplateFor;
 use super::tree::{self, Entry, Kind, NewEntry};
 use super::{Catalogue, Core, OpError, OpResult, Principal};
 use crate::model::{Block, Inline, Marks};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -328,6 +329,8 @@ pub(super) struct Bundle {
     pub problems: Vec<Problem>,
     /// The ZIP that was read, which still holds the Attachments' files.
     pub archive: Archive,
+    /// The Comments an Export held for its Pages, by the Page's key.
+    pub comments: BTreeMap<String, IncomingComments>,
 }
 
 /// A Page or Folder to create, with what is beneath it.
@@ -425,6 +428,29 @@ pub(super) fn write_bundle(
             eprintln!("letting go of imported Page {page_id} failed: {error:#}");
         }
         progress(Step::Writing { done: written as u32 + 1, total: to_write });
+    }
+    // Comments come last: a passage is found in the content its Page now has.
+    let importing = Importing {
+        import_id,
+        gives_to_accounts: !bundle.comments.is_empty() && {
+            let db = core.db();
+            super::permissions::role_on(&db, principal, &tree::root_of(&db, area_id)?)? == Some(super::permissions::Role::Admin)
+        },
+    };
+    for (key, comments) in bundle.comments {
+        let Some(page_id) = created.pages.get(&key).cloned() else { continue };
+        let IncomingComments { path, links, mut threads } = comments;
+        for comment in threads.iter_mut().flat_map(|thread| &mut thread.comments) {
+            point_links(&mut comment.content, &links, &created);
+        }
+        for message in comment_file::write(core, &page_id, threads, &importing)? {
+            created.problems.push(Problem::new(path.clone(), message));
+        }
+        // The Page links in its Comments count as Backlinks.
+        core.page_changed(&page_id);
+        if let Err(error) = core.let_go_of_page(&page_id) {
+            eprintln!("letting go of imported Page {page_id} failed: {error:#}");
+        }
     }
     let imported = Imported { import_id: import_id.to_string(), entries, problems: created.problems, report_page_id: None };
     Ok(Written { imported, pages: created.pages, attachments: created.attachments.len() })
@@ -781,7 +807,7 @@ mod tests {
             let page_id = crate::ops::tree::create_page(core, admin, entry.into()).unwrap().output.id;
             set_template(core, admin, TemplateMark { page_id, template }).unwrap();
         }
-        export(core, admin, ToExport { area_id, entry_id: None }).unwrap().output.content
+        export(core, admin, ToExport { area_id, entry_id: None, comments: false }).unwrap().output.content
     }
 
     fn import_zip(core: &Core, by: &Principal, area_id: &str, zip: &str) -> Imported {
@@ -1118,7 +1144,7 @@ mod tests {
         );
         crate::ops::content::replace_page(&core, &grace, crate::ops::content::NewContent { page_id: runbook.clone(), markdown }).unwrap();
         crate::ops::tags::add_tag(&core, &grace, crate::ops::tags::PageTag { page_id: runbook, tag: "Ops".into() }).unwrap();
-        let exported = |area_id: &str| export(&core, &grace, ToExport { area_id: area_id.into(), entry_id: None }).unwrap().output.content;
+        let exported = |area_id: &str| export(&core, &grace, ToExport { area_id: area_id.into(), entry_id: None, comments: false }).unwrap().output.content;
         let copy = area(&core, &grace, "Copy");
 
         let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported(&original)) }).unwrap().output;
@@ -1141,7 +1167,7 @@ mod tests {
         let markdown = "# Meeting on :placeholder[Today's date]{fill=date}\n\n| By |\n| --- |\n| :placeholder[Your name]{fill=creator} |\n\nDue :placeholder[Later]{fill=tomorrow}\n";
         let entry = NewEntry { area_id: original.clone(), parent_id: None, title: "Meeting".into() };
         tree::create_page(&core, &grace, tree::NewPage::with_markdown(entry, Some(markdown.into()))).unwrap();
-        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None }).unwrap().output.content;
+        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None, comments: false }).unwrap().output.content;
         let copy = area(&core, &grace, "Copy");
 
         let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported) }).unwrap().output;
@@ -1363,7 +1389,7 @@ mod tests {
     /// A Bundle of these entries, read from a ZIP holding these files.
     fn bundle(entries: Vec<Incoming>, files: &[(&str, &[u8])]) -> Bundle {
         let archive = open_zip(&fresh(), &Principal::Anonymous, ZipGiven::sent(zip_of_bytes(files)), uploads::For::Importing).unwrap();
-        Bundle { source: "a test".into(), entries, problems: Vec::new(), archive }
+        Bundle { source: "a test".into(), entries, problems: Vec::new(), archive, comments: BTreeMap::new() }
     }
 
     #[test]
