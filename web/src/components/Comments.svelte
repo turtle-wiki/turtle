@@ -41,6 +41,9 @@
   /** The Comment the address points at, once it was scrolled to. */
   let pointedAt = $state<string | null>(null)
   let replyField = $state<CommentField>()
+  /** The Comment its author is editing, if any. */
+  let editing = $state<string | null>(null)
+  let editField = $state<CommentField>()
 
   let now = $state(Math.floor(Date.now() / 1000))
   $effect(() => {
@@ -138,6 +141,24 @@
     }
   }
 
+  function startEdit(comment: Comment) {
+    editing = comment.id
+    requestAnimationFrame(() => editField?.focus())
+  }
+
+  async function edit(comment: Comment, text: string): Promise<boolean> {
+    try {
+      await call('edit_comment', { page_id: id, comment_id: comment.id, text })
+      // The field stays until the new text is there, so the old one never shows again.
+      await load()
+      editing = null
+      return true
+    } catch (caught) {
+      reportFailure(caught, t('comments.not_edited'))
+      return false
+    }
+  }
+
   function startReply(thread: Thread) {
     replying = thread.id
     requestAnimationFrame(() => replyField?.focus())
@@ -185,13 +206,38 @@
                     <time class="hint" datetime={new Date(comment.written_at * 1000).toISOString()} title={exactTime(comment.written_at)}>
                       {relativeTime(comment.written_at, now)}
                     </time>
-                    {#if comment.may_delete}
-                      <button type="button" class="btn ghost" aria-label={t('comments.delete_label')} onclick={() => void remove(comment)}>
-                        {t('common.delete')}
-                      </button>
+                    {#if comment.edited_at != null}
+                      <span class="hint" title={exactTime(comment.edited_at)}>{t('comments.edited')}</span>
+                    {/if}
+                    {#if (comment.may_edit || comment.may_delete) && editing !== comment.id}
+                      <span class="actions">
+                        {#if comment.may_edit}
+                          <button type="button" class="btn ghost" aria-label={t('comments.edit_label')} onclick={() => startEdit(comment)}>
+                            {t('comments.edit')}
+                          </button>
+                        {/if}
+                        {#if comment.may_delete}
+                          <button type="button" class="btn ghost" aria-label={t('comments.delete_label')} onclick={() => void remove(comment)}>
+                            {t('common.delete')}
+                          </button>
+                        {/if}
+                      </span>
                     {/if}
                   </div>
-                  <CommentText paragraphs={comment.paragraphs} />
+                  {#if editing === comment.id}
+                    <CommentField
+                      bind:this={editField}
+                      id="edit-{comment.id}"
+                      label={t('comments.edit_field_label')}
+                      placeholder={t('comments.placeholder')}
+                      action={t('common.save')}
+                      initial={comment.markdown.trimEnd()}
+                      onsend={text => edit(comment, text)}
+                      oncancel={() => (editing = null)}
+                    />
+                  {:else}
+                    <CommentText paragraphs={comment.paragraphs} />
+                  {/if}
                 {/if}
               </li>
             {/each}
@@ -337,7 +383,9 @@
     color: var(--color-agent);
   }
 
-  .head .btn {
+  .actions {
+    display: flex;
+    gap: var(--space-1);
     margin-left: auto;
   }
 

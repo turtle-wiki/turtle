@@ -325,6 +325,135 @@ async fn a_group_tied_to_the_provider_follows_the_groups_claim_at_each_sign_in_t
     assert!(server.logged().await.iter().any(|line| line.contains("holds no groups claim")));
 }
 
+/// Makes every sign-in through the provider this Turtle remembers `days`
+/// older, as if that long had passed. The server must be stopped.
+fn let_days_pass_since_the_sign_ins(server: &TestServer, days: i64) {
+    let db = rusqlite::Connection::open(server.data_dir().join("turtle.db")).unwrap();
+    db.execute("UPDATE provider_links SET last_sign_in_at = last_sign_in_at - ?1", [days * 24 * 60 * 60]).unwrap();
+}
+
+async fn post_form(server: &TestServer, path: &str, form: &str) -> http::Response {
+    http::request(server.addr(), "POST", path, &[("Content-Type", "application/x-www-form-urlencoded")], form).await
+}
+
+async fn mcp_ping(server: &TestServer, token: &str) -> http::Response {
+    let bearer = format!("Bearer {token}");
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json, text/event-stream"),
+        ("MCP-Protocol-Version", "2025-06-18"),
+        ("Authorization", bearer.as_str()),
+    ];
+    http::request(server.addr(), "POST", "/mcp", &headers, &json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" }).to_string()).await
+}
+
+#[tokio::test]
+async fn tokens_and_connected_apps_stop_without_a_recent_sign_in_through_the_provider_and_say_why() {
+    const CALLBACK: &str = "https://claude.ai/api/mcp/auth_callback";
+    // The worked example of RFC 7636, appendix B.
+    const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+    const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    const STOPPED: &str = "This Token is stopped, because the Member it acts for last signed in to Turtle with Example ID more than 30 days ago. It works again as soon as they sign in to Turtle with Example ID.";
+
+    let provider = FakeProvider::start().await;
+    let mut server = start(&provider.issuer, &[]).await;
+    let admin = server.sign_up().await;
+    admin.call("set_allowed_email_domains", json!({ "domains": ["example.org"] })).await;
+    let settings = admin.call("set_tokens_need_sign_in", json!({ "days": 30 })).await;
+    assert_eq!(settings["tokens_need_sign_in_days"], 30);
+    let area = admin.call("create_area", json!({ "name": "Engineering" })).await;
+    let area_id = area["id"].as_str().unwrap();
+    // The Workspace Admin never signed in through the provider.
+    let admins = admin.call("create_token", json!({ "name": "Admin script" })).await["value"].as_str().unwrap().to_string();
+
+    let grace = || Person::verified("subject-grace", "grace@example.org", "Grace Hopper");
+    let grace_cookie = session_of(&sign_in_through(&server, &provider, grace(), "/").await);
+    let grace_session = server.member_with_cookie(&grace_cookie);
+    let grace_id = grace_session.id().await;
+    admin.call("set_grant", json!({ "area_id": area_id, "holder": { "kind": "member", "member_id": grace_id }, "role": "read" })).await;
+    let token = grace_session.call("create_token", json!({ "name": "Notes" })).await["value"].as_str().unwrap().to_string();
+    // An app she connects through OAuth.
+    let registered =
+        http::request(server.addr(), "POST", "/oauth/register", &[("Content-Type", "application/json")], &json!({ "client_name": "Claude", "redirect_uris": [CALLBACK] }).to_string())
+            .await;
+    let registered: Value = serde_json::from_str(&registered.body).unwrap();
+    let client_id = registered["client_id"].as_str().unwrap();
+    let allowed = grace_session
+        .call(
+            "answer_connection_request",
+            json!({ "client_id": client_id, "redirect_uri": CALLBACK, "code_challenge": CHALLENGE, "code_challenge_method": "S256", "allow": true }),
+        )
+        .await;
+    let code = allowed["redirect_to"].as_str().unwrap().split_once("code=").unwrap().1.to_string();
+    let form = format!("grant_type=authorization_code&code={code}&client_id={client_id}&redirect_uri={}&code_verifier={VERIFIER}", encode(CALLBACK));
+    let issued: Value = serde_json::from_str(&post_form(&server, "/oauth/token", &form).await.body).unwrap();
+    let access_token = issued["access_token"].as_str().expect("the app is connected").to_string();
+    let refresh_form = format!("grant_type=refresh_token&refresh_token={}&client_id={client_id}", issued["refresh_token"].as_str().unwrap());
+
+    assert_eq!(token_reaches(&server, &token, area_id).await, 200);
+    assert_eq!(mcp_ping(&server, &access_token).await.status, 200);
+
+    server.stop().await;
+    let_days_pass_since_the_sign_ins(&server, 30);
+    server.restart().await;
+
+    // Through the HTTP API and MCP alike, a Token made by hand and the app's.
+    for stopped in [&token, &access_token] {
+        let bearer = format!("Bearer {stopped}");
+        let headers = [("Content-Type", "application/json"), ("Authorization", bearer.as_str())];
+        let refused = http::request(server.addr(), "POST", "/api/get_area", &headers, &json!({ "id": area_id }).to_string()).await;
+        assert_eq!(refused.status, 401, "{}", refused.body);
+        let body: Value = serde_json::from_str(&refused.body).unwrap();
+        assert_eq!(body["error"], json!({ "kind": "not_permitted", "message": STOPPED }));
+
+        let refused = mcp_ping(&server, stopped).await;
+        assert_eq!(refused.status, 401, "{}", refused.body);
+        assert!(refused.header("www-authenticate").unwrap().contains(r#"error="invalid_token""#), "{refused:?}");
+        let body: Value = serde_json::from_str(&refused.body).unwrap();
+        assert_eq!(body["error"]["message"], STOPPED);
+    }
+    // The app cannot renew its access, and is told the same.
+    let refused = post_form(&server, "/oauth/token", &refresh_form).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    let body: Value = serde_json::from_str(&refused.body).unwrap();
+    assert_eq!(body, json!({ "error": "unauthorized_client", "error_description": STOPPED }));
+    // Someone who never signed in through the provider is not concerned.
+    assert_eq!(token_reaches(&server, &admins, area_id).await, 200);
+
+    // She and the Workspace Admin see it; her session outlived the restart.
+    let grace_session = server.member_with_cookie(&grace_cookie);
+    let own = grace_session.call("list_tokens", json!({})).await;
+    assert!(own["tokens"].as_array().unwrap().iter().all(|token| token["stopped_since"].is_i64()), "{own}");
+    let admin = server.sign_in().await;
+    let all = admin.call("list_members_tokens", json!({})).await;
+    let stopped: Vec<(&str, bool)> = all["tokens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| (entry["token"]["name"].as_str().unwrap(), entry["token"]["stopped_since"].is_i64()))
+        .collect();
+    assert_eq!(stopped.len(), 3, "{all}");
+    assert!(stopped.contains(&("Admin script", false)) && stopped.contains(&("Notes", true)) && stopped.contains(&("Claude", true)), "{all}");
+
+    // Signing in through the provider brings everything back as it was.
+    sign_in_through(&server, &provider, grace(), "/").await;
+    assert_eq!(token_reaches(&server, &token, area_id).await, 200);
+    assert_eq!(mcp_ping(&server, &access_token).await.status, 200);
+    let renewed = post_form(&server, "/oauth/token", &refresh_form).await;
+    assert_eq!(renewed.status, 200, "the refusal used the refresh token up: {}", renewed.body);
+
+    // Without the provider's settings nothing stops, so the Workspace keeps its Agents.
+    server.stop().await;
+    let_days_pass_since_the_sign_ins(&server, 30);
+    server.restart().await;
+    assert_eq!(token_reaches(&server, &token, area_id).await, 401);
+    server.forget_env();
+    server.restart().await;
+    assert_eq!(token_reaches(&server, &token, area_id).await, 200);
+    server.stop().await;
+    assert!(server.logged().await.iter().any(|line| line.contains("Tokens are set to stop without a recent sign-in")));
+}
+
 #[tokio::test]
 async fn extra_scopes_are_asked_of_the_provider() {
     let provider = FakeProvider::start().await;

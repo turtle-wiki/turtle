@@ -26,8 +26,9 @@ pub const FRAME_AGENT_UPDATE: u8 = 3;
 /// whenever they change. They are not part of the content.
 pub const FRAME_TAGS: u8 = 4;
 /// Sent by the server, empty, whenever a Comment on the Page is written,
-/// deleted, or its Thread resolved or reopened, so editors fetch the
-/// Comments again. They are not part of the content.
+/// deleted, or its Thread resolved or reopened, or the passage of a Thread
+/// is found at new positions, so editors fetch the Comments again. They are
+/// not part of the content.
 pub const FRAME_COMMENTS: u8 = 5;
 /// What the Page is a Template for, as JSON: "area", "workspace", or null for
 /// a Page that is none. Sent by the server whenever it changes. It is not
@@ -63,7 +64,23 @@ pub struct OpenPage {
     /// The Agents that changed the Page, in the order they first did; each
     /// appears to the editors under a presence client of its own.
     agents: Mutex<Vec<Author>>,
+    /// The passages of the Page's Threads, followed through every change.
+    /// Taken after `state` and never while the database is held.
+    passages: Mutex<Following>,
 }
+
+/// The passages of an open Page's Threads as they are followed.
+#[derive(Default)]
+struct Following {
+    /// None until they are first asked for or the Page is first changed.
+    followed: Option<crate::passage::Followed>,
+    /// A Thread was started or deleted since they were read from the database.
+    stale: bool,
+}
+
+/// A Thread's passage in an open Page as it is now: the Thread, whether any
+/// of the passage's text is in the Page, and its two positions.
+pub type PassageNow = (String, bool, Vec<u8>, Vec<u8>);
 
 /// Presence clients of Agents are numbered from here. Editors pick 32-bit
 /// client ids, so these never collide with one.
@@ -166,6 +183,7 @@ impl Pages {
             state: Mutex::new(PageState::default()),
             recording: Mutex::new(()),
             agents: Mutex::new(Vec::new()),
+            passages: Mutex::new(Following::default()),
         });
         open.insert(id.to_string(), page.clone());
         Ok(page)
@@ -262,17 +280,80 @@ impl Pages {
     /// that: each fetches them as they may see them.
     pub fn comments_changed(&self, page_id: &str) {
         let Some(page) = self.open.lock().unwrap().get(page_id).cloned() else { return };
+        page.passages.lock().unwrap().stale = true;
         let _ = page.frames.send((FROM_TURTLE, vec![FRAME_COMMENTS]));
     }
 
     /// Applies a Member's update from an editor to an open Page. Passing it
-    /// on to the other editors is the caller's.
-    pub fn apply(&self, page: &OpenPage, update: &[u8], author: &Author) -> anyhow::Result<()> {
+    /// on to the other editors is the caller's. Says whether the passage of
+    /// a Thread was found at new positions: then the caller, once it passed
+    /// the update on, tells the editors with `passages_moved`, so none
+    /// fetches positions in a change it does not have yet.
+    pub fn apply(&self, page: &OpenPage, update: &[u8], author: &Author) -> anyhow::Result<bool> {
         let update = Update::decode_v1(update).context("unreadable update")?;
         let mut state = page.state.lock().unwrap();
+        let mut following = self.following(page, &mut state, false);
         page.doc.transact_mut().apply_update(update)?;
         self.changed(&mut state, author);
-        Ok(())
+        Ok(look_for_passages(page, &mut following))
+    }
+
+    /// Tells the editors of an open Page to fetch the Comments, and with
+    /// them the new positions of passages, again.
+    pub fn passages_moved(&self, page: &OpenPage) {
+        let _ = page.frames.send((FROM_TURTLE, vec![FRAME_COMMENTS]));
+    }
+
+    /// The passages of an open Page's Threads as they are now. Reads the
+    /// Threads from the database, so one started a moment ago is among them.
+    pub fn passages(&self, page: &OpenPage) -> Vec<PassageNow> {
+        let mut state = page.state.lock().unwrap();
+        let following = self.following(page, &mut state, true);
+        let Some(followed) = &following.followed else { return Vec::new() };
+        let now = |passage: &crate::passage::FollowedPassage| {
+            let (start, end) = passage.anchor.encode();
+            (passage.thread_id.clone(), passage.in_page, start, end)
+        };
+        followed.passages().iter().map(now).collect()
+    }
+
+    /// The Page's passages, followed from now on if they were not yet: to be
+    /// taken before the Page is changed, by a caller holding `page.state`,
+    /// so that what stands around each passage is seen before the change
+    /// that may lose its positions. `fresh` reads the Threads again even
+    /// when none is known to have been started or deleted. A passage found
+    /// at new positions as it is taken in is saved with the Page, and the
+    /// editors are told: they have the content those positions are in.
+    fn following<'p>(&self, page: &'p OpenPage, state: &mut PageState, fresh: bool) -> MutexGuard<'p, Following> {
+        let mut following = page.passages.lock().unwrap();
+        if fresh || following.stale || following.followed.is_none() {
+            let stored = self.stored_passages(&page.id);
+            // Also after a failure: not read again with every change, but
+            // when a Thread is next started or deleted or the Comments listed.
+            following.stale = false;
+            let followed = following.followed.get_or_insert_with(Default::default);
+            match stored {
+                Ok(stored) => {
+                    if followed.take_in(stored, &page.doc) {
+                        state.unsaved = true;
+                        self.passages_moved(page);
+                    }
+                }
+                Err(error) => eprintln!("reading the passages of Page {} failed: {error:#}", page.id),
+            }
+        }
+        following
+    }
+
+    /// The passages of a Page's Threads as stored.
+    fn stored_passages(&self, page_id: &str) -> rusqlite::Result<Vec<crate::passage::Stored>> {
+        let db = self.db.lock().unwrap();
+        let mut statement = db.prepare(
+            "SELECT id, quote, passage_start, passage_end FROM comment_threads
+             WHERE page_id = ?1 AND quote IS NOT NULL AND passage_start IS NOT NULL AND passage_end IS NOT NULL",
+        )?;
+        let rows = statement.query_map([page_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?;
+        rows.collect()
     }
 
     /// Makes the content of an open Page equal to the given blocks, changing
@@ -282,13 +363,17 @@ impl Pages {
     /// editor would; operations change them through `change_as_version`.
     #[cfg(test)]
     pub fn write(&self, page: &OpenPage, blocks: &[Block], author: &Author) -> bool {
-        let update = {
+        let (update, moved) = {
             let mut state = page.state.lock().unwrap();
+            let mut following = self.following(page, &mut state, false);
             let Some(update) = crate::ydoc::write(&page.doc, blocks) else { return false };
             self.changed(&mut state, author);
-            update
+            (update, look_for_passages(page, &mut following))
         };
         let _ = page.frames.send((FROM_TURTLE, frame(FRAME_UPDATE, &update)));
+        if moved {
+            self.passages_moved(page);
+        }
         true
     }
 
@@ -362,7 +447,7 @@ impl Pages {
         let _recording = page.recording.lock().unwrap();
         // Read, changed and read again in one step: an edit arriving meanwhile
         // is neither undone nor counted as this change.
-        let (before, taken, after, update) = {
+        let (before, taken, after, update, moved) = {
             let mut state = page.state.lock().unwrap();
             let blocks = crate::ydoc::read(&page.doc);
             let before = crate::markdown::to_markdown(&blocks);
@@ -370,10 +455,12 @@ impl Pages {
                 Ok(target) => target,
                 Err(refused) => return Ok(Err(refused)),
             };
+            let mut following = self.following(page, &mut state, false);
             let update = crate::ydoc::write(&page.doc, &target);
             state.unsaved |= update.is_some();
+            let moved = look_for_passages(page, &mut following);
             let after = crate::markdown::to_markdown(&crate::ydoc::read(&page.doc));
-            (before, state.unrecorded.take(), after, update)
+            (before, state.unrecorded.take(), after, update, moved)
         };
         // A Member's change is an ordinary update. An Agent's names the Agent;
         // the change stands even when the Agent cannot be named.
@@ -388,6 +475,9 @@ impl Pages {
                 None => frame(FRAME_UPDATE, &update),
             };
             let _ = page.frames.send((FROM_TURTLE, sent));
+        }
+        if moved {
+            self.passages_moved(page);
         }
         // Editors take the announcement as their cue to show the Agent among
         // those present and in the Page's last edit, so it comes once the
@@ -501,14 +591,38 @@ impl Pages {
         Ok(count)
     }
 
-    /// Writes an open Page's content, as it is now, to the database.
+    /// Writes an open Page's content, as it is now, to the database, and
+    /// with it the positions of the passages that were found again since:
+    /// they are positions in this content.
     fn store(&self, page: &OpenPage) -> anyhow::Result<()> {
-        let content = page.doc.transact().encode_state_as_update_v1(&StateVector::default());
-        self.db.lock().unwrap().execute(
-            "INSERT INTO pages (id, state) VALUES (?1, ?2)
-             ON CONFLICT (id) DO UPDATE SET state = excluded.state",
-            rusqlite::params![page.id, content],
-        )?;
+        // Read in one step: every change to the content is made while its
+        // passages are held, so these positions are in this content.
+        let (content, found_again) = {
+            let following = page.passages.lock().unwrap();
+            let content = page.doc.transact().encode_state_as_update_v1(&StateVector::default());
+            (content, following.followed.as_ref().map(|followed| followed.unsaved()).unwrap_or_default())
+        };
+        {
+            let mut db = self.db.lock().unwrap();
+            let transaction = db.transaction()?;
+            transaction.execute(
+                "INSERT INTO pages (id, state) VALUES (?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET state = excluded.state",
+                rusqlite::params![page.id, content],
+            )?;
+            for (thread_id, start, end) in &found_again {
+                transaction.execute(
+                    "UPDATE comment_threads SET passage_start = ?1, passage_end = ?2 WHERE id = ?3",
+                    rusqlite::params![start, end, thread_id],
+                )?;
+            }
+            transaction.commit()?;
+        }
+        if let Some(followed) = &mut page.passages.lock().unwrap().followed {
+            for (thread_id, start, end) in &found_again {
+                followed.saved(thread_id, start, end);
+            }
+        }
         Ok(())
     }
 
@@ -540,6 +654,13 @@ impl Pages {
             }
         })
     }
+}
+
+/// Looks for a Page's passages after a change to it, by a caller holding
+/// `page.state`. Says whether one was found at new positions, so that the
+/// editors are told once they were sent the change.
+fn look_for_passages(page: &OpenPage, following: &mut Following) -> bool {
+    following.followed.as_mut().is_some_and(|followed| followed.look(&page.doc))
 }
 
 /// Records the content as the Page's next Version, unless it is that of the

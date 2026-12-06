@@ -164,12 +164,12 @@ _Avoid_: Incoming link, inbound link, reverse link, referrer
 _German_: Rückverweis
 
 **Mention**:
-A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and on their start screen; one in a Page's content notifies nobody.
+A reference in a Page's content or in a Comment to a Member or Guest by their ID, shown with their current picture and name and leading to their Profile; an Agent cannot be mentioned. A Mention in a Comment reaches the person, by mail when Turtle sends mail and they have not turned the mails about Comments off, and on their start screen; one in a Page's content notifies nobody.
 _Avoid_: User tag, user badge, @-link
 _German_: Erwähnung
 
 **Comment**:
-Running text about a Page, written by anyone who can read it, a person or an Agent, and shown after the Page's content. A Comment is not content: it is in no Markdown, Version or Export of the Page, and nobody reading without an account sees it.
+Running text about a Page, written by anyone who can read it, a person or an Agent, and shown after the Page's content. A Comment is not content: it is in no Markdown, Version or Export of the Page, and nobody reading without an account sees it. Its author can change its text afterwards; it then shows that it was edited, and its earlier text is kept nowhere.
 _Avoid_: Remark, annotation, note
 _German_: Kommentar
 
@@ -196,7 +196,7 @@ _Avoid_: External user, collaborator, visitor
 _German_: Gast
 
 **Identity Provider**:
-The organisation's own sign-in service, such as Microsoft Entra ID, Google, Keycloak or Authentik, that people may sign in to Turtle through over OpenID Connect once whoever runs Turtle has set it up; a Workspace has at most one. It only answers who someone is: Turtle keeps its own accounts, sessions and Tokens, links an account to the provider's identifier for the person rather than to an email address, and lets someone new in only with an invitation or an address in an email domain a Workspace Admin allowed. A Workspace Admin can then turn off password sign-in for Members, so they sign in only through it, while Guests keep their passwords. A Demo offers none.
+The organisation's own sign-in service, such as Microsoft Entra ID, Google, Keycloak or Authentik, that people may sign in to Turtle through over OpenID Connect once whoever runs Turtle has set it up; a Workspace has at most one. It only answers who someone is: Turtle keeps its own accounts, sessions and Tokens, links an account to the provider's identifier for the person rather than to an email address, and lets someone new in only with an invitation or an address in an email domain a Workspace Admin allowed. A Workspace Admin can then turn off password sign-in for Members, so they sign in only through it, while Guests keep their passwords, and can make Members' Tokens need a recent sign-in through it. A Demo offers none.
 _Avoid_: SSO provider, IdP, login provider, identity server
 _German_: Identitätsanbieter
 
@@ -226,7 +226,7 @@ _Avoid_: Personal agent, delegate
 _German_: Agent im Auftrag einer Person
 
 **Token**:
-A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. In code, a Token made through OAuth is called a connection.
+A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
 _German_: Token
 

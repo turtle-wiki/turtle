@@ -67,6 +67,7 @@ fn table() -> Vec<Row> {
         ("sign_in", |_| json!({"email": "nobody@example.org", "password": "long enough password"}), [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED]),
         ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
         ("set_language", |_| json!({"language": "de"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        ("set_comment_mails", |_| json!({"comment_mails": false}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "accept_invitation",
@@ -220,6 +221,12 @@ fn table() -> Vec<Row> {
             |f| json!({"page_id": f.page_id, "comment_id": f.comment_id}),
             [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED],
         ),
+        // Grace wrote the Comment; no Role lets anyone else edit it.
+        (
+            "edit_comment",
+            |f| json!({"page_id": f.page_id, "comment_id": f.comment_id, "text": "Agreed, mostly."}),
+            [REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED, REFUSED],
+        ),
         ("list_waiting_threads", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         // "hello" in base64.
         ("attach_file", |f| json!({"page_id": f.page_id, "name": "a.txt", "content": "aGVsbG8="}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
@@ -289,6 +296,7 @@ fn table() -> Vec<Row> {
         ("set_allowed_email_domains", |_| json!({"domains": ["example.org"]}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Turning it off needs a session started through the Identity Provider; ops::identity_provider tests that.
         ("set_member_password_sign_in", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("set_tokens_need_sign_in", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
@@ -501,6 +509,8 @@ fn a_personal_area_answers_to_its_member_alone() {
             let addresses_it = [&fixture.area_id, &fixture.page_id, &fixture.folder_id, &fixture.trashed_id, &fixture.attachment_id].iter().any(|id| text.contains(id.as_str()));
             let expected = match (caller_is, addresses_it) {
                 ("its Member", true) if NEVER_IN_A_PERSONAL_AREA.contains(&name) => REFUSED,
+                // Its Member wrote the Comment, which is what lets them edit it, not their Role.
+                ("its Member", true) if name == "edit_comment" => OK,
                 ("its Member", true) => by_role[0],
                 ("its Member" | "another Member", false) => by_role[3],
                 ("Workspace Admin", false) => by_role[4],

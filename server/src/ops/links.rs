@@ -611,6 +611,30 @@ mod tests {
     }
 
     #[test]
+    fn editing_a_comment_moves_its_backlinks_to_the_pages_it_links_to_now() {
+        use crate::ops::comments::{edit_comment, EditedComment};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        let laptops = page(&core, &grace, &engineering, "Laptops");
+        let faq = page(&core, &grace, &engineering, "FAQ");
+        let asked = comment(&core, &grace, &faq, None, &format!("Does [x](turtle:{setup}) cover this?"));
+        assert_eq!(marked_backlinks(&core, &grace, &setup), ["FAQ (Comment)"]);
+        let edit = |text: String| {
+            let input = EditedComment { page_id: faq.clone(), comment_id: asked.comments[0].id.clone(), text };
+            edit_comment(&core, &grace, input).unwrap();
+        };
+
+        edit(format!("Does [x](turtle:{laptops}) cover this?"));
+        assert!(marked_backlinks(&core, &grace, &setup).is_empty());
+        assert_eq!(marked_backlinks(&core, &grace, &laptops), ["FAQ (Comment)"]);
+
+        edit("Does anything cover this?".into());
+        assert!(marked_backlinks(&core, &grace, &laptops).is_empty());
+    }
+
+    #[test]
     fn a_page_linking_in_its_content_and_in_a_comment_is_listed_once_and_not_as_in_a_comment() {
         let core = fresh();
         let grace = member(&core, "Grace", false);

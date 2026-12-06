@@ -117,17 +117,22 @@ async fn attachments_search_and_the_pdf_reach_exactly_what_the_link_shows() {
     // The link opens nothing outside its own addresses.
     assert_eq!(get(&server, &format!("/api/attachments/{}", h.inside), None).await.status, 401);
 
-    // The search index takes in changes within a second or two. Waiting for
-    // Install's content, written last, waits for every change before it too:
-    // its title is found from the start, while Salaries may still be indexed
-    // under the Grants it had before its Folder got Grants of its own.
-    for _ in 0..50 {
-        let found = get(&server, &format!("{link}/search?q=binary"), None).await.body;
+    // What the link shows does not wait for the search index, which may
+    // still hold Salaries under the Grants it had before its Folder got
+    // Grants of its own.
+    let early = get(&server, &format!("{link}/search?q=salaries"), None).await;
+    assert!(!early.body.contains(&h.salaries), "{}", early.body);
+    // The index takes in new content within a second or two, and longer on
+    // a busy machine.
+    let mut found = String::new();
+    for _ in 0..600 {
+        found = get(&server, &format!("{link}/search?q=binary"), None).await.body;
         if found.contains(&format!("{link}/p/{}", h.install)) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
+    assert!(found.contains(&format!("href=\"{link}/p/{}\"", h.install)), "Install's content never reached the index: {found}");
     let found = get(&server, &format!("{link}/search?q=install"), None).await.body;
     assert!(found.contains(&format!("href=\"{link}/p/{}\"", h.install)), "{found}");
     let none = get(&server, &format!("{link}/search?q=salaries"), None).await;

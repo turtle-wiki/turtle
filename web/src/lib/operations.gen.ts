@@ -119,12 +119,17 @@ standalone Agent. None once it is deleted or its author was removed. */
   author?: Author | null
   /** Deleted while replies follow it: it has neither text nor author. */
   deleted: boolean
+  /** When its author last changed its text, in seconds since the Unix
+epoch; none for a Comment that reads as it was written. */
+  edited_at?: number | null
   id: string
   /** The text as Markdown, each Page link with the title the caller may
 see and each Mention with the person's current name. */
   markdown: string
   /** Whether the caller may delete it. */
   may_delete: boolean
+  /** Whether the caller may edit it: only its author may. */
+  may_edit: boolean
   /** The same text in paragraphs of pieces, for showing it. */
   paragraphs: (Piece[])[]
   /** Seconds since the Unix epoch. */
@@ -938,6 +943,10 @@ specific query then finds what is missing. */
 export type Session = {
   /** The standalone Agent calling through one of its Tokens, if it is one. */
   agent?: CallingAgent | null
+  /** Whether Turtle mails the signed-in Member or Guest about Comments,
+when it sends mail: `set_comment_mails` changes it. Null for anyone
+else, such as a standalone Agent or someone not signed in. */
+  comment_mails?: boolean | null
   /** Present when this Turtle is a Demo, which is reset from time to time. */
   demo?: Demo | null
   /** The Identity Provider people may sign in through, when one is set up. */
@@ -1025,6 +1034,11 @@ Provider this is always true, whatever was set before. */
   /** Whether the caller's own session was started through the provider,
 which turning password sign-in for Members off requires. */
   signed_in_through_provider: boolean
+  /** After how many days without a sign-in through the provider a
+Member's Tokens and connected apps stop, until they next sign in
+through it. Absent while they never stop, which is also so without
+an Identity Provider, whatever was set before. */
+  tokens_need_sign_in_days?: number | null
 }
 
 export type SingleUseLink = {
@@ -1099,6 +1113,11 @@ owner by hand. Its value was never shown to anyone. */
   last_used_at?: number | null
   name: string
   read_only: boolean
+  /** Since when it is stopped, in seconds since the Unix epoch, because
+its Member has not signed in through the Identity Provider for as
+long as the Workspace allows. It is not revoked: it works again once
+they sign in through the provider. Absent while it works. */
+  stopped_since?: number | null
 }
 
 export type TooLarge = {
@@ -1264,6 +1283,14 @@ export type Operations = {
     }
     output: Session
   }
+  /** Sets whether Turtle mails the caller, a Member or Guest, about Comments: when one mentions them, and when someone replies in a Thread they wrote in. On until turned off. The Threads waiting for them are listed on their start screen either way, and other mail, such as an invitation or a password reset link, is not affected. */
+  set_comment_mails: {
+    input: {
+      /** True to be mailed about Comments, false for no such mail. */
+      comment_mails: boolean
+    }
+    output: Session
+  }
   /** Creates a standalone Agent: a non-human participant with its own name and Tokens, which Area Admins give Roles like a Member. A Grant to all Members does not include it. Only for a Workspace Admin. */
   create_agent: {
     input: {
@@ -1423,6 +1450,16 @@ nobody in without an invitation. */
     input: {
       /** Whether Members may sign in with a password. */
       on: boolean
+    }
+    output: SignInSettings
+  }
+  /** Sets after how many days without a sign-in through the Identity Provider a Member's Tokens and connected apps stop, so that someone the provider disabled loses them; without a number, they never stop. They work again once the Member signs in through the provider. Guests, Members who never signed in through the provider and standalone Agents are not affected. Only for a Workspace Admin. */
+  set_tokens_need_sign_in: {
+    input: {
+      /** After how many days without a sign-in through the Identity Provider
+a Member's Tokens and connected apps stop, from 1 to 3650. Absent
+lets them work however long ago the Member signed in. */
+      days?: number | null
     }
     output: SignInSettings
   }
@@ -1889,13 +1926,25 @@ code blocks, images or Attachments. At most 10000 characters. */
     }
     output: Thread
   }
-  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. A Comment cannot be edited. */
+  /** Deletes a Comment. Its author can, and anyone with the Admin Role on the Page. A Comment that replies follow leaves a line saying it was deleted, so they keep their place; a Thread with nothing left is gone. */
   delete_comment: {
     input: {
       comment_id: string
       page_id: string
     }
     output: null
+  }
+  /** Changes the text of a Comment. Only its author can. The Comment keeps its place and when it was written, and shows that it was edited; its earlier text is not kept. A resolved Thread stays resolved. A person the Comment mentions only now is mailed as for a new Comment when Turtle sends mail, and finds the Thread on their start screen unless it is resolved or they wrote in it after the Comment; nobody else is told again, and a Thread no longer waits for someone whose Mention is gone. */
+  edit_comment: {
+    input: {
+      comment_id: string
+      page_id: string
+      /** The text the Comment holds from now on, in place of all it held:
+running text as Markdown, as `add_comment` takes it. At most 10000
+characters. */
+      text: string
+    }
+    output: Thread
   }
   /** Lists the open Threads that wait for the caller, the one most recently written in first: those where a Comment mentions them, and those where someone wrote after them. A Thread about a passage gives the text it quoted, a long one in part. A Thread leaves the list once it is resolved or the caller replies. Only on Pages the caller can read. */
   list_waiting_threads: {
@@ -2469,6 +2518,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   sign_in: { browser_only: true, changes: true },
   sign_out: { browser_only: true, changes: true },
   set_language: { browser_only: false, changes: true },
+  set_comment_mails: { browser_only: false, changes: true },
   create_agent: { browser_only: false, changes: true },
   list_agents: { browser_only: false, changes: false },
   rename_agent: { browser_only: false, changes: true },
@@ -2490,6 +2540,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   get_sign_in_settings: { browser_only: false, changes: false },
   set_allowed_email_domains: { browser_only: false, changes: true },
   set_member_password_sign_in: { browser_only: false, changes: true },
+  set_tokens_need_sign_in: { browser_only: false, changes: true },
   get_profile: { browser_only: false, changes: false },
   list_profiles: { browser_only: false, changes: false },
   get_mentioned_people: { browser_only: false, changes: false },
@@ -2543,6 +2594,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   resolve_thread: { browser_only: false, changes: true },
   reopen_thread: { browser_only: false, changes: true },
   delete_comment: { browser_only: false, changes: true },
+  edit_comment: { browser_only: false, changes: true },
   list_waiting_threads: { browser_only: false, changes: false },
   list_versions: { browser_only: false, changes: true },
   get_version: { browser_only: false, changes: true },

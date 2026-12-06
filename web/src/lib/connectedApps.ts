@@ -34,6 +34,7 @@ export function access(token: TokenSummary, now: number, everywhere: MessageKey 
     const time = exactTime(token.expires_at)
     parts.push(token.expires_at < now ? t('connected_apps.expired', { time }) : t('connected_apps.until', { time }))
   }
+  if (token.stopped_since) parts.push(t('connected_apps.stopped', { time: exactTime(token.stopped_since) }))
   return parts.join(' · ')
 }
 

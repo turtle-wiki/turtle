@@ -26,6 +26,11 @@ test('a Token with an expiry says until when it works, or that it expired', () =
   expect(access(entry({ expires_at: NOW - 1 }), NOW)).toMatch(/^Read and write · All your Areas · Expired /)
 })
 
+test('a Token stopped for want of a recent sign-in through the Identity Provider says since when', () => {
+  expect(access(entry({ stopped_since: NOW - 3600 }), NOW)).toMatch(/^Read and write · All your Areas · Stopped /)
+  expect(access(entry({ stopped_since: null }), NOW)).toBe('Read and write · All your Areas')
+})
+
 test("a Member's app reaching every Area reaches all of the Member's, as a Workspace Admin reads it", () => {
   expect(access(entry({}), NOW, 'all_connected_apps_screen.all_their_areas')).toBe('Read and write · All their Areas')
 })

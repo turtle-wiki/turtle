@@ -524,6 +524,25 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE comment_threads ADD COLUMN quote TEXT;
      ALTER TABLE comment_threads ADD COLUMN passage_start BLOB;
      ALTER TABLE comment_threads ADD COLUMN passage_end BLOB;",
+    // When its author last changed a Comment's text; none for one that
+    // reads as it was written. The earlier text is kept nowhere.
+    "ALTER TABLE comments ADD COLUMN edited_at INTEGER;",
+    // Whether Turtle mails a Member or Guest about Comments: on for
+    // everyone, also for accounts that exist, until they turn it off.
+    "ALTER TABLE members ADD COLUMN comment_mails INTEGER NOT NULL DEFAULT 1;",
+    // Tokens that need a recent sign-in (#179): after how many days without
+    // a sign-in through the Identity Provider a Member's Tokens stop, NULL
+    // while the Workspace has not set it, and when each linked account last
+    // signed in through the provider. A link made before this starts from
+    // the newest session its person started through the provider, else from
+    // when it was made, so that setting the days does not stop everyone at
+    // once.
+    "ALTER TABLE workspace_settings ADD COLUMN tokens_need_sign_in_days INTEGER;
+     ALTER TABLE provider_links ADD COLUMN last_sign_in_at INTEGER NOT NULL DEFAULT 0;
+     UPDATE provider_links SET last_sign_in_at = COALESCE(
+         (SELECT MAX(sessions.created_at) FROM sessions
+          WHERE sessions.member_id = provider_links.member_id AND sessions.through_provider),
+         linked_at);",
     // The Template a new Page of the Area starts from in the web app, chosen
     // by an Admin of the Area; NULL for an empty Page, as every Area had
     // before. It holds only while that Page is a Template offered in the
@@ -537,6 +556,11 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
+    // Turtle holds two connections, one for operations and one for the open
+    // Pages. A transaction that reads before it writes fails at once, without
+    // waiting, when the other connection wrote in between; one that takes
+    // its turn to write as it begins waits for the other instead.
+    db.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
 
     let applied: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let applied = applied as usize;
@@ -579,6 +603,28 @@ mod tests {
         assert_eq!(path, data_dir.join("turtle.db"));
         assert!(path.is_file());
         add_member(&db).expect("the schema is in place");
+    }
+
+    #[test]
+    fn a_transaction_that_reads_first_still_writes_when_the_other_connection_wrote_meanwhile() {
+        // Turtle holds two connections: one for operations, one for the open Pages.
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let mut operations = open(&path).unwrap();
+        let open_pages = open(&path).unwrap();
+
+        let transaction = operations.transaction().unwrap();
+        let members: i64 = transaction.query_row("SELECT COUNT(*) FROM members", [], |row| row.get(0)).unwrap();
+        assert_eq!(members, 0);
+        let saving = std::thread::spawn(move || {
+            open_pages.execute("INSERT INTO pages (id, state) VALUES ('p1', x'00')", [])
+        });
+        // Long enough for the other connection to have written, if it can.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        add_member(&transaction).expect("the write of a transaction that began by reading");
+        transaction.commit().unwrap();
+
+        saving.join().unwrap().expect("the other connection waits its turn");
     }
 
     #[test]
@@ -743,6 +789,49 @@ mod tests {
         assert_eq!(templates, 0);
         let title: String = db.query_row("SELECT title FROM nodes WHERE id = 'p1'", [], |row| row.get(0)).unwrap();
         assert_eq!(title, "Runbook");
+    }
+
+    #[test]
+    fn a_link_to_the_provider_starts_from_its_persons_newest_session_through_it_else_from_when_it_was_made() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        {
+            // As the database was before Tokens could need a recent sign-in.
+            // Found by what it adds, for a later migration may be added
+            // behind it.
+            let old = Connection::open(&path).unwrap();
+            let before = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN last_sign_in_at "))
+                .expect("the migration that brings the time of the last sign-in");
+            for migration in &MIGRATIONS[..before] {
+                old.execute_batch(migration).unwrap();
+            }
+            old.pragma_update(None, "user_version", before as i64).unwrap();
+            old.execute_batch(
+                "INSERT INTO members (id, email, name, password_hash, workspace_admin, created_at) VALUES
+                     ('m1', 'ada@example.org', 'Ada', '', 1, 0),
+                     ('m2', 'grace@example.org', 'Grace', '', 0, 0);
+                 INSERT INTO provider_links (issuer, subject, member_id, linked_at) VALUES
+                     ('https://id.example.org', 's1', 'm1', 100),
+                     ('https://id.example.org', 's2', 'm2', 200);
+                 INSERT INTO sessions (id, member_id, created_at, expires_at, through_provider) VALUES
+                     ('older', 'm1', 300, 900, 1),
+                     ('newest through the provider', 'm1', 400, 900, 1),
+                     ('with a password', 'm1', 500, 900, 0),
+                     ('with a password too', 'm2', 600, 900, 0);",
+            )
+            .unwrap();
+        }
+
+        let db = open(&path).unwrap();
+
+        let mut statement = db.prepare("SELECT member_id, last_sign_in_at FROM provider_links ORDER BY member_id").unwrap();
+        let starts: Vec<(String, i64)> =
+            statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap().collect::<Result<_, _>>().unwrap();
+        assert_eq!(starts, [("m1".to_string(), 400), ("m2".to_string(), 200)]);
+        let days: Option<i64> = db.query_row("SELECT tokens_need_sign_in_days FROM workspace_settings", [], |row| row.get(0)).unwrap();
+        assert_eq!(days, None, "nothing is set, so nothing changes");
     }
 
     #[test]

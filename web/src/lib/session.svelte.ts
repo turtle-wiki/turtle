@@ -11,6 +11,7 @@ let isPublic = $state(false)
 let identityProvider = $state.raw<OfferedProvider | null>(null)
 let release = $state.raw<Release | null>(null)
 let limits = $state.raw<Limits | null>(null)
+let commentMails = $state(true)
 
 /** Who is signed in, and whether the installation still needs its first account. */
 export const session = {
@@ -51,6 +52,10 @@ export const session = {
   get limits() {
     return limits
   },
+  /** Whether Turtle mails the signed-in Member about Comments, when it sends mail. */
+  get commentMails() {
+    return commentMails
+  },
   /** Asks the server. Called once on start; the operations below keep it current afterwards. */
   async load() {
     const current = await call('get_session', {})
@@ -62,6 +67,7 @@ export const session = {
     identityProvider = current.identity_provider ?? null
     release = current.release ?? null
     limits = current.limits ?? null
+    commentMails = current.comment_mails ?? true
     setAccountLanguage(current.language)
     loaded = true
   },
@@ -73,6 +79,7 @@ export const session = {
     void call('get_session', {}).then(current => {
       release = current.release ?? null
       limits = current.limits ?? null
+      commentMails = current.comment_mails ?? true
       setAccountLanguage(current.language)
     })
   },
@@ -81,6 +88,7 @@ export const session = {
     member = null
     release = null
     limits = null
+    commentMails = true
     setAccountLanguage(null)
   },
   /**
@@ -93,5 +101,10 @@ export const session = {
     const current = await call('set_language', { language: choice })
     if (choice === null) chooseBrowserLanguage(null)
     setAccountLanguage(current.language)
+  },
+  /** Chooses on the account whether Turtle mails the Member about Comments. */
+  async chooseCommentMails(on: boolean) {
+    const current = await call('set_comment_mails', { comment_mails: on })
+    commentMails = current.comment_mails ?? on
   },
 }

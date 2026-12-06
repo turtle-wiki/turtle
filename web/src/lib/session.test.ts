@@ -19,3 +19,13 @@ test('"Same as browser" on the account also forgets a language chosen in this br
   expect(call).toHaveBeenCalledWith('set_language', { language: null })
   expect(language.browser).toBeNull()
 })
+
+test('turning the mails about Comments off is kept as the server answers', async () => {
+  expect(session.commentMails).toBe(true)
+  call.mockResolvedValueOnce({ comment_mails: false })
+
+  await session.chooseCommentMails(false)
+
+  expect(call).toHaveBeenCalledWith('set_comment_mails', { comment_mails: false })
+  expect(session.commentMails).toBe(false)
+})
