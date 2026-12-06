@@ -105,6 +105,7 @@
   "error.no_such_thread_page": "Diese Unterhaltung gibt es auf dieser Seite nicht.",
   "error.no_ttf_otf_font_file_choose": "Dies ist keine TTF- oder OTF-Schriftdatei. Eine TTF- oder OTF-Datei wählen.",
   "error.only_admin_area_break_restore_inheritance": "Nur ein Admin des Bereichs kann die Vererbung seiner Seiten und Ordner unterbrechen oder wiederherstellen.",
+  "error.only_admin_area_choose_default_template": "Nur ein Admin dieses Bereichs kann die Vorlage wählen, aus der seine neuen Seiten beginnen.",
   "error.only_admin_area_delete": "Nur ein Admin dieses Bereichs kann ihn löschen.",
   "error.only_admin_area_manage_who_has": "Nur ein Admin dieses Bereichs kann verwalten, wer Zugriff darauf hat.",
   "error.only_admin_area_rename": "Nur ein Admin dieses Bereichs kann ihn umbenennen.",

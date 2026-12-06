@@ -3,12 +3,14 @@
   import { t } from '../lib/i18n.svelte'
   import { OperationError } from '../lib/ops'
   import type { OfferedTemplate } from '../lib/operations.gen'
-  import { groupTemplates } from '../lib/templates'
+  import { startsFrom } from '../lib/templates'
+  import TemplateSelect from './TemplateSelect.svelte'
 
   /**
    * A small dialog that asks for one name and acts on it: a new Area, Page or
    * Folder, or a new name for one. For a new Page it also offers what to start
-   * from, an empty Page or one of the Templates, when there are any.
+   * from, an empty Page or one of the Templates, when there are any: the
+   * Area's default Template unless the person picks something else.
    */
   const {
     label,
@@ -31,17 +33,16 @@
   let templates = $state.raw<OfferedTemplate[]>([])
   /** The ID of the Template to start from; empty for an empty Page. */
   let templateId = $state('')
-  const grouped = $derived(groupTemplates(templates))
 
   /**
    * Opens the dialog. A name given here is filled in and selected, so typing
-   * replaces it. `offered` are the Templates to choose from; with none, only
-   * the name is asked for.
+   * replaces it. `offered` are the Templates to choose from, the Area's
+   * default chosen to begin with; with none, only the name is asked for.
    */
   export async function open(initial = '', offered: OfferedTemplate[] = []) {
     name = initial
     templates = offered
-    templateId = ''
+    templateId = startsFrom(offered)
     error = null
     dialog.showModal()
     // The name reaches the field once Svelte has updated it.
@@ -74,23 +75,7 @@
     {#if templates.length}
       <label>
         <span>{t('templates.start_from')}</span>
-        <select class="input" bind:value={templateId}>
-          <option value="">{t('templates.empty_page')}</option>
-          {#if grouped.area.length}
-            <optgroup label={t('templates.of_area')}>
-              {#each grouped.area as template (template.id)}
-                <option value={template.id}>{template.title}</option>
-              {/each}
-            </optgroup>
-          {/if}
-          {#if grouped.workspace.length}
-            <optgroup label={t('templates.of_workspace')}>
-              {#each grouped.workspace as template (template.id)}
-                <option value={template.id}>{t('templates.option_in_area', { title: template.title, area: template.area_name })}</option>
-              {/each}
-            </optgroup>
-          {/if}
-        </select>
+        <TemplateSelect {templates} bind:value={templateId} />
       </label>
     {/if}
     {#if error}
@@ -111,14 +96,12 @@
     font-weight: var(--weight-medium);
   }
 
-  input,
-  select {
+  input {
     height: var(--space-8);
     font-size: var(--text-base);
   }
 
-  input:focus,
-  select:focus {
+  input:focus {
     outline: none;
     border-color: var(--color-focus);
     box-shadow: 0 0 0 var(--ring) var(--color-focus-soft);

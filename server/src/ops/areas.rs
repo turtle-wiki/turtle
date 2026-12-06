@@ -47,6 +47,13 @@ pub struct Area {
     /// their own Grants. Its tree then holds those alone, at its top; their
     /// Role on the Area is Read, and each entry of the tree says theirs there.
     pub partial: bool,
+    /// The ID of the Template a new Page of the Area starts from in the web
+    /// app, unless whoever creates it picks an empty Page or another
+    /// Template; set_default_template chooses it. Null when none is chosen,
+    /// or while the one chosen is not a Template list_templates offers the
+    /// caller here. create_page does not start from it by itself: give it
+    /// there as `template_id`.
+    pub default_template_id: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -115,6 +122,7 @@ pub fn create_area(core: &Core, principal: &Principal, input: NewArea) -> OpResu
         role: Role::Admin,
         personal: false,
         partial: false,
+        default_template_id: None,
     }
     .into())
 }
@@ -204,6 +212,7 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
         role,
         personal,
         partial,
+        default_template_id: super::templates::default_in(db, principal, id)?,
     })
 }
 
@@ -263,7 +272,8 @@ pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Ar
     for row in rows {
         let (id, name, root_id, personal) = row?;
         if let Some((role, partial)) = reach(&db, principal, &id, &root_id)? {
-            areas.push(Area { id, name, role, personal, partial });
+            let default_template_id = super::templates::default_in(&db, principal, &id)?;
+            areas.push(Area { id, name, role, personal, partial, default_template_id });
         }
     }
     Ok(AreaList { areas }.into())
@@ -513,7 +523,7 @@ mod tests {
         let personal = personal_area(&core, &grace);
 
         let seen = get_area(&core, &grace, AreaId { id: personal.clone() }).unwrap().output;
-        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false });
+        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false, default_template_id: None });
         for other in [&linus, &ada] {
             assert_eq!(listed(&core, other), [("Personal".into(), true, Role::Admin)], "{other:?}");
             let hidden = get_area(&core, other, AreaId { id: personal.clone() }).unwrap_err();
