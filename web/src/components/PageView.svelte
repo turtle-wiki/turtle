@@ -573,6 +573,11 @@
       padding: var(--space-1) var(--space-4);
     }
 
+    /* With the bar gone, the find bar and the toolbar hold at the very top. */
+    .tools {
+      top: 0;
+    }
+
     .columns {
       padding: var(--space-6) var(--space-4) 0;
     }
