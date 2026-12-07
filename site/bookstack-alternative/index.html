@@ -99,7 +99,7 @@
       <div class="col prose">
 <h2 id="short-answer">Short answer: is Turtle a good BookStack alternative?</h2>
         <p>Yes, if your team writes pages together, wants a structure without fixed levels, or wants AI agents such as Claude to work in the wiki.</p>
-        <p>Not yet, if you need SAML or LDAP login, or comments. BookStack has them. Turtle plans comments for version 0.6, and its data format and API can change until 1.0. Page and folder permissions came with 0.4, groups and OIDC sign-in with 0.5.</p>
+        <p>Not yet, if you need SAML or LDAP login. BookStack has them. Turtle's data format and API can change until 1.0. Page and folder permissions came with 0.4, groups and OIDC sign-in with 0.5, comments and templates with 0.6.</p>
         <dl class="facts">
           <div><dt>Licence</dt><dd>AGPL-3.0, no paid edition</dd></div>
           <div><dt>Hosting</dt><dd>Self-hosted, one binary or Docker</dd></div>
@@ -118,7 +118,7 @@
               <tr><td>Editing together</td><td>Live co-editing, autosave</td><td>Warning when someone else is editing</td></tr>
               <tr><td>SSO</td><td>OIDC since 0.5</td><td>OIDC, SAML 2.0, LDAP, MFA</td></tr>
               <tr><td>Permissions</td><td>Roles per area, page and folder (since 0.4)</td><td>Roles plus overrides per shelf, book, chapter, page</td></tr>
-              <tr><td>Comments</td><td>Planned for 0.6</td><td>Threads, inline comments, mentions</td></tr>
+              <tr><td>Comments</td><td>Since 0.6: threads, inline comments, mentions</td><td>Threads, inline comments, mentions</td></tr>
               <tr><td>AI agents and API</td><td>Built-in MCP server, HTTP API</td><td>REST API, community MCP servers</td></tr>
               <tr><td>Import</td><td>Markdown, Confluence spaces</td><td>BookStack ZIP. No Confluence importer</td></tr>
             </tbody>
@@ -158,8 +158,7 @@
         <ul>
           <li>You need single sign-on through SAML 2.0 or LDAP, or MFA enforced per role.</li>
           <li>You need permissions on individual books, chapters or pages.</li>
-          <li>Your reviews depend on comments, inline comments and mentions.</li>
-          <li>You want page templates, drawings and a long release history.</li>
+          <li>You want drawings and a long release history.</li>
           <li>You prefer the MIT licence.</li>
         </ul>
 

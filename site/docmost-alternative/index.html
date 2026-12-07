@@ -98,7 +98,7 @@
             <div class="col prose">
         <h2 id="short-answer">Short answer: is Turtle a good Docmost alternative?</h2>
         <p>Yes, if you want an open source wiki without an enterprise edition. In Docmost, AI, MCP, SSO, API keys, page-level permissions and the Confluence importer need a Business or Enterprise licence. In Turtle there is nothing to unlock.</p>
-        <p>No, if you need comments, diagrams, SAML or LDAP today. Docmost has them, and Turtle is still before 1.0.</p>
+        <p>No, if you need diagrams, SAML or LDAP today. Docmost has them, and Turtle is still before 1.0. Comments came to Turtle with 0.6.</p>
 
         <dl class="facts">
           <div><dt>Licence</dt><dd>Turtle is AGPL-3.0 with no paid edition and no CLA. Docmost core is AGPL-3.0, with enterprise code under a separate commercial licence.</dd></div>
@@ -115,7 +115,7 @@
               <tr><td>Paid edition</td><td>None</td><td>Business and Enterprise (licence key)</td></tr>
               <tr><td>Services to run</td><td>One binary, SQLite, data folder</td><td>App, PostgreSQL, Redis</td></tr>
               <tr><td>Real-time editing</td><td>Yes</td><td>Yes</td></tr>
-              <tr><td>Comments</td><td>Planned (0.6)</td><td>Yes, with resolve</td></tr>
+              <tr><td>Comments</td><td>Since 0.6, on a page or a passage, with resolve</td><td>Yes, with resolve</td></tr>
               <tr><td>Diagrams (Draw.io, Excalidraw, Mermaid)</td><td>No, Markdown only</td><td>Yes</td></tr>
               <tr><td>Groups and page-level permissions</td><td>Page permissions since 0.4, groups since 0.5</td><td>Groups yes. Page permissions in paid editions</td></tr>
               <tr><td>SSO (SAML, OIDC, LDAP)</td><td>OIDC since 0.5, no SAML or LDAP</td><td>Paid editions</td></tr>
@@ -145,17 +145,17 @@
         </figure>
 
         <h2 id="moving-from-docmost-to-turtle">Moving from Docmost to Turtle</h2>
-        <p>Docmost exports Markdown and HTML. Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a> into an area. Diagrams and comments have no counterpart in Turtle today. If you are coming from Confluence instead, see <a href="/guides/migrate-from-confluence">how to migrate from Confluence</a>.</p>
+        <p>Docmost exports Markdown and HTML. Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a> into an area. Diagrams have no counterpart in Turtle. If you are coming from Confluence instead, see <a href="/guides/migrate-from-confluence">how to migrate from Confluence</a>.</p>
 
         <h3>When Docmost is the better choice</h3>
-        <p>Choose Docmost if your team lives in comments, draws diagrams inside pages, or needs SAML or LDAP sign-in now. Its paid editions add databases (Bases), templates and integrations such as Jira and Microsoft 365. If you need SSO, SCIM or audit logs and can pay for a licence, Docmost covers that today. It is the more mature product with a larger community. Turtle is in an early phase, and its data format and API may change between releases until 1.0.</p>
+        <p>Choose Docmost if your team draws diagrams inside pages or needs SAML or LDAP sign-in now. Its paid editions add databases (Bases), templates and integrations such as Jira and Microsoft 365. If you need SSO, SCIM or audit logs and can pay for a licence, Docmost covers that today. It is the more mature product with a larger community. Turtle is in an early phase, and its data format and API may change between releases until 1.0.</p>
 
         <h2 id="turtle-vs-docmost-answered">Turtle vs Docmost, answered</h2>
         <h3>Is Docmost fully open source?</h3>
         <p>The core is AGPL-3.0. Enterprise code is under a separate commercial licence and needs a licence key. Turtle has no such split.</p>
 
         <h3>Does Turtle have comments and diagrams like Docmost?</h3>
-        <p>Not yet. Comments are planned for 0.6. Diagrams are not planned, because Turtle only keeps content that fits in Markdown.</p>
+        <p>Comments, yes: since 0.6, on a whole page or on a passage, with replies, mentions and resolve. Diagrams are not planned, because Turtle only keeps content that fits in Markdown.</p>
 
         <h3>Can I use MCP with Docmost for free?</h3>
         <p>No. Docmost's MCP page says a Business or Enterprise licence is required. In Turtle, MCP is built in for every member at no cost.</p>
