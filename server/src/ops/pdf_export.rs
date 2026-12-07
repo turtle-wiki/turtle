@@ -17,7 +17,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "export_pdf",
-            "Exports an Area, or the Subtree of one of its Pages or Folders, as one PDF, returned in base64: a cover, a table of contents, then each Page as a chapter in tree order, with Folders as groups. Pages the caller cannot read are left out. It looks as the chosen PDF Style says, or the default one. Needs the Read Role.",
+            "Exports an Area, or the Subtree of one of its Pages or Folders, as one PDF, returned in base64: a cover, a table of contents, then each Page as a chapter in tree order, with Folders as groups. Pages the caller cannot read are left out. With `include_subpages: false`, a Page is exported alone, without what is beneath it. It looks as the chosen PDF Style says, or the default one. Needs the Read Role.",
             export_pdf,
         )
         .changes = false;
@@ -35,6 +35,12 @@ pub struct ToExportPdf {
     /// The PDF Style to make it with, as `list_pdf_styles` names it; the default one if absent.
     #[serde(default)]
     pub pdf_style_id: Option<String>,
+    /// Whether the Pages and Folders beneath a Page come along; `true` if absent.
+    /// With `false` and an `entry_id` of a Page, the PDF holds that Page alone,
+    /// and links to what is beneath it lead to Turtle. Ignored for a Folder or an Area,
+    /// which are always exported whole.
+    #[serde(default)]
+    pub include_subpages: Option<bool>,
 }
 
 /// A PDF.
@@ -53,7 +59,10 @@ pub fn export_pdf(core: &Core, principal: &Principal, input: ToExportPdf) -> OpR
     // it was at one moment; the content is read afterwards, as each Page is now.
     let (name, entries, look, fonts, logo) = {
         let db = core.db();
-        let (name, entries) = readable_subtree(&db, principal, &input.area_id, input.entry_id.as_deref())?;
+        let (name, mut entries) = readable_subtree(&db, principal, &input.area_id, input.entry_id.as_deref())?;
+        if input.entry_id.is_some() && input.include_subpages == Some(false) {
+            entries.iter_mut().filter(|top| top.kind == Kind::Page).for_each(|top| top.children.clear());
+        }
         let style = pdf_styles::pdf_style(&db, input.pdf_style_id.as_deref())?;
         let logo = pdf_styles::stored_logo(&db, &style.id)?;
         let look = pdf_styles::look_of(style.values);
@@ -480,7 +489,7 @@ mod tests {
     }
 
     fn export_area(core: &Core, reader: &Principal, area_id: &str) -> PdfExport {
-        let input = ToExportPdf { area_id: area_id.into(), entry_id: None, subtitle: None, pdf_style_id: None };
+        let input = ToExportPdf { area_id: area_id.into(), entry_id: None, subtitle: None, pdf_style_id: None, include_subpages: None };
         export_pdf(core, reader, input).unwrap().output
     }
 
@@ -537,7 +546,7 @@ mod tests {
         let runbook = page(&core, &grace, &area_id, None, "Runbook", "Restart the server.");
         page(&core, &grace, &area_id, Some(&runbook), "Deploy", "Ship it.");
 
-        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: Some("For whoever is on call".into()), pdf_style_id: None };
+        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: Some("For whoever is on call".into()), pdf_style_id: None, include_subpages: None };
         let exported = export_pdf(&core, &grace, input).unwrap().output;
         let pages = pages_of(&exported);
 
@@ -751,7 +760,7 @@ mod tests {
         let deploy = page(&core, &grace, &area_id, Some(&runbook), "Deploy", "");
         write(&core, &grace, &runbook, &format!("See [](turtle:{overview}) and [](turtle:{deploy})."));
 
-        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: None, pdf_style_id: None };
+        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: None, pdf_style_id: None, include_subpages: None };
         let exported = export_pdf(&core, &grace, input).unwrap().output;
 
         assert_eq!(pages_of(&exported)[2], squashed("RUNBOOK Runbook See Overview and Deploy. 3"));
@@ -760,6 +769,67 @@ mod tests {
             link_targets(&exported),
             [format!("https://turtle.example.org/p/{overview}").as_str(), "page 3", "page 4"]
         );
+    }
+
+    #[test]
+    fn a_page_without_its_subpages_is_exported_alone_and_links_beneath_it_lead_to_turtle() {
+        let mut core = fresh();
+        core.core.set_public_url(Some(crate::public_url::PublicUrl::parse("https://turtle.example.org").unwrap()));
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let runbook = page(&core, &grace, &area_id, None, "Runbook", "");
+        let deploy = page(&core, &grace, &area_id, Some(&runbook), "Deploy", "Ship it.");
+        let steps = folder(&core, &grace, &area_id, Some(&runbook), "Steps");
+        page(&core, &grace, &area_id, Some(&steps), "Check", "Look.");
+        write(&core, &grace, &runbook, &format!("## Restart\n\nSee [](turtle:{deploy})."));
+
+        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: None, pdf_style_id: None, include_subpages: Some(false) };
+        let exported = export_pdf(&core, &grace, input).unwrap().output;
+
+        assert_eq!(exported.file_name, "Runbook.pdf");
+        assert_eq!(
+            pages_of(&exported),
+            [
+                "Runbook AS OF 14 November 2023",
+                "RUNBOOK Contents Runbook 3 Restart 3 2",
+                "RUNBOOK Runbook Restart See Deploy. 3",
+            ]
+            .map(squashed)
+        );
+        assert_eq!(
+            link_targets(&exported),
+            [format!("https://turtle.example.org/p/{deploy}").as_str(), "page 3"]
+        );
+    }
+
+    #[test]
+    fn with_subpages_or_without_saying_a_page_is_exported_with_what_is_beneath_it() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let runbook = page(&core, &grace, &area_id, None, "Runbook", "Restart the server.");
+        page(&core, &grace, &area_id, Some(&runbook), "Deploy", "Ship it.");
+
+        for include_subpages in [None, Some(true)] {
+            let input = ToExportPdf { area_id: area_id.clone(), entry_id: Some(runbook.clone()), subtitle: None, pdf_style_id: None, include_subpages };
+            let pages = pages_of(&export_pdf(&core, &grace, input).unwrap().output);
+            assert_eq!(pages[1], squashed("RUNBOOK Contents Runbook 3 Deploy 4 2"), "{include_subpages:?}");
+            assert_eq!(pages.len(), 4, "{include_subpages:?}");
+        }
+    }
+
+    #[test]
+    fn without_subpages_is_ignored_for_a_folder_and_an_area() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let guides = folder(&core, &grace, &area_id, None, "Guides");
+        page(&core, &grace, &area_id, Some(&guides), "Set up", "Run it.");
+
+        let of_folder = ToExportPdf { area_id: area_id.clone(), entry_id: Some(guides), subtitle: None, pdf_style_id: None, include_subpages: Some(false) };
+        assert_eq!(pages_of(&export_pdf(&core, &grace, of_folder).unwrap().output)[1], squashed("GUIDES Contents GUIDES Set up 3 2"));
+        let of_area = ToExportPdf { area_id, entry_id: None, subtitle: None, pdf_style_id: None, include_subpages: Some(false) };
+        assert_eq!(pages_of(&export_pdf(&core, &grace, of_area).unwrap().output)[1], squashed("ENGINEERING Contents GUIDES Set up 3 2"));
     }
 
     #[test]
@@ -786,7 +856,7 @@ mod tests {
         let overview = page(&core, &grace, &area_id, None, "Overview", "");
         let runbook = page(&core, &grace, &area_id, None, "Runbook", &format!("See [](turtle:{overview})."));
 
-        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: None, pdf_style_id: None };
+        let input = ToExportPdf { area_id, entry_id: Some(runbook), subtitle: None, pdf_style_id: None, include_subpages: None };
         let exported = export_pdf(&core, &grace, input).unwrap().output;
 
         assert_eq!(pages_of(&exported)[2], squashed("RUNBOOK Runbook See Overview. 3"));
@@ -822,9 +892,9 @@ mod tests {
             ["ENGINEERING Contents Runbook 3 Rotation 4 2", "ENGINEERING Runbook Keep No access safe. 3", "ENGINEERING Rotation Rotate monthly. 4"]
                 .map(squashed)
         );
-        let hidden = ToExportPdf { area_id: area_id.clone(), entry_id: Some(secrets), subtitle: None, pdf_style_id: None };
+        let hidden = ToExportPdf { area_id: area_id.clone(), entry_id: Some(secrets), subtitle: None, pdf_style_id: None, include_subpages: None };
         let hidden = export_pdf(&core, &ken, hidden).unwrap_err();
-        let made_up = ToExportPdf { area_id, entry_id: Some("made-up".into()), subtitle: None, pdf_style_id: None };
+        let made_up = ToExportPdf { area_id, entry_id: Some("made-up".into()), subtitle: None, pdf_style_id: None, include_subpages: None };
         let made_up = export_pdf(&core, &ken, made_up).unwrap_err();
         assert_eq!((hidden.kind(), hidden.message()), (made_up.kind(), made_up.message()));
         assert_eq!(hidden.kind(), "not_found");
@@ -899,7 +969,7 @@ mod tests {
     }
 
     fn export_with(core: &Core, reader: &Principal, area_id: &str, pdf_style_id: Option<&str>) -> Result<PdfExport, OpError> {
-        let input = ToExportPdf { area_id: area_id.into(), entry_id: None, subtitle: None, pdf_style_id: pdf_style_id.map(Into::into) };
+        let input = ToExportPdf { area_id: area_id.into(), entry_id: None, subtitle: None, pdf_style_id: pdf_style_id.map(Into::into), include_subpages: None };
         export_pdf(core, reader, input).map(|reply| reply.output)
     }
 

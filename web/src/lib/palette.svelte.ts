@@ -20,6 +20,7 @@ import { liveSearch } from './liveSearch.svelte'
 import { moveEntry, placesBeneath, writableAreas } from './move'
 import { navigation } from './navigation.svelte'
 import { call, OperationError } from './ops'
+import { hasSubpages, pdfExportInput } from './pdfExport'
 import type { Area, Entry, Place, SearchResult } from './operations.gen'
 import { router } from './router.svelte'
 import { areaAddress, pageAddress } from './routes'
@@ -298,20 +299,28 @@ function exportingMarkdown(what: { area_id: string; entry_id?: string }, title: 
 
 /**
  * A PDF of the Subtree of a Page, as its dialog (PdfExportDialog.svelte) makes
- * it: in the PDF Style chosen when there is more than one, with the subtitle
- * asked for last, which may be left empty.
+ * it: for a Page with subpages, with them or without, chosen first; then in
+ * the PDF Style chosen when there is more than one, with the subtitle asked
+ * for last, which may be left empty.
  */
 async function exportingPdf(area: Area, page: Entry): Promise<Step> {
+  if (!hasSubpages(page)) return stylingPdf(area, page, true)
+  return {
+    kind: 'choice',
+    label: t('pdf_export_dialog.subpages'),
+    choices: [true, false].map(include_subpages => ({
+      key: include_subpages ? 'with-subpages' : 'only-this-page',
+      name: t(include_subpages ? 'pdf_export_dialog.with_subpages' : 'pdf_export_dialog.only_this_page'),
+      pick: () => stylingPdf(area, page, include_subpages),
+    })),
+  }
+}
+
+async function stylingPdf(area: Area, page: Entry, include_subpages: boolean): Promise<Step> {
   const subtitled = (pdf_style_id?: string) =>
-    text(`${t('pdf_export_dialog.subtitle')} ${t('pdf_export_dialog.optional')}`, typed => {
-      const subtitle = typed.trim()
-      return exportPdfToFile({
-        area_id: area.id,
-        entry_id: page.id,
-        ...(subtitle ? { subtitle } : {}),
-        ...(pdf_style_id ? { pdf_style_id } : {}),
-      })
-    })
+    text(`${t('pdf_export_dialog.subtitle')} ${t('pdf_export_dialog.optional')}`, subtitle =>
+      exportPdfToFile(pdfExportInput({ area_id: area.id, entry_id: page.id }, { subtitle, pdf_style_id, include_subpages })),
+    )
   let styles
   try {
     styles = (await call('list_pdf_styles', {})).pdf_styles

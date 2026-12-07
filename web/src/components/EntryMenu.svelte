@@ -16,6 +16,7 @@
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
   import { menuKeys, openMenu } from '../lib/menu'
   import { navigation } from '../lib/navigation.svelte'
+  import { hasSubpages } from '../lib/pdfExport'
   import type { Area, Entry, Kind } from '../lib/operations.gen'
   import { reportFailure } from '../lib/toasts'
   import { templatesFor } from '../lib/templates'
@@ -100,7 +101,7 @@
     }
     if (item === 'export-pdf') {
       const { entry, area } = target
-      void pdfDialog.open(area.id, entry.id, entry.title)
+      void pdfDialog.open(area.id, entry.id, entry.title, hasSubpages(entry))
       return
     }
     if (item === 'export-markdown') {
