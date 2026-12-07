@@ -4,6 +4,7 @@
   import type { HTMLInputAttributes } from 'svelte/elements'
   import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
+  import SearchSyntax from './SearchSyntax.svelte'
 
   let {
     value = $bindable(),
@@ -27,6 +28,7 @@
     bind:value
     {...rest}
   />
+  <SearchSyntax />
 </form>
 
 <style>

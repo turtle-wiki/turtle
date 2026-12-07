@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "search",
-        "Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. A word written #tag limits the results to Pages that carry that Tag; with several, a Page must carry them all, and with no other words the Pages come in the order of their titles. Pages the caller cannot read never appear.",
+        "Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; \"an exact phrase\" for words next to each other as written, without typos or other word forms; area:Handbook or area:\"Team notes\" for an Area by its name; -word, -tag:draft, -\"a phrase\" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear.",
         search,
     );
 }
@@ -27,10 +27,25 @@ const MAX_LIMIT: u32 = 100;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct SearchQuery {
-    /// What to look for, as typed. The last word also matches words it is
-    /// the beginning of, so results can be shown while typing. A word that
-    /// begins with # names a Tag the Page must carry, whatever its case, as
-    /// in "deploy #runbook"; a Tag with spaces is written with hyphens.
+    /// What to look for, as typed; every part must match. The last plain
+    /// word also matches words it is the beginning of, so results can be
+    /// shown while typing. Besides plain words:
+    ///
+    /// - `tag:runbook` or `#runbook`: the Page carries the Tag, whatever its
+    ///   case; a Tag with spaces is written with hyphens or in quotes.
+    /// - `title:deploy`, `title:"blue green"`: in the title only.
+    /// - `"exact phrase"`: the words next to each other, in this order, as
+    ///   written: no typos, no other word forms.
+    /// - `area:Handbook`, `area:"Team notes"`: in an Area of that name,
+    ///   whatever its case; an Area the caller cannot read matches nothing.
+    /// - `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
+    ///   `NOT word`: leaves out the Pages that match it.
+    /// - `a OR b`: either of the two; `OR` and `NOT` only in capitals.
+    ///
+    /// A field name is English and of any case. Whatever does not read as
+    /// one of these, such as an unknown field or an unclosed quote, is
+    /// searched as plain words; a query is never refused. A query of only
+    /// exclusions finds nothing.
     pub query: String,
     /// The Area to search in; everything the caller can read if absent.
     #[serde(default)]
@@ -84,7 +99,13 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         (permissions::readable_through(&db, principal)?, pages)
     };
     let limit = input.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
-    let (words, tags) = words_and_tags(&input.query);
+    let mut query = crate::search::query::parse(&input.query);
+    for term in query.terms_mut() {
+        if let crate::search::query::Term::Tag(tag) = term {
+            *tag = tags::stored_form(tag);
+        }
+    }
+    let areas = areas_by_name(core, principal, &query)?;
     // The index keeps out what the caller could not read when it last caught
     // up, which is what makes a search fast; the database has the last word
     // on each hit. When it drops some, the index is asked for more, so the
@@ -97,8 +118,8 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
     let mut results = Vec::new();
     loop {
         let hits = core.search.search(&crate::search::Search {
-            text: &words,
-            tags: &tags,
+            query: &query,
+            areas: &areas,
             area_id: input.area_id.as_deref(),
             readable: Some(&readable),
             pages: pages.as_deref(),
@@ -165,21 +186,22 @@ fn add_readable(
     Ok(())
 }
 
-/// The ordinary words of a query, and the Tags it names with a leading #.
-fn words_and_tags(query: &str) -> (String, Vec<String>) {
-    let (mut words, mut tags) = (Vec::new(), Vec::new());
-    for piece in query.split_whitespace() {
-        if !piece.starts_with('#') {
-            words.push(piece);
-            continue;
-        }
-        let tag = tags::stored_form(piece);
-        // A lone # names no Tag and is no word either.
-        if !tag.is_empty() && !tags.contains(&tag) {
-            tags.push(tag);
-        }
+/// The IDs of the Areas the principal can read, by their names in lower
+/// case, when the query names an Area; an Area they cannot read is not
+/// there, so naming it finds nothing, just like a name no Area has.
+fn areas_by_name(
+    core: &Core,
+    principal: &Principal,
+    query: &crate::search::query::Query,
+) -> Result<HashMap<String, Vec<String>>, super::OpError> {
+    let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+    if !query.terms().any(|term| matches!(term, crate::search::query::Term::Area(_))) {
+        return Ok(by_name);
     }
-    (words.join(" "), tags)
+    for area in areas::list_areas(core, principal, super::accounts::Nothing {})?.output.areas {
+        by_name.entry(area.name.trim().to_lowercase()).or_default().push(area.id);
+    }
+    Ok(by_name)
 }
 
 /// The documents for what is pending, read from the database.
@@ -1029,5 +1051,211 @@ mod tests {
 
         assert_eq!(found(&core, &grace, "budget"), ["Budget"]);
         assert_eq!(found(&core, &grace, "pricing"), ["Pricing"]);
+    }
+
+    /// The titles found, in the order of the alphabet.
+    fn found_sorted(core: &Core, principal: &Principal, query: &str) -> Vec<String> {
+        let mut titles = found(core, principal, query);
+        titles.sort();
+        titles
+    }
+
+    #[test]
+    fn a_tag_field_finds_the_pages_that_carry_the_tag_like_a_hash() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let deploy = page(&core, &grace, &engineering, "Deploy");
+        let pager = page(&core, &grace, &engineering, "Pager");
+        page(&core, &grace, &engineering, "Runbook ideas");
+        tag(&core, &grace, &deploy, "Runbook");
+        tag(&core, &grace, &pager, "on call");
+
+        assert_eq!(found(&core, &grace, "tag:runbook"), ["Deploy"]);
+        assert_eq!(found(&core, &grace, "Tag:RUNBOOK"), ["Deploy"]);
+        assert_eq!(found(&core, &grace, r#"tag:"on call""#), ["Pager"]);
+        assert_eq!(found(&core, &grace, "tag:on-call"), ["Pager"]);
+    }
+
+    #[test]
+    fn a_title_field_finds_words_in_the_title_only() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        page(&core, &grace, &engineering, "Deploy checklist");
+        let notes = page(&core, &grace, &engineering, "Notes");
+        write(&core, &notes, "How we deploy on Fridays.\n");
+        let colours = page(&core, &grace, &engineering, "Blue green rollout");
+        write(&core, &colours, "Green blue.\n");
+        page(&core, &grace, &engineering, "Green and blue");
+
+        assert_eq!(found(&core, &grace, "title:deploy"), ["Deploy checklist"]);
+        // Typos and word forms still count in a title, but not a word still being typed.
+        assert_eq!(found(&core, &grace, "title:deplyo"), ["Deploy checklist"]);
+        assert_eq!(found(&core, &grace, "title:deployed"), ["Deploy checklist"]);
+        assert!(found(&core, &grace, "title:depl").is_empty());
+        assert_eq!(found(&core, &grace, r#"title:"blue green""#), ["Blue green rollout"]);
+    }
+
+    #[test]
+    fn an_exact_phrase_finds_its_words_next_to_each_other_in_order_as_written() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let exact = page(&core, &grace, &engineering, "Release");
+        write(&core, &exact, "We do blue green deployments.\n");
+        let reversed = page(&core, &grace, &engineering, "Palette");
+        write(&core, &reversed, "Green blue and red.\n");
+        let apart = page(&core, &grace, &engineering, "Garden");
+        write(&core, &apart, "Blue sky over green grass.\n");
+        let forms = page(&core, &grace, &engineering, "History");
+        write(&core, &forms, "We deployed the services.\n");
+
+        assert_eq!(found(&core, &grace, r#""blue green""#), ["Release"]);
+        assert_eq!(found(&core, &grace, r#""Blue Green""#), ["Release"]);
+        assert_eq!(found(&core, &grace, r#""deployed the services""#), ["History"]);
+        // Neither typos nor word forms nor beginnings of words.
+        assert!(found(&core, &grace, r#""blue gren""#).is_empty());
+        assert!(found(&core, &grace, r#""deploy the services""#).is_empty());
+        assert!(found(&core, &grace, r#""blue gree""#).is_empty());
+        // Curly quotes, as autocorrection types them, work alike.
+        assert_eq!(found(&core, &grace, "„blue green“"), ["Release"]);
+    }
+
+    #[test]
+    fn an_exact_phrase_is_highlighted_only_where_it_stands_whole() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let release = page(&core, &grace, &engineering, "Release");
+        write(&core, &release, "Green is fine. We do blue green deployments.\n");
+
+        let found = results(&core, &grace, r#""blue green""#);
+
+        assert_eq!(highlighted(&found[0]), ["blue green"]);
+    }
+
+    #[test]
+    fn an_excluded_term_leaves_out_the_pages_that_match_it() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let final_plan = page(&core, &grace, &engineering, "Deploy plan");
+        write(&core, &final_plan, "How we deploy.\n");
+        let draft = page(&core, &grace, &engineering, "Deploy draft");
+        write(&core, &draft, "How we might deploy.\n");
+        tag(&core, &grace, &draft, "draft");
+        let legacy = page(&core, &grace, &engineering, "Deploy legacy");
+        write(&core, &legacy, "How we used to deploy with blue green switches.\n");
+
+        assert_eq!(found_sorted(&core, &grace, "deploy -draft"), ["Deploy legacy", "Deploy plan"]);
+        assert_eq!(found_sorted(&core, &grace, "deploy -tag:draft"), ["Deploy legacy", "Deploy plan"]);
+        assert_eq!(found_sorted(&core, &grace, "deploy -#draft"), ["Deploy legacy", "Deploy plan"]);
+        assert_eq!(found_sorted(&core, &grace, r#"deploy -"blue green""#), ["Deploy draft", "Deploy plan"]);
+        assert_eq!(found_sorted(&core, &grace, "deploy -title:legacy"), ["Deploy draft", "Deploy plan"]);
+        assert_eq!(found_sorted(&core, &grace, "deploy NOT legacy"), ["Deploy draft", "Deploy plan"]);
+        assert_eq!(found(&core, &grace, "deploy -draft -legacy"), ["Deploy plan"]);
+        // A word form is left out too, but not a word a typo away.
+        assert_eq!(found_sorted(&core, &grace, "deploy -drafts"), ["Deploy legacy", "Deploy plan"]);
+        assert_eq!(found(&core, &grace, "deploy -pln").len(), 3);
+    }
+
+    #[test]
+    fn a_query_of_only_exclusions_finds_nothing() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        page(&core, &grace, &engineering, "Deploy plan");
+
+        for query in ["-draft", "-tag:draft", "NOT draft", r#"-"a phrase""#] {
+            assert!(found(&core, &grace, query).is_empty(), "{query}");
+        }
+    }
+
+    #[test]
+    fn a_snippet_highlights_neither_excluded_words_nor_field_names() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let plan = page(&core, &grace, &engineering, "Plan");
+        write(&core, &plan, "The deploy plan names a title and a tag for every release.\n");
+
+        let found = results(&core, &grace, "deploy -draft title:plan tag:x OR release");
+
+        assert_eq!(highlighted(&found[0]), ["deploy", "release"]);
+    }
+
+    #[test]
+    fn or_finds_the_pages_that_match_either_side() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let kafka = page(&core, &grace, &engineering, "Queues");
+        write(&core, &kafka, "We run Kafka.\n");
+        page(&core, &grace, &engineering, "RabbitMQ setup");
+        let howto = page(&core, &grace, &engineering, "Rollback");
+        tag(&core, &grace, &howto, "howto");
+        page(&core, &grace, &engineering, "Holidays");
+
+        assert_eq!(found_sorted(&core, &grace, "kafka OR rabbitmq"), ["Queues", "RabbitMQ setup"]);
+        assert_eq!(found_sorted(&core, &grace, "kafka OR rabbitmq OR #howto"), ["Queues", "RabbitMQ setup", "Rollback"]);
+        // Everything else is still required.
+        assert_eq!(found(&core, &grace, "setup kafka OR rabbitmq"), ["RabbitMQ setup"]);
+        // A lower-case or is a word.
+        assert!(found(&core, &grace, "kafka or rabbitmq").is_empty());
+    }
+
+    #[test]
+    fn an_area_field_limits_to_the_areas_of_that_name_whatever_the_case() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let handbook = area(&core, &grace, "Handbook");
+        let notes = area(&core, &grace, "Team notes");
+        page(&core, &grace, &handbook, "Budget rules");
+        page(&core, &grace, &notes, "Budget meeting");
+
+        assert_eq!(found(&core, &grace, "budget area:handbook"), ["Budget rules"]);
+        assert_eq!(found(&core, &grace, r#"area:"team NOTES" budget"#), ["Budget meeting"]);
+        assert_eq!(found(&core, &grace, "budget -area:Handbook"), ["Budget meeting"]);
+        // With nothing else, its Pages in the order of their titles.
+        assert_eq!(found(&core, &grace, "area:Handbook"), ["Budget rules"]);
+        // Together with the Area switch it narrows further.
+        assert!(found_in(&core, &grace, &notes.id, "budget area:handbook").unwrap().is_empty());
+        assert_eq!(found_in(&core, &grace, &handbook.id, "budget area:handbook").unwrap(), ["Budget rules"]);
+    }
+
+    #[test]
+    fn an_area_field_naming_an_area_one_cannot_read_finds_what_a_name_no_area_has_finds() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let secret = area(&core, &grace, "Secret project");
+        let open = area(&core, &grace, "Handbook");
+        page(&core, &grace, &secret, "Budget 2027");
+        page(&core, &grace, &open, "Budget rules");
+        let linus = member(&core, "Linus", false);
+        give_role(&core, &open.id, &linus, Role::Read);
+
+        assert!(found(&core, &linus, r#"budget area:"Secret project""#).is_empty());
+        assert!(found(&core, &linus, r#"budget area:"No such area""#).is_empty());
+        assert_eq!(found(&core, &linus, r#"budget -area:"Secret project""#), ["Budget rules"]);
+        assert_eq!(found(&core, &grace, r#"budget area:"Secret project""#), ["Budget 2027"]);
+    }
+
+    #[test]
+    fn a_query_that_does_not_read_as_fields_is_searched_as_plain_words_and_never_refused() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let setup = page(&core, &grace, &engineering, "Setup");
+        write(&core, &setup, "Set the foo option to bar, then deploy blue green.\n");
+
+        assert_eq!(found(&core, &grace, "foo:bar"), ["Setup"]);
+        assert_eq!(found(&core, &grace, r#"deploy "blue gre"#), ["Setup"]);
+        assert_eq!(found(&core, &grace, "deploy -"), ["Setup"]);
+        for query in ["title:", "OR", "NOT", "-", r#"""#, r#"title:"""#, "a OR", "NOT OR -", "tag:", "#", "area:"] {
+            core.catch_up_search().unwrap();
+            let input = SearchQuery { query: query.into(), area_id: None, limit: None };
+            assert!(search(&core, &grace, input).is_ok(), "{query}");
+        }
     }
 }

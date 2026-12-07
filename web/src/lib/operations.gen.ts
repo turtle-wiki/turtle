@@ -1818,7 +1818,7 @@ document update, in base64. The web app sends it in place of
     }
     output: RecentPageList
   }
-  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. A word written #tag limits the results to Pages that carry that Tag; with several, a Page must carry them all, and with no other words the Pages come in the order of their titles. Pages the caller cannot read never appear. */
+  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
   search: {
     input: {
       /** The Area to search in; everything the caller can read if absent. */
@@ -1826,10 +1826,25 @@ document update, in base64. The web app sends it in place of
       /** The most results to return, from 1 to 100; 20 if absent. A number
 outside that range counts as the nearest one inside it. */
       limit?: number | null
-      /** What to look for, as typed. The last word also matches words it is
-the beginning of, so results can be shown while typing. A word that
-begins with # names a Tag the Page must carry, whatever its case, as
-in "deploy #runbook"; a Tag with spaces is written with hyphens. */
+      /** What to look for, as typed; every part must match. The last plain
+word also matches words it is the beginning of, so results can be
+shown while typing. Besides plain words:
+
+- `tag:runbook` or `#runbook`: the Page carries the Tag, whatever its
+  case; a Tag with spaces is written with hyphens or in quotes.
+- `title:deploy`, `title:"blue green"`: in the title only.
+- `"exact phrase"`: the words next to each other, in this order, as
+  written: no typos, no other word forms.
+- `area:Handbook`, `area:"Team notes"`: in an Area of that name,
+  whatever its case; an Area the caller cannot read matches nothing.
+- `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
+  `NOT word`: leaves out the Pages that match it.
+- `a OR b`: either of the two; `OR` and `NOT` only in capitals.
+
+A field name is English and of any case. Whatever does not read as
+one of these, such as an unknown field or an unclosed quote, is
+searched as plain words; a query is never refused. A query of only
+exclusions finds nothing. */
       query: string
     }
     output: SearchResults

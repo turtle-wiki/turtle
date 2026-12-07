@@ -209,6 +209,9 @@
   --height-tag: 22px;
   --size-tag-remove: 14px;
   --height-search: 48px;
+  /* The "?" in a search field and the help it opens. */
+  --size-search-help: 20px;
+  --width-search-help: 416px;
   /* The command palette scrolls rather than run past the bottom of the window. */
   --height-command-list: min(420px, 60vh);
   /* How far down the start screen the Quick Note box sits. */
