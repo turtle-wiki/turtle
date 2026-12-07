@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { exportPdfToFile, exportToFile } from './exporting'
+import { exportPdfToFile, exportToFile, hasSubpages } from './exporting'
+import type { Entry } from './operations.gen'
 import { OperationError } from './ops'
 
 const call = vi.hoisted(() => vi.fn())
@@ -55,4 +56,14 @@ test('when a PDF Export fails, nothing is saved and the failure is left to the d
 
   expect(save).not.toHaveBeenCalled()
   expect(toast.error).not.toHaveBeenCalled()
+})
+
+const entry = (kind: 'page' | 'folder', children: Entry[] = []) =>
+  ({ id: kind, kind, title: kind, role: 'read', own_grants: false, children }) as Entry
+
+test('only a Page with a Page or Folder beneath it has subpages to leave out of a PDF', () => {
+  expect(hasSubpages(entry('page', [entry('page')]))).toBe(true)
+  expect(hasSubpages(entry('page', [entry('folder')]))).toBe(true)
+  expect(hasSubpages(entry('page'))).toBe(false)
+  expect(hasSubpages(entry('folder', [entry('page')]))).toBe(false)
 })

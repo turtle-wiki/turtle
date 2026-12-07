@@ -13,7 +13,7 @@ import { areaName } from './areaName'
 import { copyMarkdown } from './copyPage'
 import { oneLine } from './comments'
 import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from './entryActions'
-import { exportPdfToFile, exportToFile } from './exporting'
+import { exportPdfToFile, exportToFile, hasSubpages } from './exporting'
 import { language, t } from './i18n.svelte'
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from './language'
 import { liveSearch } from './liveSearch.svelte'
@@ -297,17 +297,32 @@ function exportingMarkdown(what: { area_id: string; entry_id?: string }, title: 
 }
 
 /**
- * A PDF of the Subtree of a Page, as its dialog (PdfExportDialog.svelte) makes
- * it: in the PDF Style chosen when there is more than one, with the subtitle
- * asked for last, which may be left empty.
+ * A PDF of a Page, as its dialog (PdfExportDialog.svelte) makes it: first,
+ * for a Page with entries beneath it, whether they come along, then the PDF
+ * Style when there is more than one, and last the subtitle, which may be
+ * left empty.
  */
-async function exportingPdf(area: Area, page: Entry): Promise<Step> {
+function exportingPdf(area: Area, page: Entry): Promise<Step> | Step {
+  if (!hasSubpages(page)) return exportingPdfWith(area, page, {})
+  return {
+    kind: 'choice',
+    label: t('pdf_export_dialog.heading', { title: page.title }),
+    choices: [true, false].map(include_subpages => ({
+      key: include_subpages ? 'with-subpages' : 'only-this-page',
+      name: t(include_subpages ? 'pdf_export_dialog.with_subpages' : 'pdf_export_dialog.only_this_page'),
+      pick: () => exportingPdfWith(area, page, { include_subpages }),
+    })),
+  }
+}
+
+async function exportingPdfWith(area: Area, page: Entry, subpages: { include_subpages?: boolean }): Promise<Step> {
   const subtitled = (pdf_style_id?: string) =>
     text(`${t('pdf_export_dialog.subtitle')} ${t('pdf_export_dialog.optional')}`, typed => {
       const subtitle = typed.trim()
       return exportPdfToFile({
         area_id: area.id,
         entry_id: page.id,
+        ...subpages,
         ...(subtitle ? { subtitle } : {}),
         ...(pdf_style_id ? { pdf_style_id } : {}),
       })

@@ -11,7 +11,7 @@ const call = vi.hoisted(() => vi.fn())
 vi.mock('./ops', async original => ({ ...(await original<typeof import('./ops')>()), call }))
 vi.mock('svelte-sonner', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }))
 const exportPdfToFile = vi.hoisted(() => vi.fn())
-vi.mock('./exporting', () => ({ exportPdfToFile, exportToFile: vi.fn() }))
+vi.mock('./exporting', async original => ({ ...(await original<typeof import('./exporting')>()), exportPdfToFile, exportToFile: vi.fn() }))
 
 import { navigation } from './navigation.svelte'
 import { OperationError } from './ops'
@@ -23,8 +23,9 @@ const page = { id: 'p1', kind: 'page', title: 'Runbook', role: 'read', own_grant
 const area = { id: 'a1', name: 'Engineering', role: 'read', personal: false } as Area
 const style = (id: string, name: string, is_default = false) => ({ id, name, is_default })
 
-/** What the operations answer; a test sets the PDF Styles there are. */
+/** What the operations answer; a test sets the PDF Styles there are and the tree. */
 let pdfStyles: ReturnType<typeof style>[] = []
+let entries: Entry[] = [page]
 
 /** A search field with its palette, and the keys a person presses in it. */
 function field() {
@@ -64,7 +65,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   call.mockImplementation(async (operation: string) => {
     if (operation === 'list_areas') return { areas: [area] }
-    if (operation === 'get_tree') return { entries: [page] }
+    if (operation === 'get_tree') return { entries }
     if (operation === 'list_pdf_styles') return { pdf_styles: pdfStyles }
     return {}
   })
@@ -74,6 +75,48 @@ beforeEach(async () => {
   await navigation.loadTree(area.id)
   pdfStyles = [style('s1', 'Plain', true), style('s2', 'Letterhead')]
   searching = field()
+})
+
+/** Shows the Page with an entry beneath it, as the tree the person sees has it. */
+async function withSubpage(kind: 'page' | 'folder') {
+  const beneath = { id: 'c1', kind, title: 'Deploy', role: 'read', own_grants: false, children: [] } as Entry
+  entries = [{ ...page, children: [beneath] }]
+  await navigation.loadTree(area.id)
+  entries = [page]
+}
+
+test('exporting a Page with subpages as PDF asks first whether they come along, with them first', async () => {
+  await withSubpage('page')
+  await searching.take('>export as pdf')
+  expect(searching.palette.step?.label).toBe('Export Runbook as PDF')
+  expect(searching.options()).toEqual(['With subpages', 'Only this page'])
+
+  await searching.take('only')
+  expect(searching.palette.step?.label).toBe('PDF Style')
+  await searching.take('plain')
+  await searching.take('Draft')
+
+  expect(exportPdfToFile).toHaveBeenCalledWith({ area_id: 'a1', entry_id: 'p1', include_subpages: false, pdf_style_id: 's1', subtitle: 'Draft' })
+})
+
+test('Enter on the first choice exports a Page with what is beneath it', async () => {
+  await withSubpage('folder')
+  await searching.take('>export as pdf')
+  await searching.press('Enter')
+  await searching.take('plain')
+  await searching.press('Enter')
+
+  expect(exportPdfToFile).toHaveBeenCalledWith({ area_id: 'a1', entry_id: 'p1', include_subpages: true, pdf_style_id: 's1' })
+})
+
+test('Escape steps back from the PDF Styles to the choice of subpages', async () => {
+  await withSubpage('page')
+  await searching.take('>pdf')
+  await searching.take('only')
+
+  await searching.press('Escape')
+  expect(searching.options()).toEqual(['Only this page'])
+  expect(exportPdfToFile).not.toHaveBeenCalled()
 })
 
 test('exporting as PDF asks for the PDF Style, then for the subtitle, and exports with both', async () => {

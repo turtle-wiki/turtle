@@ -4,6 +4,7 @@
  */
 import { t } from './i18n.svelte'
 import { call, type Input } from './ops'
+import type { Entry } from './operations.gen'
 import { reportFailure } from './toasts'
 
 /**
@@ -30,6 +31,14 @@ export async function exportToFile(
 export async function exportPdfToFile(input: Input<'export_pdf'>, save: (name: string, file: Blob) => void = download) {
   const { file_name, content } = await call('export_pdf', input)
   save(file_name, fileOf(content, 'application/pdf'))
+}
+
+/**
+ * Whether a PDF Export of `entry` can leave out what is beneath it: it is a
+ * Page with a Page or Folder beneath it in the tree the person sees.
+ */
+export function hasSubpages(entry: Entry): boolean {
+  return entry.kind === 'page' && entry.children.length > 0
 }
 
 function fileOf(base64: string, type: string) {

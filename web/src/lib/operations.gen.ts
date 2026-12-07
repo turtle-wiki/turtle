@@ -2209,12 +2209,17 @@ kept for an hour, and an import uses it up. */
     }
     output: Undone
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as one PDF, returned in base64: a cover, a table of contents, then each Page as a chapter in tree order, with Folders as groups. Pages the caller cannot read are left out. It looks as the chosen PDF Style says, or the default one. Needs the Read Role. */
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as one PDF, returned in base64: a cover, a table of contents, then each Page as a chapter in tree order, with Folders as groups. A Page can be exported without what is beneath it. Pages the caller cannot read are left out. It looks as the chosen PDF Style says, or the default one. Needs the Read Role. */
   export_pdf: {
     input: {
       area_id: string
       /** The Page or Folder whose Subtree to export; the whole Area if absent. */
       entry_id?: string | null
+      /** Whether the Pages and Folders beneath the Page named by `entry_id`
+come along; true if absent. When false, the PDF holds that Page
+alone, and links to what is left out lead to Turtle. It has no effect
+on an Area or a Folder, which are always exported whole. */
+      include_subpages?: boolean
       /** The PDF Style to make it with, as `list_pdf_styles` names it; the default one if absent. */
       pdf_style_id?: string | null
       /** Shown on the cover, beneath the title. */

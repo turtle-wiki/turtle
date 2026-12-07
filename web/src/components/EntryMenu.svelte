@@ -9,6 +9,7 @@
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
+  import { hasSubpages } from '../lib/exporting'
   import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from '../lib/entryActions'
   import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
@@ -100,7 +101,7 @@
     }
     if (item === 'export-pdf') {
       const { entry, area } = target
-      void pdfDialog.open(area.id, entry.id, entry.title)
+      void pdfDialog.open(area.id, entry.id, entry.title, hasSubpages(entry))
       return
     }
     if (item === 'export-markdown') {
