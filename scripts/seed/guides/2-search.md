@@ -18,7 +18,7 @@ When you look at an Area or one of its Pages, the search covers that Area first.
 
 ## Saying more than plain words
 
-Plain words are all you usually need. When they find too much, a query can say more. The **?** at the end of the search field shows it all in short, under **How to search**.
+Plain words are all you usually need. When they find too much, a query can say more. Once you click into the search field, a **?** at its end shows it all in short, under **How to search**.
 
 ![How to search, behind the ? in the search field](search-syntax.png)
 
