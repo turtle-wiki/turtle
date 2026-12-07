@@ -9,7 +9,7 @@ The number comes from one place, `version` in `server/Cargo.toml`. Turtle shows 
 1. Bump the version in `server/Cargo.toml`, `server/Cargo.lock` and `web/package.json`. `scripts/cargo check --manifest-path server/Cargo.toml` updates the lock file.
 2. Write the notes in `docs/releases/vX.Y.Z.md` from the template below.
 3. Merge both into `main` through a pull request.
-4. Check the [documentation](https://docs.turtle-wiki.app) against the changes of this Release: describe what is new, saying since which Release ("Since 0.3"), and correct what changed. Replace each screenshot whose caption names an older Turtle and whose screen has changed, with one taken from a Turtle seeded by `scripts/try.sh` and captioned with this Release's number. Retake the pictures of the guides the seed puts in the demo, in `scripts/seed/guides`, with `scripts/guide-screenshots.sh` when their screens have changed. Settings are described in [settings.md](settings.md), which a test holds to Turtle's defaults.
+4. Check the [documentation](https://docs.turtle-wiki.app) against the changes of this Release: describe what is new, saying since which Release ("Since 0.3"), and correct what changed. Replace each screenshot whose caption names an older Turtle and whose screen has changed, with one taken from a Turtle seeded by `scripts/try.sh` and captioned with this Release's number. Check the text of the guides the seed puts in the demo, in `scripts/seed/guides`, as well, and retake their pictures with `scripts/guide-screenshots.sh` when their screens have changed. Settings are described in [settings.md](settings.md), which a test holds to Turtle's defaults.
 5. Tag `main` and push the tag:
 
    ```bash
