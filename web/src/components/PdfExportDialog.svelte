@@ -1,28 +1,35 @@
 <script lang="ts">
   /*
    * Asks for what a PDF Export needs besides what to export, the PDF Style
-   * and the subtitle on its cover, then exports it and saves the PDF.
+   * and the subtitle on its cover, and for a Page with subpages whether they
+   * come along, then exports it and saves the PDF.
    */
   import { tick } from 'svelte'
   import { exportPdfToFile } from '../lib/exporting'
   import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { PdfStyle } from '../lib/operations.gen'
+  import { pdfExportInput } from '../lib/pdfExport'
   import { defaultPdfStyleId } from '../lib/pdfStyles'
 
   let dialog: HTMLDialogElement
   let input: HTMLInputElement
-  let target = $state<{ area_id: string; entry_id?: string; title: string } | null>(null)
+  let target = $state<{ area_id: string; entry_id?: string; title: string; hasSubpages: boolean } | null>(null)
   let subtitle = $state('')
   let styles = $state.raw<PdfStyle[]>([])
   let styleId = $state<string | undefined>(undefined)
+  let includeSubpages = $state(true)
   let busy = $state(false)
   let error = $state<string | null>(null)
 
-  /** Opens the dialog for an Area, or for the Subtree of an Entry in it; `title` names what is exported. */
-  export async function open(area_id: string, entry_id: string | undefined, title: string) {
-    target = { area_id, entry_id, title }
+  /**
+   * Opens the dialog for an Area, or for the Subtree of an Entry in it; `title` names what is exported.
+   * `hasSubpages` says the Entry is a Page with Subpages, so the dialog asks whether they come along.
+   */
+  export async function open(area_id: string, entry_id: string | undefined, title: string, hasSubpages = false) {
+    target = { area_id, entry_id, title, hasSubpages }
     subtitle = ''
+    includeSubpages = true
     error = null
     dialog.showModal()
     await tick()
@@ -43,14 +50,9 @@
     busy = true
     error = null
     try {
-      const { area_id, entry_id } = target
-      const shown = subtitle.trim()
-      await exportPdfToFile({
-        area_id,
-        ...(entry_id ? { entry_id } : {}),
-        ...(shown ? { subtitle: shown } : {}),
-        ...(styleId ? { pdf_style_id: styleId } : {}),
-      })
+      await exportPdfToFile(
+        pdfExportInput(target, { subtitle, pdf_style_id: styleId, include_subpages: includeSubpages }),
+      )
       dialog.close()
     } catch (caught) {
       error = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
@@ -77,6 +79,12 @@
         </select>
       </label>
     {/if}
+    {#if target?.hasSubpages}
+      <label class="check">
+        <input type="checkbox" bind:checked={includeSubpages} />
+        <span>{t('pdf_export_dialog.include_subpages')}</span>
+      </label>
+    {/if}
     {#if error}
       <p class="error" role="alert">{error}</p>
     {/if}
@@ -100,7 +108,13 @@
     font-weight: var(--weight-medium);
   }
 
-  input,
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  input:not([type='checkbox']),
   select {
     height: var(--space-8);
     font-size: var(--text-base);

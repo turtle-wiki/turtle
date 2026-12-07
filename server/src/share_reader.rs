@@ -272,7 +272,7 @@ async fn pdf(State(shared): State<Shared>, Path(secret): Path<String>, headers: 
     let read = as_reader(&shared, secret, &headers, |core, reader| {
         let site = share_links::site(core, reader)?;
         let entry_id = site.root_entry().map(|root| root.id.clone());
-        let input = ops::pdf_export::ToExportPdf { area_id: site.area.id, entry_id, subtitle: None, pdf_style_id: None };
+        let input = ops::pdf_export::ToExportPdf { area_id: site.area.id, entry_id, subtitle: None, pdf_style_id: None, include_subpages: None };
         Ok(ops::pdf_export::export_pdf(core, reader, input)?.output)
     })
     .await;

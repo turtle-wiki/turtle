@@ -782,7 +782,7 @@ mod tests {
         let (_, entries) = super::super::export::readable_subtree(&core.db(), &on_guides, &h.area, None).unwrap();
         let titles: Vec<_> = entries.iter().map(|entry| (entry.title.clone(), entry.children.len())).collect();
         assert_eq!(titles, [("Guides".to_string(), 1)]);
-        let input = crate::ops::pdf_export::ToExportPdf { area_id: h.area.clone(), entry_id: None, subtitle: None, pdf_style_id: None };
+        let input = crate::ops::pdf_export::ToExportPdf { area_id: h.area.clone(), entry_id: None, subtitle: None, pdf_style_id: None, include_subpages: None };
         assert!(crate::ops::pdf_export::export_pdf(&core, &on_guides, input).is_ok());
     }
 

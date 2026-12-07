@@ -25,6 +25,8 @@ const style = (id: string, name: string, is_default = false) => ({ id, name, is_
 
 /** What the operations answer; a test sets the PDF Styles there are. */
 let pdfStyles: ReturnType<typeof style>[] = []
+/** The tree the Area shows; a test may put entries beneath the Page. */
+let tree: Entry[] = [page]
 
 /** A search field with its palette, and the keys a person presses in it. */
 function field() {
@@ -64,11 +66,12 @@ beforeEach(async () => {
   vi.clearAllMocks()
   call.mockImplementation(async (operation: string) => {
     if (operation === 'list_areas') return { areas: [area] }
-    if (operation === 'get_tree') return { entries: [page] }
+    if (operation === 'get_tree') return { entries: tree }
     if (operation === 'list_pdf_styles') return { pdf_styles: pdfStyles }
     return {}
   })
   exportPdfToFile.mockResolvedValue(undefined)
+  tree = [page]
   session.signedIn({ guest: false, workspace_admin: false } as Member)
   await navigation.refreshAreas()
   await navigation.loadTree(area.id)
@@ -108,6 +111,37 @@ test('with one PDF Style, the subtitle is all that is asked for', async () => {
 
   await searching.take('Draft')
   expect(exportPdfToFile).toHaveBeenCalledWith({ area_id: 'a1', entry_id: 'p1', subtitle: 'Draft' })
+})
+
+/** Shows the Page with an entry beneath it, as the tree the person sees has it. */
+async function withSubpage() {
+  tree = [{ ...page, children: [{ id: 'p2', kind: 'page', title: 'Deploy', role: 'read', own_grants: false, children: [] } as Entry] }]
+  await navigation.loadTree(area.id)
+}
+
+test('for a Page with subpages, exporting as PDF first asks whether they come along', async () => {
+  await withSubpage()
+  await searching.take('>export as pdf')
+  expect(searching.palette.step?.label).toBe('Subpages')
+  expect(searching.options()).toEqual(['With subpages', 'Only this page'])
+
+  await searching.take('only')
+  expect(searching.palette.step?.label).toBe('PDF Style')
+  await searching.take('plain')
+  await searching.take('Draft')
+
+  expect(exportPdfToFile).toHaveBeenCalledWith({ area_id: 'a1', entry_id: 'p1', pdf_style_id: 's1', subtitle: 'Draft', include_subpages: false })
+})
+
+test('with subpages, the default, the PDF Export is made as before', async () => {
+  await withSubpage()
+  pdfStyles = [style('s1', 'Plain', true)]
+  await searching.take('>export as pdf')
+  await searching.press('Enter')
+  expect(searching.palette.step).toMatchObject({ kind: 'text', label: 'Subtitle on the cover (optional)' })
+  await searching.press('Enter')
+
+  expect(exportPdfToFile).toHaveBeenCalledWith({ area_id: 'a1', entry_id: 'p1' })
 })
 
 test('Escape steps back from the subtitle to the PDF Styles, and from there to the commands', async () => {

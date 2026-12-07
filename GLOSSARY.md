@@ -68,6 +68,11 @@ A Page or Folder together with everything beneath it in the tree.
 _Avoid_: Subsite, Subbereich, sub-area, branch
 _German_: Teilbaum
 
+**Subpages**:
+The Pages and Folders beneath a Page, the rest of its Subtree; a PDF Export of a Page may leave them out.
+_Avoid_: Child pages, Kindseiten
+_German_: Unterseiten
+
 **Section**:
 A heading of a Page with everything after it up to the next heading of the same or a higher level.
 _Avoid_: Chapter, block, Abschnitt
