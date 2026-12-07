@@ -6,7 +6,7 @@ The search field at the top of the sidebar finds Pages by their title, their con
 
 ## Plain words
 
-Type a few words, such as `deploy canary`. Matches in a title come first, and each result shows the passage that matched, with the words highlighted.
+Type a few words, such as `deploy canary`. A Page must contain them all. Matches in a title come first, and each result shows the passage that matched, with the words highlighted.
 
 - **Typos are forgiven.** `rolback` still finds "Rollback". Short words must be spelt right; longer ones may have a letter or two wrong.
 - **Word forms match.** `deploying` finds "deploy" and "deployed", in English and in German.
@@ -16,9 +16,26 @@ Type a few words, such as `deploy canary`. Matches in a title come first, and ea
 
 When you look at an Area or one of its Pages, the search covers that Area first. The switch above the results widens it to **Every Area**. Elsewhere, such as on the start screen, it searches every Area.
 
-## Tags
+## Saying more than plain words
 
-A word written with a leading **#**, such as `#ops`, keeps only the Pages with that Tag. With several, a Page must carry them all. `#ops canary` finds the Pages tagged ops that mention a canary.
+Plain words are all you usually need. When they find too much, a query can say more. The **?** at the end of the search field shows it all in short, under **How to search**.
+
+![How to search, behind the ? in the search field](search-syntax.png)
+
+- **`tag:ops`** or **`#ops`** keeps only the Pages with that Tag. With several, a Page must carry them all.
+- **`title:rollback`** looks for the word in the title only.
+- **`"release a canary"`**, in quotes, finds these words next to each other, as written: no typos, no other word forms.
+- **`-`** or **`NOT`** before a word, a Tag or a phrase leaves out the Pages that match it, such as `-#ops` or `NOT draft`.
+- **`OR`** between two terms finds the Pages with either of them.
+- **`area:Platform`** keeps only the Pages of the Area of that name. Write a name with spaces in quotes: `area:"Team notes"`.
+
+Try these in this Turtle:
+
+- `#ops canary` finds "Deploying to production", the Page tagged ops that mentions a canary.
+- `title:rollback OR title:glossary` finds "Rollback" and "Glossary", but none of the Pages that only mention them.
+- `area:Platform canary -#ops` finds "Glossary": it is in the Area Platform and mentions a canary, but is not tagged ops.
+
+Whatever the search does not understand, such as a quote that is never closed or a field it does not know, it looks for as plain words. A query is never wrong.
 
 ## Attachments
 
