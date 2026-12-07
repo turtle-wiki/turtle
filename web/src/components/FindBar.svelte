@@ -127,6 +127,8 @@
   }
 
   function onfieldkeydown(event: KeyboardEvent) {
+    // Enter that ends a composition, as with a Japanese or Chinese input method, only ends it.
+    if (event.isComposing) return
     if (event.key === 'Enter') {
       event.preventDefault()
       if (event.currentTarget === replaceField && !event.shiftKey) replaceOne()
