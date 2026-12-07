@@ -16,6 +16,7 @@ import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { ySyncPluginKey } from '@tiptap/y-tiptap'
 
 /** How the text looked for is matched. */
 export type FindOptions = { matchCase: boolean; wholeWord: boolean }
@@ -84,12 +85,30 @@ function currentFrom(matches: Match[], at: number): number {
   return index < 0 ? 0 : index
 }
 
+/**
+ * Where a position stands after a change. A change from the shared document,
+ * someone else's or an undo, replaces the whole content at once, which would
+ * take every position to the top; there the position is kept by what changed
+ * between the old content and the new.
+ */
+function mapped(tr: Transaction, old: Node, at: number): number {
+  const shared = (tr.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)?.isChangeOrigin
+  if (!shared) return tr.mapping.map(at, -1)
+  const start = old.content.findDiffStart(tr.doc.content)
+  if (start === null || at <= start) return at
+  const end = old.content.findDiffEnd(tr.doc.content)
+  if (!end) return at
+  // Where the change repeats what stands before it, both ends are found too early.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b))
+  return at >= end.a + overlap ? at + end.b - end.a : start
+}
+
 export function findPlugin(): Plugin<State> {
   return new Plugin<State>({
     key,
     state: {
       init: () => ({ search: NOTHING, matches: [], current: -1, at: 0, open: false }),
-      apply(tr, value, _old, state) {
+      apply(tr, value, old, state) {
         const meta = tr.getMeta(key) as Meta | undefined
         if (meta && 'close' in meta) return { search: NOTHING, matches: [], current: -1, at: 0, open: false }
         if (meta && 'step' in meta) {
@@ -99,11 +118,11 @@ export function findPlugin(): Plugin<State> {
           return { ...value, current, at: value.matches[current].from }
         }
         if (meta && 'search' in meta) {
-          const at = meta.at ?? tr.mapping.map(value.at, -1)
+          const at = meta.at ?? mapped(tr, old.doc, value.at)
           const matches = findMatches(state.doc, meta.search)
           return { search: meta.search, matches, at, current: currentFrom(matches, at), open: true }
         }
-        const at = meta && 'at' in meta ? meta.at : tr.mapping.map(value.at, -1)
+        const at = meta && 'at' in meta ? meta.at : mapped(tr, old.doc, value.at)
         if (!tr.docChanged && !(meta && 'at' in meta)) return value
         // Others' edits change what is found as they arrive.
         const matches = tr.docChanged ? findMatches(state.doc, value.search) : value.matches

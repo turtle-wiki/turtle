@@ -1,4 +1,5 @@
 import { getSchema } from '@tiptap/core'
+import { Slice } from '@tiptap/pm/model'
 import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test, vi } from 'vitest'
@@ -122,6 +123,16 @@ test('what is found follows a change to the content', () => {
   expect(shown(state)).toEqual(['[two]', 'two'])
   state = state.apply(state.tr.delete(5, 8))
   expect(shown(state)).toEqual(['[two]'])
+})
+
+test('the current match keeps its place when the shared document replaces the whole content', () => {
+  let state = searched(stateOf(paragraph(text('one two one'), text(' one'))), plain('one'))
+  state = state.apply(stepMatch(state, 1))
+  expect(shown(state)).toEqual(['one', '[one]', 'one'])
+  // Someone else types at the start; y-tiptap hands over the whole content anew.
+  const after = docOf(paragraph(text('Now one two one'), text(' one')))
+  const tr = state.tr.replace(0, state.doc.content.size, new Slice(after.content, 0, 0)).setMeta(ySyncPluginKey, { isChangeOrigin: true })
+  expect(shown(state.apply(tr))).toEqual(['one', '[one]', 'one'])
 })
 
 test('Replace changes the current match and moves on to the next', () => {
