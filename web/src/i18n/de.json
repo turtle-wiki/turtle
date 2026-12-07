@@ -703,7 +703,7 @@
   "search_box.search_every_area": "Alle Bereiche durchsuchen",
   "search_box.search_every_area_for": "Alle Bereiche nach „{query}“ durchsuchen",
   "search_field.search_every_area": "Alle Bereiche durchsuchen",
-  "search_syntax.area": "Nur in diesem Bereich",
+  "search_syntax.area": "Nur im Bereich dieses Namens",
   "search_syntax.area_example": "area:Handbuch\narea:„Team-Notizen“",
   "search_syntax.button": "So suchen Sie",
   "search_syntax.documentation": "Mehr in der Dokumentation",

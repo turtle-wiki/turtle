@@ -703,7 +703,7 @@
   "search_box.search_every_area": "Search every Area",
   "search_box.search_every_area_for": "Search every Area for “{query}”",
   "search_field.search_every_area": "Search every Area",
-  "search_syntax.area": "Only in this Area",
+  "search_syntax.area": "Only in the Area of that name",
   "search_syntax.area_example": "area:Handbook\narea:\"Team notes\"",
   "search_syntax.button": "How to search",
   "search_syntax.documentation": "More in the documentation",
