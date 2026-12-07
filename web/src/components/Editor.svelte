@@ -6,6 +6,7 @@
   import type { Awareness } from 'y-protocols/awareness'
   import type * as Y from 'yjs'
   import { AgentChanges } from '../lib/agent-changes'
+  import { Find } from '../lib/find'
   import { CommentPassages } from '../lib/passages'
   import { contentExtensions } from '../lib/extensions'
   import { t } from '../lib/i18n.svelte'
@@ -82,6 +83,7 @@
           }),
         }),
         AgentChanges,
+        Find,
         CommentPassages.configure({ onchoose: threadId => onpassage(threadId) }),
         ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ],
@@ -492,6 +494,17 @@
 
   .editor :global(.comment-passage.chosen) {
     background: var(--color-comment-chosen);
+  }
+
+  /* What the find bar finds; the current match stands out. */
+  .editor :global(.find-match) {
+    border-radius: var(--radius-s);
+    background: var(--color-found);
+  }
+
+  .editor :global(.find-match.current) {
+    background: var(--color-found-current);
+    outline: var(--line) solid var(--color-focus);
   }
 
   /* An Agent's change: a tinted band with a rule on the left and the Agent's

@@ -13,7 +13,8 @@
  * only where it means something: where you are and what has the focus
  * (--color-accent, --color-focus), the people editing a Page
  * (--color-person-*), an Agent's change (--color-agent), a passage
- * someone commented on (--color-comment), which Area
+ * someone commented on (--color-comment), text the find bar found
+ * (--color-found), which Area
  * something is in (--color-area-*), and the kind of a callout
  * (--color-callout-*).
  */
@@ -51,6 +52,9 @@
   --color-comment: light-dark(#a86b0c, #e0b04f);
   --color-comment-soft: light-dark(rgb(232 170 50 / 0.2), rgb(224 176 79 / 0.16));
   --color-comment-chosen: light-dark(rgb(232 170 50 / 0.42), rgb(224 176 79 / 0.36));
+  /* Text the find bar found: tinted, the current match in the focus colour. */
+  --color-found: light-dark(rgb(79 115 86 / 0.16), rgb(156 196 162 / 0.18));
+  --color-found-current: light-dark(rgb(79 115 86 / 0.38), rgb(156 196 162 / 0.4));
   /* How strongly another person's selection is tinted in their colour. */
   --mix-selection: 18%;
   /* A bar that stays at the top while the Page scrolls beneath it. */
@@ -228,6 +232,9 @@
   --size-mention-picture: 20px;
   /* The formatting toolbar: its buttons, separators and the text style menu. */
   --size-tool: 30px;
+  /* The find bar's field never narrower than a few words, and its count wide enough for "999 of 999". */
+  --width-find-field: 160px;
+  --width-find-count: 72px;
   --height-tool-separator: 18px;
   --width-text-style: 136px;
   --width-text-style-menu: 220px;

@@ -31,6 +31,7 @@
   import Comments from './Comments.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
+  import FindBar from './FindBar.svelte'
   import MarkdownView from './MarkdownView.svelte'
   import PassageComment from './PassageComment.svelte'
   import People from './People.svelte'
@@ -61,6 +62,7 @@
   let loaded = $state(false)
   let editor = $state.raw<TipTap | null>(null)
   let markdownShown = $state(false)
+  let pageElement = $state<HTMLElement>()
   let versionsShown = $state(false)
 
   /**
@@ -281,7 +283,7 @@
   )
 </script>
 
-<article class="page">
+<article class="page" bind:this={pageElement}>
   <header class="bar">
     <nav class="path" aria-label={t('page_view.path_label')}>
       <a href={areaLink} onclick={event => router.follow(event, areaLink)}>{areaName(page.area)}</a>
@@ -357,9 +359,14 @@
         {/if}
       </div>
 
-      <!-- Someone who can only read gets no formatting buttons. -->
-      {#if editable && editor}
-        <Toolbar {editor} template={!!page.template} />
+      <!-- Someone who can only read gets no formatting buttons, but can find text. -->
+      {#if editor && pageElement}
+        <div class="tools">
+          <FindBar {editor} {editable} within={pageElement} />
+          {#if editable}
+            <Toolbar {editor} template={!!page.template} />
+          {/if}
+        </div>
       {/if}
 
       <!-- The editor starts only once the stored content is here, so it never
@@ -406,6 +413,13 @@
 <style>
   .page {
     min-height: 100%;
+  }
+
+  /* The find bar and the toolbar stay under the Page's bar together. */
+  .tools {
+    position: sticky;
+    top: var(--height-bar);
+    z-index: 1;
   }
 
   .bar {
