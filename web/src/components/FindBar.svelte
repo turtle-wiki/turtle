@@ -22,7 +22,7 @@
     editor: Editor
     /** Whether the Page can be changed: only then is replacing offered. */
     editable: boolean
-    /** The part of the screen whose shortcuts open the bar: the Page. */
+    /** The part of the screen whose shortcuts open the bar: the Page, but not a side panel (`aside`) in it. */
     within: HTMLElement
   } = $props()
 
@@ -120,6 +120,8 @@
       // A second press in the bar is for the browser's own find.
       if (asked === 'find' && open && bar?.contains(target)) return
       if (!target || !(within.contains(target) || target === document.body)) return
+      // A side panel, such as the Markdown or the Versions, shows text the bar cannot find: the browser can.
+      if (target instanceof Element && target.closest('aside')) return
       event.preventDefault()
       void show(asked === 'replace')
       return
