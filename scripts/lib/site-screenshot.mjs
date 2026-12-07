@@ -74,7 +74,12 @@ await go(path)
 let clip
 if (prepare) {
   const kept = await inPage(readFileSync(prepare, 'utf8'))
-  if (kept) clip = { scale: 1, ...kept }
+  if (kept !== undefined && kept !== null) {
+    if (!['x', 'y', 'width', 'height'].every(side => typeof kept[side] === 'number')) {
+      throw new Error(`${prepare} returned ${JSON.stringify(kept)}, not the part of the window to keep as {x, y, width, height}.`)
+    }
+    clip = { scale: 1, ...kept }
+  }
   // What it opened has faded in.
   await sleep(600)
 }
