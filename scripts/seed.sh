@@ -97,11 +97,11 @@ for ((i = ${#files[@]} - 1; i >= 0; i--)); do
   guide=${files[i]}
   page=${pages[i]}
   markdown=$(tail -n +2 "$guide")
-  for picture in $(grep -o '([^()]*\.png)' "$guide" | tr -d '()' | sort -u); do
+  while IFS= read -r picture; do
     url=$(op attach_file "$(base64 <"$guides/$picture" | tr -d '\n' | jq -R --arg page "$page" --arg name "$picture" \
       '{page_id: $page, name: $name, content: .}')" | jq -r '.url')
     markdown=${markdown//"($picture)"/"($url)"}
-  done
+  done < <(grep -o '!\[[^]]*\]([^()]*\.png)' "$guide" | sed 's/.*(\(.*\))$/\1/' | sort -u)
   write "$page" "$markdown"
 done
 
