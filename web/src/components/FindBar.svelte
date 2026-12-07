@@ -10,7 +10,7 @@
   import type { Editor } from '@tiptap/core'
   import { yUndoPluginKey } from '@tiptap/y-tiptap'
   import { tick, untrack } from 'svelte'
-  import { asksForFind, closeSearch, found, replaceAll, replaceCurrent, setSearch, stepMatch, type Found } from '../lib/find'
+  import { asksForFind, closeSearch, found, replaceAll, replaceCurrent, setSearch, startAtSelection, stepMatch, type Found } from '../lib/find'
   import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
 
@@ -67,7 +67,11 @@
     const { from, to, empty } = editor.state.selection
     // What is selected on one line is what is looked for.
     const selected = empty ? '' : editor.state.doc.textBetween(from, to, '\n')
-    if (selected && !selected.includes('\n')) query = selected
+    if (selected && !selected.includes('\n')) {
+      // With the bar open already, the search starts over at what is selected.
+      editor.view.dispatch(startAtSelection(editor.state))
+      query = selected
+    }
     replacing = withReplace && editable
     open = true
     await tick()

@@ -170,6 +170,11 @@ export function setSearch(state: EditorState, search: Search): Transaction {
   return searchOnly(state.tr.setMeta(key, { search, at } satisfies Meta))
 }
 
+/** Makes the search, as it changes next, start over at the cursor: for text just selected to look for. */
+export function startAtSelection(state: EditorState): Transaction {
+  return searchOnly(state.tr.setMeta(key, { at: state.selection.from } satisfies Meta))
+}
+
 /** Makes the next match, or with -1 the one before, the current one, starting over at either end. */
 export function stepMatch(state: EditorState, step: 1 | -1): Transaction {
   return searchOnly(state.tr.setMeta(key, { step } satisfies Meta))

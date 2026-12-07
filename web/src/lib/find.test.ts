@@ -5,7 +5,7 @@ import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySy
 import { expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { contentExtensions } from './extensions'
-import { asksForFind, findPlugin, found, replaceAll, replaceCurrent, setSearch, stepMatch, closeSearch, type Search } from './find'
+import { asksForFind, findPlugin, found, replaceAll, replaceCurrent, setSearch, startAtSelection, stepMatch, closeSearch, type Search } from './find'
 import { commentPassagesPlugin, passageBetween, placedPassages, showPassages } from './passages'
 
 // A Page link is followed through the router, which reads the address bar as it loads.
@@ -104,6 +104,14 @@ test('a search starts at the first match from the cursor, and steps round at eit
   // Changing what is looked for keeps the place.
   current = searched(current, plain('a3'))
   expect(shown(current)).toEqual(['[a3]'])
+})
+
+test('text selected while a search is open is looked for from where it is', () => {
+  let state = searched(stateOf(paragraph(text('foo bar foo bar'))), plain('foo'))
+  expect(shown(state)).toEqual(['[foo]', 'foo'])
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 13, 16)))
+  state = state.apply(startAtSelection(state))
+  expect(shown(searched(state, plain('bar')))).toEqual(['bar', '[bar]'])
 })
 
 test('a search writes nothing into the Page, and closing it highlights nothing', () => {
