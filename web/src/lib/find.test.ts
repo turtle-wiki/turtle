@@ -47,6 +47,9 @@ test('a whole word is not found inside a longer one', () => {
   expect(shown(searched(state, plain('cat', { wholeWord: true })))).toEqual(['[cat]', 'cat'])
   expect(shown(searched(state, plain('caf', { wholeWord: true })))).toEqual([])
   expect(shown(searched(state, plain('cat')))).toHaveLength(5)
+  // A word found within a longer one does not hide the whole word that starts inside it.
+  expect(shown(searched(stateOf(paragraph(text('xa-a-a'))), plain('a-a', { wholeWord: true })))).toEqual(['[a-a]'])
+  expect(shown(searched(stateOf(paragraph(text('xaa aa'))), plain('aa', { wholeWord: true })))).toEqual(['[aa]'])
 })
 
 test('what is typed is found as it stands, with no pattern in it', () => {

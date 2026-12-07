@@ -40,8 +40,11 @@ export const MOST_HIGHLIGHTED = 1000
 export function findMatches(doc: Node, search: Search): Match[] {
   if (!search.query) return []
   const escaped = search.query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const source = search.wholeWord ? `(?<!${WORD})${escaped}(?!${WORD})` : escaped
+  // The start of a word is checked by hand: Safari before 16.4 cannot look behind in a pattern.
+  const source = search.wholeWord ? `${escaped}(?!${WORD})` : escaped
   const pattern = new RegExp(source, search.matchCase ? 'gu' : 'giu')
+  const wordEnd = new RegExp(`${WORD}$`, 'u')
+  const { wholeWord } = search
   const matches: Match[] = []
   doc.descendants((node, position) => {
     if (!node.isTextblock) return true
@@ -49,8 +52,14 @@ export function findMatches(doc: Node, search: Search): Match[] {
     let run = ''
     let start = 0
     const search = () => {
-      for (const found of run.matchAll(pattern)) {
-        if (found[0].length) matches.push({ from: start + found.index, to: start + found.index + found[0].length })
+      pattern.lastIndex = 0
+      for (let found = pattern.exec(run); found; found = pattern.exec(run)) {
+        if (wholeWord && wordEnd.test(run.slice(Math.max(0, found.index - 2), found.index))) {
+          // Inside a word: the next match may start within this one.
+          pattern.lastIndex = found.index + 1
+          continue
+        }
+        matches.push({ from: start + found.index, to: start + found.index + found[0].length })
       }
     }
     node.forEach((child, offset) => {
