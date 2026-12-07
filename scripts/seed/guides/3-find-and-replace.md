@@ -8,7 +8,7 @@ The search in the sidebar finds Pages. To find a word in the Page you have open,
 
 Press **⌘F** (**Ctrl+F** on Windows and Linux) in a Page. The find bar opens above the toolbar and stays in view while you scroll. Type what you look for: every match is highlighted, the current one more strongly, and the bar counts them, such as "2 of 7".
 
-- **Enter** or the arrow buttons go to the next match, **Shift+Enter** to the previous one. **F3** and **Shift+F3** do the same.
+- **Enter** or the down arrow goes to the next match, **Shift+Enter** or the up arrow to the previous one. **F3** and **Shift+F3** do the same.
 - **Aa** matches upper and lower case exactly: `Area` then no longer finds "area".
 - **Word** finds whole words only: `tag` then no longer finds "Tags".
 - Select a few words before you press **⌘F**, and the bar looks for them.
