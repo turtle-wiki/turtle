@@ -29,7 +29,7 @@ Plain words are all you usually need. When they find too much, a query can say m
 - **`OR`** between two terms finds the Pages with either of them.
 - **`area:Platform`** keeps only the Pages of the Area of that name. Write a name with spaces in quotes: `area:"Team notes"`.
 
-Try these in this Turtle:
+Try these in this Turtle. They find Pages in the Area Platform, so from here in the Handbook switch the search to **Every Area** first:
 
 - `#ops canary` finds "Deploying to production", the Page tagged ops that mentions a canary.
 - `title:rollback OR title:glossary` finds "Rollback" and "Glossary", but none of the Pages that only mention them.
