@@ -1,7 +1,7 @@
 <script lang="ts" module>
   /* Icons only where a word would be worse: folding, Folders, the search, a
-     few compact controls of the sidebar, the formatting toolbar, and the Agent
-     mark. Drawn on 16 units in the text colour. */
+     few compact controls of the sidebar, the formatting toolbar, the find bar,
+     and the Agent mark. Drawn on 16 units in the text colour. */
   const PATHS = {
     chevron: 'M6 4l4 4-4 4',
     folder: 'M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z',
@@ -37,6 +37,9 @@
     undo: 'M5.5 3.5L2.5 6.5l3 3M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7.5',
     redo: 'M10.5 3.5l3 3-3 3M13.5 6.5h-7a3.5 3.5 0 0 0 0 7h2',
     caret: 'M5 6.5l3 3 3-3',
+    // The find bar's way to the match before and the one after.
+    up: 'M4.5 10l3.5-3.5 3.5 3.5',
+    down: 'M4.5 6l3.5 3.5 3.5-3.5',
     // A menu of choices marks the one in force; words alone would not show which.
     check: 'M3.5 8.5l3 3 6-7',
     // Beside a Page or Folder with access of its own, which no word fits beside a title.

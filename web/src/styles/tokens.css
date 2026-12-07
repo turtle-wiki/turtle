@@ -13,7 +13,8 @@
  * only where it means something: where you are and what has the focus
  * (--color-accent, --color-focus), the people editing a Page
  * (--color-person-*), an Agent's change (--color-agent), a passage
- * someone commented on (--color-comment), which Area
+ * someone commented on (--color-comment), what a search in the Page
+ * found (--color-find), which Area
  * something is in (--color-area-*), and the kind of a callout
  * (--color-callout-*).
  */
@@ -51,6 +52,9 @@
   --color-comment: light-dark(#a86b0c, #e0b04f);
   --color-comment-soft: light-dark(rgb(232 170 50 / 0.2), rgb(224 176 79 / 0.16));
   --color-comment-chosen: light-dark(rgb(232 170 50 / 0.42), rgb(224 176 79 / 0.36));
+  /* What the find bar found in the Page, and the match it is at: a marker's yellow, apart from a Comment's amber. */
+  --color-find: light-dark(rgb(250 214 30 / 0.35), rgb(250 214 30 / 0.22));
+  --color-find-current: light-dark(rgb(250 170 20 / 0.7), rgb(250 170 20 / 0.55));
   /* How strongly another person's selection is tinted in their colour. */
   --mix-selection: 18%;
   /* A bar that stays at the top while the Page scrolls beneath it. */
@@ -231,6 +235,9 @@
   --height-tool-separator: 18px;
   --width-text-style: 136px;
   --width-text-style-menu: 220px;
+  /* The find bar in a Page, floating under the toolbar, and its fields. */
+  --width-find: 560px;
+  --width-find-field: 180px;
   /* An Agent's change: how far its band reaches past the text on either
      side, where its rule and its name sit, and the Agent mark beside it. */
   --reach-agent-band: 10px;

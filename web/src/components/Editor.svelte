@@ -8,6 +8,7 @@
   import { AgentChanges } from '../lib/agent-changes'
   import { CommentPassages } from '../lib/passages'
   import { contentExtensions } from '../lib/extensions'
+  import { Find } from '../lib/find'
   import { t } from '../lib/i18n.svelte'
   import type { ImageOptions } from '../lib/image'
   import { personColor, type Person } from '../lib/person'
@@ -83,6 +84,7 @@
         }),
         AgentChanges,
         CommentPassages.configure({ onchoose: threadId => onpassage(threadId) }),
+        Find,
         ...(placeholder ? [Placeholder.configure({ placeholder })] : []),
       ],
       editable,
@@ -492,6 +494,16 @@
 
   .editor :global(.comment-passage.chosen) {
     background: var(--color-comment-chosen);
+  }
+
+  /* What the find bar found, the match it is at standing out. */
+  .editor :global(.find-match) {
+    border-radius: var(--radius-s);
+    background: var(--color-find);
+  }
+
+  .editor :global(.find-match.current) {
+    background: var(--color-find-current);
   }
 
   /* An Agent's change: a tinted band with a rule on the left and the Agent's

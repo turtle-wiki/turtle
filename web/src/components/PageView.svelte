@@ -31,6 +31,7 @@
   import Comments from './Comments.svelte'
   import CopyPageMenu from './CopyPageMenu.svelte'
   import Editor from './Editor.svelte'
+  import FindBar from './FindBar.svelte'
   import MarkdownView from './MarkdownView.svelte'
   import PassageComment from './PassageComment.svelte'
   import People from './People.svelte'
@@ -357,9 +358,15 @@
         {/if}
       </div>
 
-      <!-- Someone who can only read gets no formatting buttons. -->
-      {#if editable && editor}
-        <Toolbar {editor} template={!!page.template} />
+      {#if editor}
+        <!-- Stays under the Page's bar with the toolbar, so the find bar floats under the toolbar wherever the Page is scrolled to. -->
+        <div class="tools">
+          <!-- Someone who can only read gets no formatting buttons, and can find but not replace. -->
+          {#if editable}
+            <Toolbar {editor} template={!!page.template} />
+          {/if}
+          <FindBar {editor} {editable} />
+        </div>
       {/if}
 
       <!-- The editor starts only once the stored content is here, so it never
@@ -489,6 +496,13 @@
 
   .head {
     margin-bottom: var(--space-8);
+  }
+
+  /* The toolbar's own margin falls outside, so the find bar sits right under the toolbar. */
+  .tools {
+    position: sticky;
+    top: var(--height-bar);
+    z-index: 1;
   }
 
   /* What is offered on a selected passage lies over the content. */
