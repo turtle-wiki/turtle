@@ -113,6 +113,8 @@ function mapped(tr: Transaction, old: Node, at: number): number {
 }
 
 export function findPlugin(): Plugin<State> {
+  // Drawn once for each state of the search, not again on every move of the cursor.
+  const drawn = new WeakMap<State, DecorationSet>()
   return new Plugin<State>({
     key,
     state: {
@@ -142,13 +144,17 @@ export function findPlugin(): Plugin<State> {
       decorations(state) {
         const found = key.getState(state)
         if (!found?.matches.length) return null
+        const known = drawn.get(found)
+        if (known) return known
         const shown = found.matches.length > MOST_HIGHLIGHTED ? [found.matches[found.current]] : found.matches
-        return DecorationSet.create(
+        const decorations = DecorationSet.create(
           state.doc,
           shown.map(match =>
             Decoration.inline(match.from, match.to, { class: match === found.matches[found.current] ? 'find-match current' : 'find-match' }),
           ),
         )
+        drawn.set(found, decorations)
+        return decorations
       },
     },
   })
