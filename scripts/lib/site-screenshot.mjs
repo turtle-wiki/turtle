@@ -70,11 +70,14 @@ const signedIn = await inPage(
 )
 if (signedIn !== 200) throw new Error(`Signing in to ${base} failed with status ${signedIn}. Is this the Turtle that TURTLE_DATA was seeded for?`)
 await go(path)
+/** The part of the window to keep, if what prepared the picture said so. */
+let clip
 if (prepare) {
-  await inPage(readFileSync(prepare, 'utf8'))
+  const kept = await inPage(readFileSync(prepare, 'utf8'))
+  if (kept) clip = { scale: 1, ...kept }
   // What it opened has faded in.
   await sleep(600)
 }
-const shot = await send('Page.captureScreenshot', { format: 'png' })
+const shot = await send('Page.captureScreenshot', { format: 'png', ...(clip && { clip }) })
 writeFileSync(out, Buffer.from(shot.data, 'base64'))
 socket.close()
