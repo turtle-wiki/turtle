@@ -269,6 +269,11 @@ The passage of a Page's content shown with a search result, with the words that 
 _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
 
+**Search syntax**:
+What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
+_Avoid_: Query language, search operators, advanced search
+_German_: Suchsyntax
+
 **Command palette**:
 The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
 _Avoid_: Command bar, quick actions, launcher

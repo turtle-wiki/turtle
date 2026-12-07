@@ -17,6 +17,7 @@
   import CommandList from './CommandList.svelte'
   import Icon from './Icon.svelte'
   import SearchResults from './SearchResults.svelte'
+  import SearchSyntax from './SearchSyntax.svelte'
 
   /** The Area being looked at, if any; the search covers only it unless widened. */
   const { area }: { area?: Area } = $props()
@@ -136,6 +137,8 @@
     />
     {#if !focused && !query}
       <kbd aria-hidden="true">{shortcut('Mod+K')}</kbd>
+    {:else if !palette.active}
+      <SearchSyntax />
     {/if}
   </div>
   {#if open}

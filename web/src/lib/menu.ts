@@ -9,6 +9,12 @@ const items = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[ro
 /** Opens a menu at its trigger, above or below it, kept inside the window, with the first item focused. */
 export function openMenu(menu: HTMLElement, trigger: HTMLElement, side: 'below' | 'above' = 'below') {
   menu.showPopover()
+  place(menu, trigger, side)
+  items(menu)[0]?.focus()
+}
+
+/** Puts an open popover at its trigger, above or below it, kept inside the window. */
+export function place(menu: HTMLElement, trigger: HTMLElement, side: 'below' | 'above' = 'below') {
   const gap = parseFloat(getComputedStyle(menu).getPropertyValue('--space-1')) || 0
   const at = trigger.getBoundingClientRect()
   const size = menu.getBoundingClientRect()
@@ -16,7 +22,6 @@ export function openMenu(menu: HTMLElement, trigger: HTMLElement, side: 'below' 
   const top = side === 'above' ? at.top - size.height - gap : at.bottom + gap
   menu.style.left = `${Math.max(gap, left)}px`
   menu.style.top = `${Math.max(gap, Math.min(top, innerHeight - size.height - gap))}px`
-  items(menu)[0]?.focus()
 }
 
 /** Moves through an open menu: the arrow keys go to the next and previous item, around the ends. */

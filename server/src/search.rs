@@ -3,15 +3,18 @@
 //! operations layer hands it the documents and, with every query, the access
 //! it must stay within.
 
+pub mod query;
+
 use anyhow::Context;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tantivy::collector::TopDocs;
 use tantivy::Order;
 use tantivy::query::{
-    BooleanQuery, ConstScoreQuery, DisjunctionMaxQuery, FuzzyTermQuery, Occur, Query, TermQuery, TermSetQuery,
+    BooleanQuery, ConstScoreQuery, DisjunctionMaxQuery, EmptyQuery, FuzzyTermQuery, Occur, PhraseQuery, Query, TermQuery,
+    TermSetQuery,
 };
 use tantivy::schema::{
     Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions, Value, FAST, STORED, STRING,
@@ -24,7 +27,7 @@ use tantivy::{IndexReader, IndexWriter, TantivyDocument, Term};
 
 /// Changes whenever the schema or the analysis changes, so an index written
 /// by an older Turtle is rebuilt instead of read wrongly.
-const SCHEMA_VERSION: &str = "5";
+const SCHEMA_VERSION: &str = "6";
 const VERSION_FILE: &str = "turtle-search-version";
 /// Present only while no Turtle has the index open and everything was
 /// written before it closed. Without it, changes may have been lost in a
@@ -65,10 +68,12 @@ pub struct Linking {
 
 /// What a query asks.
 pub struct Search<'a> {
-    /// The words to look for.
-    pub text: &'a str,
-    /// Tags, as they are stored, that a Page must all carry.
-    pub tags: &'a [String],
+    /// What was typed, read; its Tags as they are stored.
+    pub query: &'a query::Query,
+    /// The IDs of the Areas the caller can read, by their names in lower
+    /// case, for the query's Areas. An Area named in the query and absent
+    /// here matches no Page.
+    pub areas: &'a HashMap<String, Vec<String>>,
     /// Only Pages of this Area; every Area if absent.
     pub area_id: Option<&'a str>,
     /// Only Pages whose `access` is one of these; every Page if absent. A
@@ -246,22 +251,16 @@ impl Index {
         Ok(())
     }
 
-    /// Matches a Page that contains the word in its title or text. The
-    /// score decides the order: a word in the title as written or as a word
-    /// form beats a word in the title with a typo or still being typed, and
-    /// either beats any number of matches in the text. Among equals, the
-    /// usual relevance applies.
-    fn word_query(&self, word: &Word, being_typed: bool) -> Box<dyn Query> {
+    /// Matches a Page that contains the word in its title or text, or only
+    /// in its title. The score decides the order: a word in the title as
+    /// written or as a word form beats a word in the title with a typo or
+    /// still being typed, and either beats any number of matches in the
+    /// text. Among equals, the usual relevance applies.
+    fn word_query(&self, word: &Word, title_only: bool) -> Box<dyn Query> {
         // The best of the three analyses counts, not their sum, which keeps
         // a match in the text far below the fixed score of a title match:
         // relevance grows only with the logarithm of the number of Pages.
-        let exact = |words: Words| -> Box<dyn Query> {
-            Box::new(DisjunctionMaxQuery::new(vec![
-                term(words.raw, &word.raw),
-                term(words.english, &word.english),
-                term(words.german, &word.german),
-            ]))
-        };
+        let exact = |words: Words| exact(words, word);
         let loose = |words: Words| -> Box<dyn Query> {
             let typos = typos_allowed(&word.raw);
             let term = Term::from_field_text(words.raw, &word.raw);
@@ -269,24 +268,94 @@ impl Index {
             if typos > 0 {
                 alternatives.push(Box::new(FuzzyTermQuery::new(term.clone(), typos, true)));
             }
-            if being_typed {
+            if word.being_typed {
                 alternatives.push(Box::new(FuzzyTermQuery::new_prefix(term, typos, true)));
             }
             Box::new(BooleanQuery::union(alternatives))
         };
         let (title, text, names) = (self.fields.title, self.fields.text, self.fields.attachment_names);
-        Box::new(BooleanQuery::union(vec![
-            Box::new(ConstScoreQuery::new(exact(title), 1000.0)),
+        let mut clauses = vec![
+            Box::new(ConstScoreQuery::new(exact(title), 1000.0)) as Box<dyn Query>,
             // Breaks ties between title matches: the shorter title is closer.
             exact(title),
             Box::new(ConstScoreQuery::new(loose(title), 500.0)),
-            // A file name says as little about a Page as a word of its
-            // text does, so it never outranks a title.
-            exact(text),
-            Box::new(ConstScoreQuery::new(loose(text), 0.5)),
-            exact(names),
-            Box::new(ConstScoreQuery::new(loose(names), 0.5)),
-        ]))
+        ];
+        if !title_only {
+            clauses.extend([
+                // A file name says as little about a Page as a word of its
+                // text does, so it never outranks a title.
+                exact(text),
+                Box::new(ConstScoreQuery::new(loose(text), 0.5)),
+                exact(names),
+                Box::new(ConstScoreQuery::new(loose(names), 0.5)),
+            ]);
+        }
+        Box::new(BooleanQuery::union(clauses))
+    }
+
+    /// Matches a Page whose title, text or a file name holds the words next
+    /// to each other, as written; or only its title. Ranked like a word.
+    fn phrase_query(&self, phrase: &[String], title_only: bool) -> Box<dyn Query> {
+        let (title, text, names) = (self.fields.title, self.fields.text, self.fields.attachment_names);
+        let mut clauses = vec![
+            Box::new(ConstScoreQuery::new(in_order(title.raw, phrase), 1000.0)) as Box<dyn Query>,
+            in_order(title.raw, phrase),
+        ];
+        if !title_only {
+            clauses.extend([in_order(text.raw, phrase), in_order(names.raw, phrase)]);
+        }
+        Box::new(BooleanQuery::union(clauses))
+    }
+
+    /// What a term of the query matches, or none when it asks for nothing,
+    /// such as words without letters. An excluded word leaves out Pages
+    /// that hold it as written or as a word form, but not those with a word
+    /// a typo away, which would leave out more than was meant.
+    fn term_query(&self, asked: &query::Term, excluded: bool, areas: &HashMap<String, Vec<String>>) -> Option<Box<dyn Query>> {
+        // Filters add nothing to the score.
+        let filter = |query: Box<dyn Query>| -> Option<Box<dyn Query>> { Some(Box::new(ConstScoreQuery::new(query, 0.0))) };
+        match asked {
+            query::Term::Words { text, title_only, being_typed } => {
+                let words = words(text, *being_typed && !excluded);
+                if words.is_empty() {
+                    return None;
+                }
+                let clauses = words
+                    .iter()
+                    .map(|word| {
+                        let query = match excluded {
+                            false => self.word_query(word, *title_only),
+                            true => self.word_exactly(word, *title_only),
+                        };
+                        (Occur::Must, query)
+                    })
+                    .collect();
+                Some(Box::new(BooleanQuery::new(clauses)))
+            }
+            query::Term::Phrase { text, title_only } => {
+                let phrase = tokens(&mut analyzer(None), text);
+                (!phrase.is_empty()).then(|| self.phrase_query(&phrase, *title_only))
+            }
+            query::Term::Tag(tag) if tag.is_empty() => None,
+            query::Term::Tag(tag) => filter(term(self.fields.tags, tag)),
+            query::Term::Area(name) => match areas.get(&name.trim().to_lowercase()) {
+                Some(ids) => {
+                    let terms = ids.iter().map(|id| Term::from_field_text(self.fields.area_id, id));
+                    filter(Box::new(TermSetQuery::new(terms)))
+                }
+                None => filter(Box::new(EmptyQuery)),
+            },
+        }
+    }
+
+    /// Matches a Page with the word as written or as a word form in its
+    /// title, text or a file name, or only in its title.
+    fn word_exactly(&self, word: &Word, title_only: bool) -> Box<dyn Query> {
+        let mut clauses = vec![exact(self.fields.title, word)];
+        if !title_only {
+            clauses.extend([exact(self.fields.text, word), exact(self.fields.attachment_names, word)]);
+        }
+        Box::new(BooleanQuery::union(clauses))
     }
 
     fn document(&self, page: &PageDocument) -> TantivyDocument {
@@ -347,16 +416,32 @@ impl Index {
     }
 
     pub fn search(&self, query: &Search) -> anyhow::Result<Vec<Hit>> {
-        let words = words(query.text);
-        if words.is_empty() && query.tags.is_empty() {
+        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+        // Without words there is no relevance to rank by.
+        let mut ranked = false;
+        for alternatives in &query.query.required {
+            let mut matching: Vec<Box<dyn Query>> = Vec::new();
+            for term in alternatives {
+                if let Some(matches) = self.term_query(term, false, query.areas) {
+                    ranked |= matches!(term, query::Term::Words { .. } | query::Term::Phrase { .. });
+                    matching.push(matches);
+                }
+            }
+            match matching.len() {
+                0 => {}
+                1 => clauses.push((Occur::Must, matching.remove(0))),
+                _ => clauses.push((Occur::Must, Box::new(BooleanQuery::union(matching)))),
+            }
+        }
+        // Leaving things out of nothing finds nothing, not everything else.
+        if clauses.is_empty() {
             return Ok(Vec::new());
         }
-        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
-        for (index, word) in words.iter().enumerate() {
-            let being_typed = index == words.len() - 1;
-            clauses.push((Occur::Must, self.word_query(word, being_typed)));
+        for term in &query.query.excluded {
+            if let Some(matches) = self.term_query(term, true, query.areas) {
+                clauses.push((Occur::MustNot, matches));
+            }
         }
-        // Filters add nothing to the score.
         let mut filter = |query: Box<dyn Query>| {
             clauses.push((Occur::Must, Box::new(ConstScoreQuery::new(query, 0.0))));
         };
@@ -377,15 +462,12 @@ impl Index {
         if let Some(area_id) = query.area_id {
             filter(term(self.fields.area_id, area_id));
         }
-        for tag in query.tags {
-            filter(term(self.fields.tags, tag));
-        }
+        let shown = Highlight::of(query.query);
         let matching = BooleanQuery::new(clauses);
         let searcher = self.reader.searcher();
         let top = TopDocs::with_limit(query.limit.max(1));
-        // Without words there is no relevance to rank by, so the Pages come
-        // in the order of their titles.
-        let addresses: Vec<_> = if words.is_empty() {
+        // Without words the Pages come in the order of their titles.
+        let addresses: Vec<_> = if !ranked {
             let ordered = top.order_by_string_fast_field(TITLE_ORDER, Order::Asc);
             searcher.search(&matching, &ordered)?.into_iter().map(|(_, address)| address).collect()
         } else {
@@ -402,16 +484,16 @@ impl Index {
             let text = document.get_first(self.fields.text.raw).and_then(|value| value.as_str()).unwrap_or("");
             // The text shows a match in its context, so it comes first; a
             // file name alone at least shows why the Page was found.
-            let shown = if matches_any(text, &words) {
+            let text = if shown.matches_any(text) {
                 text
             } else {
                 document
                     .get_all(self.fields.attachment_names.raw)
                     .filter_map(|value| value.as_str())
-                    .find(|name| matches_any(name, &words))
+                    .find(|name| shown.matches_any(name))
                     .unwrap_or(text)
             };
-            hits.push(Hit { page_id: page_id.to_string(), snippet: snippet(shown, &words) });
+            hits.push(Hit { page_id: page_id.to_string(), snippet: snippet(text, &shown) });
         }
         Ok(hits)
     }
@@ -431,20 +513,47 @@ struct Word {
     raw: String,
     english: String,
     german: String,
+    /// Whether it also matches the words it is the beginning of.
+    being_typed: bool,
 }
 
-fn words(text: &str) -> Vec<Word> {
+/// The words of a text; with `being_typed`, the last of them is still being
+/// typed.
+fn words(text: &str, being_typed: bool) -> Vec<Word> {
     let (mut english, mut german) = (analyzer(Some(Language::English)), analyzer(Some(Language::German)));
     // Each word is stemmed as written, as the documents are: before its
     // letters are folded to plain ASCII.
-    token_spans(&mut analyzer(None), text)
+    let spans = token_spans(&mut analyzer(None), text);
+    let count = spans.len();
+    spans
         .into_iter()
-        .map(|(raw, span)| Word {
+        .enumerate()
+        .map(|(index, (raw, span))| Word {
             english: tokens(&mut english, &text[span.clone()]).concat(),
             german: tokens(&mut german, &text[span]).concat(),
             raw,
+            being_typed: being_typed && index + 1 == count,
         })
         .collect()
+}
+
+/// Matches a Page with the word as written or as a word form in one piece
+/// of text.
+fn exact(words: Words, word: &Word) -> Box<dyn Query> {
+    Box::new(DisjunctionMaxQuery::new(vec![
+        term(words.raw, &word.raw),
+        term(words.english, &word.english),
+        term(words.german, &word.german),
+    ]))
+}
+
+/// Matches a Page with the words, as written, next to each other in this
+/// order in one field.
+fn in_order(field: Field, phrase: &[String]) -> Box<dyn Query> {
+    match phrase {
+        [word] => term(field, word),
+        _ => Box::new(PhraseQuery::new(phrase.iter().map(|word| Term::from_field_text(field, word)).collect())),
+    }
 }
 
 /// How many typos a word may contain and still match: none in short words,
@@ -458,42 +567,84 @@ fn typos_allowed(word: &str) -> u8 {
     }
 }
 
-/// Whether any word of the text matches the query.
-fn matches_any(text: &str, query: &[Word]) -> bool {
-    !matched(text, query).1.is_empty()
+/// What a snippet highlights: the words and phrases a Page matched by,
+/// leaving out those excluded and those looked for in titles only.
+struct Highlight {
+    words: Vec<Word>,
+    /// Each phrase's words as written.
+    phrases: Vec<Vec<String>>,
+}
+
+impl Highlight {
+    fn of(query: &query::Query) -> Highlight {
+        let mut highlight = Highlight { words: Vec::new(), phrases: Vec::new() };
+        for term in query.required.iter().flatten() {
+            match term {
+                query::Term::Words { text, title_only: false, being_typed } => {
+                    highlight.words.extend(words(text, *being_typed));
+                }
+                query::Term::Phrase { text, title_only: false } => {
+                    highlight.phrases.push(tokens(&mut analyzer(None), text));
+                }
+                _ => {}
+            }
+        }
+        highlight.phrases.retain(|phrase| !phrase.is_empty());
+        highlight
+    }
+
+    /// Whether any word of the text is highlighted.
+    fn matches_any(&self, text: &str) -> bool {
+        !matched(text, self).1.is_empty()
+    }
 }
 
 /// Each word of a text with where it is.
 type Spans = Vec<(String, Range<usize>)>;
 
-/// The words of the text, and where among them are the ones that match the
-/// query.
-fn matched(text: &str, query: &[Word]) -> (Spans, Vec<Range<usize>>) {
+/// The words of the text, and where among them are the ones highlighted.
+fn matched(text: &str, highlight: &Highlight) -> (Spans, Vec<Range<usize>>) {
     // The three analyses split alike and drop the same over-long words, so
     // their tokens line up.
     let spans = token_spans(&mut analyzer(None), text);
     let english = tokens(&mut analyzer(Some(Language::English)), text);
     let german = tokens(&mut analyzer(Some(Language::German)), text);
-    let matched = spans
+    let mut highlighted: Vec<bool> = spans
         .iter()
         .zip(english.iter().zip(&german))
-        .filter(|((raw, _), (english, german))| {
-            query.iter().enumerate().any(|(index, word)| {
-                let being_typed = index == query.len() - 1;
-                word.matches(raw, english, german, being_typed)
-            })
-        })
-        .map(|((_, span), _)| span.clone())
+        .map(|((raw, _), (english, german))| highlight.words.iter().any(|word| word.matches(raw, english, german)))
         .collect();
+    // Whether a word is highlighted together with the next, as one phrase.
+    let mut joined = vec![false; spans.len()];
+    for phrase in &highlight.phrases {
+        for start in 0..spans.len().saturating_sub(phrase.len() - 1) {
+            let end = start + phrase.len();
+            if spans[start..end].iter().zip(phrase).all(|((raw, _), word)| raw == word) {
+                highlighted[start..end].fill(true);
+                joined[start..end - 1].fill(true);
+            }
+        }
+    }
+    let mut matched: Vec<Range<usize>> = Vec::new();
+    for (index, (_, span)) in spans.iter().enumerate() {
+        if !highlighted[index] {
+            continue;
+        }
+        match matched.last_mut() {
+            Some(last) if index > 0 && joined[index - 1] => last.end = span.end,
+            _ => matched.push(span.clone()),
+        }
+    }
     (spans, matched)
 }
 
 /// The part of the text around the first word that matches the query, with
 /// every matching word in it highlighted. A word matches in the snippet as it
 /// does in the query: as written, as a word form, with typos, or as the
-/// beginning of a longer word when it is the last one.
-fn snippet(text: &str, query: &[Word]) -> Vec<Fragment> {
-    let (spans, matched) = matched(text, query);
+/// beginning of a longer word when it is the last one; a phrase only as a
+/// whole.
+fn snippet(text: &str, highlight: &Highlight) -> Vec<Fragment> {
+    let (spans, matched) = matched(text, highlight);
     let first = matched.first().map_or(0, |span| span.start);
     let lead = chars_back(text, first, SNIPPET_LEAD);
     // Begin and end on whole words.
@@ -551,13 +702,13 @@ fn chars_forward(text: &str, from: usize, count: usize) -> usize {
 
 impl Word {
     /// Whether a word of the text, in its three analyses, matches this one.
-    fn matches(&self, raw: &str, english: &str, german: &str, being_typed: bool) -> bool {
+    fn matches(&self, raw: &str, english: &str, german: &str) -> bool {
         let typos = typos_allowed(&self.raw) as usize;
         raw == self.raw
             || english == self.english
             || german == self.german
             || (typos > 0 && distance(raw, &self.raw) <= typos)
-            || (being_typed && begins_with(raw, &self.raw, typos))
+            || (self.being_typed && begins_with(raw, &self.raw, typos))
     }
 }
 
@@ -633,18 +784,19 @@ fn analyzer(language: Option<Language>) -> TextAnalyzer {
 fn schema() -> (Schema, Fields) {
     let mut builder = Schema::builder();
     let text = |builder: &mut tantivy::schema::SchemaBuilder, name: &str| {
-        let words = |tokenizer: &str| {
-            TextOptions::default().set_indexing_options(
-                TextFieldIndexing::default()
-                    .set_tokenizer(tokenizer)
-                    .set_index_option(IndexRecordOption::WithFreqs),
-            )
+        let words = |tokenizer: &str, record: IndexRecordOption| {
+            TextOptions::default()
+                .set_indexing_options(TextFieldIndexing::default().set_tokenizer(tokenizer).set_index_option(record))
         };
-        // The text as written is kept too, for snippets.
+        // The text as written is kept too, for snippets, and where each word
+        // is, for phrases.
         Words {
-            raw: builder.add_text_field(&format!("{name}_raw"), words(RAW).set_stored()),
-            english: builder.add_text_field(&format!("{name}_english"), words(ENGLISH)),
-            german: builder.add_text_field(&format!("{name}_german"), words(GERMAN)),
+            raw: builder.add_text_field(
+                &format!("{name}_raw"),
+                words(RAW, IndexRecordOption::WithFreqsAndPositions).set_stored(),
+            ),
+            english: builder.add_text_field(&format!("{name}_english"), words(ENGLISH, IndexRecordOption::WithFreqs)),
+            german: builder.add_text_field(&format!("{name}_german"), words(GERMAN, IndexRecordOption::WithFreqs)),
         }
     };
     let title = text(&mut builder, "title");
