@@ -41,6 +41,7 @@
   bind:this={button}
   onmousedown={event => event.preventDefault()}>?</button
 >
+<!-- A press in the help must not take the focus from the search field either: in the sidebar the "?" shows only while the field has the focus or a query, so the help would be gone before the click. -->
 <div
   {id}
   class="syntax"
@@ -49,6 +50,7 @@
   aria-label={t('search_syntax.heading')}
   bind:this={popover}
   ontoggle={toggled}
+  onmousedown={event => event.preventDefault()}
 >
   <p class="heading">{t('search_syntax.heading')}</p>
   <p class="intro">{t('search_syntax.intro')}</p>
