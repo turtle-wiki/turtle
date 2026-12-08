@@ -398,6 +398,18 @@ fn member_entry(db: &Connection, id: &str) -> Result<MemberEntry, OpError> {
     .ok_or_else(|| OpError::NotFound("There is no such Member.".into()))
 }
 
+/// The Member or Guest with this email address, deactivated or not.
+pub(super) fn member_with_email(db: &Connection, email: &str) -> Result<MemberEntry, OpError> {
+    let email = valid_email(email)?;
+    db.query_row(
+        &format!("SELECT {ENTRY_COLUMNS} FROM members WHERE email = ?1"),
+        [&email],
+        read_entry,
+    )
+    .optional()?
+    .ok_or_else(|| OpError::NotFound(format!("No Member or Guest has the email address {email}.")))
+}
+
 /// Refuses to let a Workspace Admin go if no other active one would remain,
 /// so somebody can always manage the Members.
 fn keep_one_workspace_admin(db: &Connection, leaving: &str) -> Result<(), OpError> {

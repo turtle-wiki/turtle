@@ -378,7 +378,7 @@ pub fn revoke_token(core: &Core, principal: &Principal, input: TokenId) -> OpRes
 /// for them through their Token, named after the Token, or a standalone Agent.
 pub(crate) fn author_of(core: &Core, principal: &Principal) -> Result<crate::live::Author, OpError> {
     let (member_id, token) = match principal {
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => return Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => return Err(OpError::NotPermitted("Sign in first.".into())),
         Principal::Agent { id, .. } => return Ok(crate::live::Author::Agent(id.clone())),
         Principal::Member { id, token, .. } => (id, token),
     };

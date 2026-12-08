@@ -207,7 +207,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         _ => None,
     };
     let member = match principal {
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Agent { .. } => None,
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Agent { .. } | Principal::Operator => None,
         Principal::Member { id, .. } => Some(
             db.query_row(
                 "SELECT id, name, email, workspace_admin, guest FROM members WHERE id = ?1",

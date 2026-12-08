@@ -178,7 +178,7 @@ enum Sight {
 impl Sight {
     fn of(db: &Connection, principal: &Principal) -> Result<Sight, OpError> {
         match principal {
-            Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
+            Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => Err(OpError::NotPermitted("Sign in first.".into())),
             Principal::Member { .. } if !permissions::is_guest(db, principal)? => Ok(Sight::Everyone),
             Principal::Member { .. } | Principal::Agent { .. } => Ok(Sight::Sharing(reach(db, principal)?)),
         }

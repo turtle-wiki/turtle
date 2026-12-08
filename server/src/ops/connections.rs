@@ -204,7 +204,7 @@ fn deciding_member(principal: &Principal) -> Result<&str, OpError> {
         Principal::Member { token: Some(_), .. } | Principal::Agent { .. } => Err(OpError::NotPermitted(
             "Only a Member or Guest signed in to Turtle in a browser can allow an app to connect.".into(),
         )),
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
