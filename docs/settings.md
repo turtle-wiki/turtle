@@ -38,7 +38,7 @@ TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.ex
 
 ## Getting back in
 
-When no Workspace Admin can sign in, because the only one forgot their password and no mail arrives, the last one is gone, or password sign-in for Members is off and the Identity Provider keeps everyone out, whoever runs the server gets back in with the `turtle` binary itself. Each command works on the data directory the settings above name, also while Turtle is running on it, and starts no second Turtle:
+When no Workspace Admin can sign in, because the only one forgot their password and no mail arrives, the last one is gone, or password sign-in for Members is off and the Identity Provider keeps everyone out, whoever runs the server gets back in with the `turtle` binary itself. Each command works on the data directory the settings above name, also while Turtle is running on it, and starts no second Turtle. Run it with the same settings, as the same user and with the same `turtle` binary that Turtle runs with: it reads `TURTLE_DEMO_*` and `TURTLE_OIDC_*` from its own environment, and a binary of another version is refused:
 
 | Command | What it does |
 | --- | --- |
@@ -46,7 +46,7 @@ When no Workspace Admin can sign in, because the only one forgot their password 
 | `turtle allow-password-sign-in` | Turns password sign-in for Members back on. |
 | `turtle make-admin <email address>` | Makes the active Member with that address Workspace Admin. A Guest has to be made a Member first. |
 
-Each prints one line saying what it did and adds that line, with the time in UTC, to `operator.log` in the data directory; the link itself is not kept there. When it does nothing, it says why and ends with a status other than 0. A Demo refuses all three.
+Each prints one line saying what it did and adds that line, with the time in UTC, to `operator.log` in the data directory; the link itself is not kept there. When it is refused, it says why, changes nothing, keeps no line and ends with a status other than 0. When there was nothing to change, such as making a Workspace Admin of someone who is one already, it says so and ends with status 0. A Demo refuses all three.
 
 With Docker, run them in the running container; the image has no shell, so `exec` runs the binary directly:
 
