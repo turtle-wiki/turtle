@@ -38,4 +38,9 @@ ENV TURTLE_DATA=/data \
 VOLUME /data
 EXPOSE 4100
 USER nonroot
+# The image has no shell or curl, so Turtle asks itself whether it can serve
+# (`GET /healthz`). The start period leaves time for the schema to be
+# brought up to date on a first start.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD ["/usr/local/bin/turtle", "health"]
 ENTRYPOINT ["/usr/local/bin/turtle"]

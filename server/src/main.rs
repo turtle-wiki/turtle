@@ -2,6 +2,7 @@
 
 mod demo;
 mod diff;
+mod health;
 mod directive;
 mod http_api;
 mod i18n;
@@ -34,7 +35,7 @@ use axum::Router;
 use futures_util::{SinkExt, StreamExt};
 use live::{frame, read_varuint, write_varuint, OpenPage, FRAME_PRESENCE, FRAME_PRESENCE_REQUEST, FRAME_TAGS, FRAME_TEMPLATE, FRAME_UPDATE};
 use ops::permissions::Role;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -90,6 +91,12 @@ async fn main() -> anyhow::Result<()> {
             println!("turtle {}", release::RELEASE.number);
             return Ok(());
         }
+        // Asks the Turtle listening where this one would whether it can
+        // serve, for a container's health check; opens no data directory.
+        Some("health") => {
+            let listening = SocketAddr::new(listening_host()?, listening_port());
+            std::process::exit(if health::ask(listening) { 0 } else { 1 });
+        }
         _ => {}
     }
     println!("Starting Turtle {}.", release::RELEASE.number);
@@ -100,22 +107,8 @@ async fn main() -> anyhow::Result<()> {
             .filter(|dir| !dir.is_empty())
             .unwrap_or_else(|| DEFAULT_DATA_DIR.into()),
     );
-    let port: u16 = std::env::var("TURTLE_PORT")
-        .or_else(|_| std::env::var("PORT"))
-        .ok()
-        .and_then(|p| p.parse().ok())
-        .unwrap_or(DEFAULT_PORT);
-    // Loopback unless the operator says otherwise: a container has to listen
-    // on every address to be reached from outside it.
-    let host: IpAddr = match std::env::var("TURTLE_HOST") {
-        Ok(host) if !host.trim().is_empty() => match host.trim().parse() {
-            Ok(address) => address,
-            Err(_) => anyhow::bail!(
-                "TURTLE_HOST must be an IP address to listen on, such as 127.0.0.1 or 0.0.0.0, not {host:?}"
-            ),
-        },
-        _ => Ipv4Addr::LOCALHOST.into(),
-    };
+    let port = listening_port();
+    let host = listening_host()?;
 
     // The largest file that can be attached.
     let attachment_limit = megabytes("TURTLE_MAX_ATTACHMENT_MB", ops::attachments::DEFAULT_ATTACHMENT_LIMIT)?;
@@ -295,6 +288,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(oidc::router(core.clone(), provider))
         .merge(mcp::router(core.clone()))
         .merge(public_turtle::router(core, web_app::EMBEDDED))
+        .merge(health::router(&data_dir, &db_path))
         .merge(web_app::router(web_app::EMBEDDED));
 
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
@@ -801,6 +795,31 @@ fn went_away(error: &anyhow::Error) -> bool {
 }
 
 
+
+/// The port Turtle listens on: `TURTLE_PORT`, else `PORT` as hosting
+/// platforms set it, else the default.
+fn listening_port() -> u16 {
+    std::env::var("TURTLE_PORT")
+        .or_else(|_| std::env::var("PORT"))
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// The address Turtle listens on (`TURTLE_HOST`): loopback unless the
+/// operator says otherwise, as a container has to listen on every address to
+/// be reached from outside it.
+fn listening_host() -> anyhow::Result<IpAddr> {
+    match std::env::var("TURTLE_HOST") {
+        Ok(host) if !host.trim().is_empty() => match host.trim().parse() {
+            Ok(address) => Ok(address),
+            Err(_) => anyhow::bail!(
+                "TURTLE_HOST must be an IP address to listen on, such as 127.0.0.1 or 0.0.0.0, not {host:?}"
+            ),
+        },
+        _ => Ok(Ipv4Addr::LOCALHOST.into()),
+    }
+}
 
 /// A size in bytes from the setting `name`, given in MB, or `default` when it is unset.
 fn megabytes(name: &str, default: u64) -> anyhow::Result<u64> {

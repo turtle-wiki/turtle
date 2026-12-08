@@ -9,6 +9,14 @@ services:
       - "4100:4100"
     volumes:
       - turtle-data:/data
+    # As the image's own HEALTHCHECK: Turtle asks itself whether it can
+    # serve. `docker ps` shows the container as healthy or unhealthy.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/turtle", "health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
     # environment:
     #   Set this once Turtle is reached at an address of its own, such as
     #   behind a reverse proxy, so Claude and other AI clients can sign in

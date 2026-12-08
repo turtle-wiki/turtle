@@ -35,3 +35,20 @@ For example:
 ```bash
 TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.example.org ./turtle
 ```
+
+## Monitoring
+
+`GET /healthz` tells monitoring whether Turtle can serve. It needs no signing in, works the same in every Turtle, private, public or demo, and answers:
+
+- `200` with `{"status":"ok","checks":{"database":"ok","data_directory":"ok"}}` when the database answers a query and the data directory takes a new file;
+- `503` with the same shape when it cannot, the failed check and `status` saying `fail`, such as `{"status":"fail","checks":{"database":"ok","data_directory":"fail"}}`.
+
+Anyone can call it, so it says nothing more: no Release number, path or error text. What went wrong is in Turtle's log. A check that takes longer than two seconds counts as failed. It reads the database on a connection of its own, so it answers while a long import runs, and it leaves nothing behind in the data directory. A Public Turtle's `robots.txt` keeps crawlers off it.
+
+`turtle health` asks the Turtle running with the same `TURTLE_HOST` and `TURTLE_PORT` (or `PORT`) for it, through loopback when Turtle listens on every address, prints one line saying whether it can serve or what failed, and exits with `0` or `1`; also `1` when nothing answers within five seconds. It opens no data directory. The container image has no shell or `curl`, so its `HEALTHCHECK` and the `healthcheck:` in `compose.yml` run this, and `docker ps` shows the container as `healthy` or `unhealthy`.
+
+To connect it:
+
+- **Uptime Kuma** and other uptime monitors: an HTTP monitor on `<TURTLE_PUBLIC_URL>/healthz`, or on Turtle's own address, that expects status `200`.
+- **A load balancer**: a health check of `GET /healthz` that expects `200`. Behind a reverse proxy that answers only for its own host, check Turtle's address directly.
+- **Kubernetes**: one `httpGet` on `/healthz` and Turtle's port for both the liveness and the readiness probe. Turtle has no warm-up to wait for, but a first start on a large database brings its schema up to date before listening, so give the liveness probe an `initialDelaySeconds` or a `startupProbe`.

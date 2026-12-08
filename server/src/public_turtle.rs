@@ -60,7 +60,7 @@ async fn robots(State(published): State<Published>, headers: HeaderMap) -> Respo
     let text = if public::indexed(&published.core) {
         let base = base_address(&published.core, &headers);
         format!(
-            "User-agent: *\nAllow: /p/\nAllow: /a/\nAllow: /llms.txt\nAllow: /llms-full.txt\nDisallow: /api/\nDisallow: /ws/\nDisallow: /mcp\nDisallow: /oauth/\nDisallow: /oidc/\nDisallow: /search\nDisallow: /settings/\nDisallow: /sign-in\nDisallow: /forgot-password\nDisallow: /setup\nDisallow: /join/\nDisallow: /reset-password/\nDisallow: /authorize\n\nSitemap: {base}/sitemap.xml\n"
+            "User-agent: *\nAllow: /p/\nAllow: /a/\nAllow: /llms.txt\nAllow: /llms-full.txt\nDisallow: /api/\nDisallow: /ws/\nDisallow: /mcp\nDisallow: /oauth/\nDisallow: /oidc/\nDisallow: /search\nDisallow: /settings/\nDisallow: /sign-in\nDisallow: /forgot-password\nDisallow: /setup\nDisallow: /join/\nDisallow: /reset-password/\nDisallow: /authorize\nDisallow: /healthz\n\nSitemap: {base}/sitemap.xml\n"
         )
     } else {
         "User-agent: *\nDisallow: /\n".to_string()
