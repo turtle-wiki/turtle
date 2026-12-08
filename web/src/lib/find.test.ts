@@ -1,6 +1,6 @@
 import { getSchema } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
-import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
@@ -161,36 +161,60 @@ test('a replacement that holds what is looked for is not found again at once', (
   expect(shown(state)).toEqual(['a', 'a', '[a]'])
 })
 
-test('Replace all changes every match in one change', () => {
-  let state = searched(stateOf(paragraph(text('Cat and cat')), paragraph(text('a cat'))), plain('cat'))
-  const tr = replaceAll(state, 'dog')!
-  expect(tr.steps.length).toBeGreaterThan(0)
-  state = state.apply(tr)
-  expect(content(state)).toBe('dog and dog\na dog')
-  expect(found(state).matches).toEqual([])
+/** Replace all in an editor at this state, with each change it makes; null when it makes none. */
+function replacedAll(state: EditorState, replacement: string, each: (state: EditorState) => void = () => {}) {
+  const editor = {
+    state,
+    dispatch(tr: Transaction) {
+      editor.state = editor.state.apply(tr)
+      each(editor.state)
+    },
+  }
+  return replaceAll(editor, replacement) ? editor.state : null
+}
+
+test('Replace all changes every match, one a block in each change', () => {
+  const state = searched(stateOf(paragraph(text('Cat and cat')), paragraph(text('a cat')), paragraph(text('cat cat cat'))), plain('cat'))
+  const changes: string[] = []
+  const after = replacedAll(state, 'dog', changed => changes.push(content(changed)))!
+  expect(changes).toEqual(['Cat and dog\na dog\ncat cat dog', 'dog and dog\na dog\ncat dog dog', 'dog and dog\na dog\ndog dog dog'])
+  expect(content(after)).toBe('dog and dog\na dog\ndog dog dog')
+  expect(found(after).matches).toEqual([])
+})
+
+test('Replace all with one match a block is one change', () => {
+  const state = searched(stateOf(paragraph(text('one cat')), paragraph(text('two cat'))), plain('cat'))
+  const changes: string[] = []
+  replacedAll(state, 'dog', changed => changes.push(content(changed)))
+  expect(changes).toEqual(['one dog\ntwo dog'])
+})
+
+test('Replace all with a replacement that holds what is looked for replaces each match once', () => {
+  const state = searched(stateOf(paragraph(text('a a a')), paragraph(text('a'))), plain('a'))
+  expect(content(replacedAll(state, 'aa')!)).toBe('aa aa aa\naa')
 })
 
 test('nothing is replaced while nothing is found', () => {
   const state = searched(stateOf(paragraph(text('one'))), plain('two'))
   expect(replaceCurrent(state, 'x')).toBeNull()
-  expect(replaceAll(state, 'x')).toBeNull()
+  expect(replacedAll(state, 'x')).toBeNull()
 })
 
 test('the replacement takes the marks of the first character of the match', () => {
   let state = searched(stateOf(paragraph(text('a '), text('Bold', { type: 'bold' }), text('Plain'))), plain('boldplain'))
-  state = state.apply(replaceAll(state, 'Strong')!)
+  state = replacedAll(state, 'Strong')!
   expect(state.doc.toJSON().content[0].content).toEqual([text('a '), text('Strong', { type: 'bold' })])
 })
 
 test('a replacement is plain text, so it makes nothing Markdown would read otherwise', () => {
   let state = searched(stateOf(paragraph(text('x'))), plain('x'))
-  state = state.apply(replaceAll(state, '**not bold** [no](link)')!)
+  state = replacedAll(state, '**not bold** [no](link)')!
   expect(state.doc.toJSON().content[0].content).toEqual([text('**not bold** [no](link)')])
 })
 
 test('a replacement with nothing deletes the match', () => {
   let state = searched(stateOf(paragraph(text('a, b'))), plain(','))
-  state = state.apply(replaceAll(state, '')!)
+  state = replacedAll(state, '')!
   expect(content(state)).toBe('a b')
 })
 
@@ -221,9 +245,8 @@ test('a commented passage around a replaced word keeps to its text in the shared
   const page = sharedEditor(paragraph(text('Deploy the build on Monday.')))
   // "the build on Monday" runs from 8 to 27.
   const passage = passageBetween(page.state, 8, 27)!
-  let state = searched(page.state, plain('build'))
-  state = state.apply(replaceAll(state, 'release')!)
-  page.write(state)
+  const state = searched(page.state, plain('build'))
+  replacedAll(state, 'release', page.write)
   expect(page.type.toString()).toContain('Deploy the release on Monday.')
   expect(passageText(page.doc, passage)).toEqual(['the release on Monday'])
 })
@@ -232,10 +255,57 @@ test('a commented passage keeps its edges when only the middle of a word changes
   const page = sharedEditor(paragraph(text('colour of the sky')))
   // "colour" runs from 1 to 7.
   const passage = passageBetween(page.state, 1, 7)!
-  let state = searched(page.state, plain('colour'))
-  state = state.apply(replaceAll(state, 'color')!)
-  page.write(state)
+  const state = searched(page.state, plain('colour'))
+  replacedAll(state, 'color', page.write)
   expect(passageText(page.doc, passage)).toEqual(['color'])
+})
+
+/** The passage of a word in the shared Page, where it first stands. */
+function passageOf(page: ReturnType<typeof sharedEditor>, words: string) {
+  let from = -1
+  page.state.doc.descendants((node, position) => {
+    if (from < 0 && node.isText && node.text!.includes(words)) from = position + node.text!.indexOf(words)
+    return from < 0
+  })
+  return passageBetween(page.state, from, from + words.length)!
+}
+
+/** Replace all in the shared Page, each change written into the shared document as the editor's binding writes it. */
+function replaceAllShared(page: ReturnType<typeof sharedEditor>, query: string, replacement: string) {
+  replacedAll(searched(page.state, plain(query, { matchCase: true })), replacement, page.write)
+}
+
+test.each([
+  ['a longer replacement', 'YY', 'alpha YY beta YY gamma'],
+  ['a shorter replacement', 'Y', 'alpha Y beta Y gamma'],
+  ['an empty replacement', '', 'alpha  beta  gamma'],
+])('a commented passage between two matches in one paragraph keeps to its text with %s', (_, replacement, after) => {
+  // "beta" stands twice, so only the passage's own positions can tell which is meant.
+  const page = sharedEditor(paragraph(text('alpha XX beta XX gamma')), paragraph(text('beta')))
+  const passage = passageOf(page, 'beta')
+  replaceAllShared(page, 'XX', replacement)
+  expect(page.type.toString()).toContain(after)
+  expect(passageText(page.doc, passage)).toEqual(['beta'])
+})
+
+test('commented passages in both gaps between three matches in one paragraph keep to their text', () => {
+  const page = sharedEditor(paragraph(text('one X two X three X four')), paragraph(text('five X nine X seven')), paragraph(text('two three nine')))
+  const passages = ['two', 'three', 'nine'].map(words => passageOf(page, words))
+  replaceAllShared(page, 'X', 'Zed')
+  expect(page.type.toString()).toContain('one Zed two Zed three Zed four')
+  expect(page.type.toString()).toContain('five Zed nine Zed seven')
+  expect(passages.map(passage => passageText(page.doc, passage))).toEqual([['two'], ['three'], ['nine']])
+})
+
+test('Replace on the second match only leaves a commented passage before it in place', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')), paragraph(text('beta')))
+  const passage = passageOf(page, 'beta')
+  let state = searched(page.state, plain('X'))
+  state = state.apply(stepMatch(state, 1))
+  state = state.apply(replaceCurrent(state, 'YY')!)
+  page.write(state)
+  expect(page.type.toString()).toContain('alpha X beta YY gamma')
+  expect(passageText(page.doc, passage)).toEqual(['beta'])
 })
 
 const key = (key: string, code: string, modifiers: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({

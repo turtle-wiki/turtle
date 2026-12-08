@@ -15,6 +15,7 @@
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 
@@ -236,14 +237,42 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
   return tr.setMeta(key, { at: tr.mapping.map(match.to, 1) } satisfies Meta)
 }
 
-/** Replaces every match in one change. Null when there is none. */
-export function replaceAll(state: EditorState, replacement: string): Transaction | null {
-  const { matches } = found(state)
-  if (!matches.length) return null
-  const tr = state.tr
-  // From the last to the first, so each match is still where it was found.
-  for (const match of [...matches].reverse()) replaceIn(tr, match, replacement)
-  return tr
+/** Where an editor's changes go: its state now, and how a change is made to it. */
+export type Changing = { readonly state: EditorState; dispatch(tr: Transaction): void }
+
+/**
+ * Replaces every match. False when there is none.
+ *
+ * The shared document takes a change to a block's text as one difference
+ * over all of it, from the first character that changed to the last, so a
+ * commented passage between two replaced matches would lose its place. Each
+ * change therefore holds at most one match of a block: the last of each in
+ * the first change, the one before it in the next, and so on. A Page with
+ * one match a block is replaced in one change. Taken back, the changes go as
+ * one step only together: the caller keeps them apart from what was typed
+ * before and after (`stopCapturing`), as for any replacement.
+ */
+export function replaceAll(editor: Changing, replacement: string): boolean {
+  const { matches } = found(editor.state)
+  if (!matches.length) return false
+  const rounds: Match[][] = []
+  const inBlock = new Map<number, number>()
+  // From the last to the first, so each change replaces its matches from the end of the Page.
+  for (const match of [...matches].reverse()) {
+    const block = editor.state.doc.resolve(match.from).start()
+    const round = inBlock.get(block) ?? 0
+    inBlock.set(block, round + 1)
+    ;(rounds[round] ??= []).push(match)
+  }
+  // Where the matches stand after the changes made so far.
+  const moved = new Mapping()
+  for (const round of rounds) {
+    const tr = editor.state.tr
+    for (const match of round) replaceIn(tr, { from: moved.map(match.from, 1), to: moved.map(match.to, -1) }, replacement)
+    moved.appendMapping(tr.mapping)
+    editor.dispatch(tr)
+  }
+  return true
 }
 
 /**
