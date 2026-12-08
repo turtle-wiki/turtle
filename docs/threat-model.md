@@ -16,7 +16,7 @@ Line numbers point at that commit; follow the function names when the lines have
 One operation layer is the only place that decides who may do what ([ADR-0005](adr/0005-one-operation-layer-behind-ui-api-and-mcp.md)). The web app, the HTTP API, MCP and the editing WebSocket find the caller and call into it:
 
 - `Catalogue::call_from` (`server/src/ops/mod.rs:640-659`) refuses browser-only operations to any Token and changing operations to a read-only Token. An operation counts as changing unless it says otherwise (`ops/mod.rs:693`).
-- `permissions::role_on` (`server/src/ops/permissions.rs:120-188`) gives the caller's Role on a node. A node that is missing, in the Trash, or not granted gives no Role, and the caller is told it is not found.
+- `permissions::role_on` (`server/src/ops/permissions.rs:120-206`) gives the caller's Role on a node. A node that is missing, in the Trash, or not granted gives no Role, and the caller is told it is not found.
 - A route that is not an operation, such as `GET /api/attachments/{id}`, `POST /api/uploads` and `/ws/{page}`, calls the same functions in `ops` (`server/src/main.rs:369-458`, `ops/import/uploads.rs:67-69`).
 
 ## Attackers and what keeps them out
@@ -147,7 +147,7 @@ The requirements below apply to Turtle and were checked; the others were not, or
 | 3.7.1 A full session for sensitive operations | Pass | Browser-only operations (`ops/mod.rs:648-654`). |
 | 4.1.1 Access checked on the server | Pass | The operation layer (`ops/mod.rs:640-659`). |
 | 4.1.2 Callers cannot change what access depends on | Pass | The caller is read from the database on each request (`tokens.rs:433-482`, `permissions.rs:445-459`). |
-| 4.1.5 Failing securely | Pass | No Role unless one is found (`permissions.rs:120-188`); operations change unless they say otherwise (`ops/mod.rs:693`). |
+| 4.1.5 Failing securely | Pass | No Role unless one is found (`permissions.rs:120-206`); operations change unless they say otherwise (`ops/mod.rs:693`). |
 | 4.3.1 Multi-factor authentication for administration | Fail | Turtle has none of its own; signing in through an Identity Provider that requires it, with password sign-in off, gives it. |
 | 5.2.1 Rich text cleaned | Pass | HTML in Markdown stays text (`markdown.rs:704-724`, `public_turtle.rs:310`). |
 | 5.2.5 No template injection | Pass | Content reaches Typst as data (`pdf/mod.rs:384-391`). |
