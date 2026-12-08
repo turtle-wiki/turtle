@@ -1,6 +1,6 @@
 import { getSchema } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
-import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
@@ -32,6 +32,23 @@ function shown(state: EditorState) {
 }
 
 const searched = (state: EditorState, search: Search) => state.apply(setSearch(state, search))
+
+/** An editor around a state, changed as a view changes it. */
+function editorOf(state: EditorState) {
+  return {
+    state,
+    dispatch(tr: Transaction) {
+      this.state = this.state.apply(tr)
+    },
+  }
+}
+
+/** The state after Replace all. */
+function replacedAll(state: EditorState, replacement: string) {
+  const editor = editorOf(state)
+  expect(replaceAll(editor, replacement)).toBe(true)
+  return editor.state
+}
 
 /** The Page's content as text, one line a block. */
 const content = (state: EditorState) => state.doc.textBetween(0, state.doc.content.size, '\n', '◆')
@@ -163,9 +180,7 @@ test('a replacement that holds what is looked for is not found again at once', (
 
 test('Replace all changes every match in one change', () => {
   let state = searched(stateOf(paragraph(text('Cat and cat')), paragraph(text('a cat'))), plain('cat'))
-  const tr = replaceAll(state, 'dog')!
-  expect(tr.steps.length).toBeGreaterThan(0)
-  state = state.apply(tr)
+  state = replacedAll(state, 'dog')
   expect(content(state)).toBe('dog and dog\na dog')
   expect(found(state).matches).toEqual([])
 })
@@ -173,69 +188,167 @@ test('Replace all changes every match in one change', () => {
 test('nothing is replaced while nothing is found', () => {
   const state = searched(stateOf(paragraph(text('one'))), plain('two'))
   expect(replaceCurrent(state, 'x')).toBeNull()
-  expect(replaceAll(state, 'x')).toBeNull()
+  expect(replaceAll(editorOf(state), 'x')).toBe(false)
 })
 
 test('the replacement takes the marks of the first character of the match', () => {
   let state = searched(stateOf(paragraph(text('a '), text('Bold', { type: 'bold' }), text('Plain'))), plain('boldplain'))
-  state = state.apply(replaceAll(state, 'Strong')!)
+  state = replacedAll(state, 'Strong')
   expect(state.doc.toJSON().content[0].content).toEqual([text('a '), text('Strong', { type: 'bold' })])
 })
 
 test('a replacement is plain text, so it makes nothing Markdown would read otherwise', () => {
   let state = searched(stateOf(paragraph(text('x'))), plain('x'))
-  state = state.apply(replaceAll(state, '**not bold** [no](link)')!)
+  state = replacedAll(state, '**not bold** [no](link)')
   expect(state.doc.toJSON().content[0].content).toEqual([text('**not bold** [no](link)')])
 })
 
 test('a replacement with nothing deletes the match', () => {
   let state = searched(stateOf(paragraph(text('a, b'))), plain(','))
-  state = state.apply(replaceAll(state, '')!)
+  state = replacedAll(state, '')
   expect(content(state)).toBe('a b')
 })
 
-/** A Page in its shared document, with the editor's state built from it, as `passages.test.ts` does. */
+/**
+ * A Page in its shared document, with an editor built from it, as
+ * `passages.test.ts` does. Each change made in the editor is written into the
+ * shared document as the editor's binding writes it: as soon as it is made,
+ * comparing the content before and after it.
+ */
 function sharedEditor(...content: object[]) {
   const doc = new Y.Doc()
   const type = doc.getXmlFragment('default')
   prosemirrorJSONToYXmlFragment(schema, { type: 'doc', content }, type)
   const { doc: pm, meta } = initProseMirrorDoc(type, schema)
   const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding: { mapping: meta.mapping } }), apply: (_tr, value) => value } })
-  const state = EditorState.create({ doc: pm, plugins: [sync, commentPassagesPlugin(), findPlugin()] })
-  /** Writes the editor's content into the shared document, as the editor's binding does. */
-  const write = (next: EditorState) => updateYFragment(doc, type, next.doc, meta)
-  return { doc, type, state, write }
+  const editor = {
+    state: EditorState.create({ doc: pm, plugins: [sync, commentPassagesPlugin(), findPlugin()] }),
+    dispatch(tr: Transaction) {
+      this.state = this.state.apply(tr)
+      const next = this.state.doc
+      doc.transact(() => updateYFragment(doc, type, next, meta), ySyncPluginKey)
+    },
+  }
+  return { doc, type, editor }
 }
 
-/** The text of a Thread's passage, read afresh from the shared document as an editor opening the Page reads it. */
-function passageText(doc: Y.Doc, passage: { anchor: { start: string; end: string }; quote: string }) {
+/** The text of each Thread's passage, read afresh from the shared document as an editor opening the Page reads it. */
+function passageTexts(doc: Y.Doc, ...passages: { anchor: { start: string; end: string }; quote: string }[]) {
   const type = doc.getXmlFragment('default')
   const { doc: pm, meta } = initProseMirrorDoc(type, schema)
   const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding: { mapping: meta.mapping } }), apply: (_tr, value) => value } })
   const state = EditorState.create({ doc: pm, plugins: [sync, commentPassagesPlugin()] })
-  const highlighted = state.apply(showPassages(state, [{ threadId: 't1', ...passage }]))
+  const highlighted = state.apply(showPassages(state, passages.map((passage, index) => ({ threadId: `t${index}`, ...passage }))))
   return placedPassages(highlighted).map(({ from, to }) => highlighted.doc.textBetween(from, to))
 }
+
+/** Looks for this in the shared editor. */
+function search(page: ReturnType<typeof sharedEditor>, search: Search) {
+  page.editor.dispatch(setSearch(page.editor.state, search))
+}
+
+/** The Page's text as it stands in the shared document, one line a block. */
+const shared = (page: ReturnType<typeof sharedEditor>) =>
+  page.type
+    .toArray()
+    .map(block => (block as Y.XmlElement).toArray().join(''))
+    .join('\n')
 
 test('a commented passage around a replaced word keeps to its text in the shared document', () => {
   const page = sharedEditor(paragraph(text('Deploy the build on Monday.')))
   // "the build on Monday" runs from 8 to 27.
-  const passage = passageBetween(page.state, 8, 27)!
-  let state = searched(page.state, plain('build'))
-  state = state.apply(replaceAll(state, 'release')!)
-  page.write(state)
-  expect(page.type.toString()).toContain('Deploy the release on Monday.')
-  expect(passageText(page.doc, passage)).toEqual(['the release on Monday'])
+  const passage = passageBetween(page.editor.state, 8, 27)!
+  search(page, plain('build'))
+  replaceAll(page.editor, 'release')
+  expect(shared(page)).toBe('Deploy the release on Monday.')
+  expect(passageTexts(page.doc, passage)).toEqual(['the release on Monday'])
 })
 
 test('a commented passage keeps its edges when only the middle of a word changes', () => {
   const page = sharedEditor(paragraph(text('colour of the sky')))
   // "colour" runs from 1 to 7.
-  const passage = passageBetween(page.state, 1, 7)!
-  let state = searched(page.state, plain('colour'))
-  state = state.apply(replaceAll(state, 'color')!)
-  page.write(state)
-  expect(passageText(page.doc, passage)).toEqual(['color'])
+  const passage = passageBetween(page.editor.state, 1, 7)!
+  search(page, plain('colour'))
+  replaceAll(page.editor, 'color')
+  expect(passageTexts(page.doc, passage)).toEqual(['color'])
+})
+
+// In the tests below the quote of each passage stands again in another
+// paragraph, so a passage whose positions were lost would not be found by it.
+
+test('Replace all keeps a commented passage between two matches in one paragraph on its text', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')), paragraph(text('beta')))
+  // "beta" runs from 9 to 13.
+  const passage = passageBetween(page.editor.state, 9, 13)!
+  search(page, plain('X', { matchCase: true }))
+  replaceAll(page.editor, 'YY')
+  expect(shared(page)).toBe('alpha YY beta YY gamma\nbeta')
+  expect(passageTexts(page.doc, passage)).toEqual(['beta'])
+})
+
+test('Replace all with something shorter keeps a passage between two matches on its text', () => {
+  const page = sharedEditor(paragraph(text('alpha XX beta XX gamma')), paragraph(text('beta')))
+  // "beta" runs from 10 to 14.
+  const passage = passageBetween(page.editor.state, 10, 14)!
+  search(page, plain('XX', { matchCase: true }))
+  replaceAll(page.editor, 'Y')
+  expect(shared(page)).toBe('alpha Y beta Y gamma\nbeta')
+  expect(passageTexts(page.doc, passage)).toEqual(['beta'])
+})
+
+test('Replace all with nothing keeps a passage between two matches on its text', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')), paragraph(text('beta')))
+  const passage = passageBetween(page.editor.state, 9, 13)!
+  search(page, plain('X', { matchCase: true }))
+  replaceAll(page.editor, '')
+  expect(shared(page)).toBe('alpha  beta  gamma\nbeta')
+  expect(passageTexts(page.doc, passage)).toEqual(['beta'])
+})
+
+test('Replace all keeps passages in both gaps between three matches on their text', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma X delta')), paragraph(text('beta gamma')))
+  // "beta" runs from 9 to 13, "gamma" from 16 to 21.
+  const beta = passageBetween(page.editor.state, 9, 13)!
+  const gamma = passageBetween(page.editor.state, 16, 21)!
+  search(page, plain('X', { matchCase: true }))
+  replaceAll(page.editor, 'YY')
+  expect(shared(page)).toBe('alpha YY beta YY gamma YY delta\nbeta gamma')
+  expect(passageTexts(page.doc, beta, gamma)).toEqual(['beta', 'gamma'])
+})
+
+test('Replace all keeps passages on their text in several paragraphs with several matches each', () => {
+  const page = sharedEditor(paragraph(text('a X b X c')), paragraph(text('X d X e X')), paragraph(text('b d')))
+  // "b" runs from 5 to 6; "d" from 14 to 15.
+  const b = passageBetween(page.editor.state, 5, 6)!
+  const d = passageBetween(page.editor.state, 14, 15)!
+  search(page, plain('X', { matchCase: true }))
+  replaceAll(page.editor, 'YYY')
+  expect(shared(page)).toBe('a YYY b YYY c\nYYY d YYY e YYY\nb d')
+  expect(passageTexts(page.doc, b, d)).toEqual(['b', 'd'])
+})
+
+test('Replace on the second match keeps a passage between it and the first on its text', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')), paragraph(text('beta')))
+  const passage = passageBetween(page.editor.state, 9, 13)!
+  search(page, plain('X', { matchCase: true }))
+  page.editor.dispatch(stepMatch(page.editor.state, 1))
+  page.editor.dispatch(replaceCurrent(page.editor.state, 'YY')!)
+  expect(shared(page)).toBe('alpha X beta YY gamma\nbeta')
+  expect(passageTexts(page.doc, passage)).toEqual(['beta'])
+})
+
+test('one undo takes back a whole Replace all, and the passage stays on its text', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')), paragraph(text('beta')))
+  const passage = passageBetween(page.editor.state, 9, 13)!
+  const undo = new Y.UndoManager(page.type, { trackedOrigins: new Set([ySyncPluginKey]) })
+  search(page, plain('X', { matchCase: true }))
+  // As the find bar makes a replacement one step to undo.
+  undo.stopCapturing()
+  replaceAll(page.editor, 'YY')
+  undo.stopCapturing()
+  undo.undo()
+  expect(shared(page)).toBe('alpha X beta X gamma\nbeta')
+  expect(passageTexts(page.doc, passage)).toEqual(['beta'])
 })
 
 const key = (key: string, code: string, modifiers: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({

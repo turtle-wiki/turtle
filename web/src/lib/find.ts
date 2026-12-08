@@ -15,6 +15,7 @@
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { Mapping } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
 
@@ -236,14 +237,47 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
   return tr.setMeta(key, { at: tr.mapping.map(match.to, 1) } satisfies Meta)
 }
 
-/** Replaces every match in one change. Null when there is none. */
-export function replaceAll(state: EditorState, replacement: string): Transaction | null {
-  const { matches } = found(state)
-  if (!matches.length) return null
-  const tr = state.tr
-  // From the last to the first, so each match is still where it was found.
-  for (const match of [...matches].reverse()) replaceIn(tr, match, replacement)
-  return tr
+/** Where an editor's content is changed: its state, and how a change is made to it. */
+export type Changing = { readonly state: EditorState; dispatch(tr: Transaction): void }
+
+/**
+ * Replaces every match. Whoever makes the change takes it back in one step,
+ * by stopping the undo history from capturing before and after, as for any
+ * other replacement. False when there is no match.
+ *
+ * The shared document learns of a change by comparing each paragraph's text
+ * before and after it, as one stretch from the first character that differs
+ * to the last. Two replacements in one paragraph would make that stretch
+ * reach from one to the other and write the text between them anew, losing
+ * the edge of a commented passage there. So the matches are replaced in
+ * rounds, each changing at most one match in each block: the last one of
+ * every block, then the one before it, and so on.
+ */
+export function replaceAll(editor: Changing, replacement: string): boolean {
+  const { matches } = found(editor.state)
+  if (!matches.length) return false
+  const blocks: Match[][] = []
+  let block = -1
+  for (const match of matches) {
+    const start = editor.state.doc.resolve(match.from).start()
+    if (start !== block) blocks.push([])
+    block = start
+    blocks[blocks.length - 1].push(match)
+  }
+  const done = new Mapping()
+  for (let round = 1; blocks.some(block => block.length >= round); round++) {
+    const tr = editor.state.tr
+    // From the last block to the first, so each match is still where the earlier rounds left it.
+    for (const block of [...blocks].reverse()) {
+      const match = block[block.length - round]
+      if (!match) continue
+      // Nothing changed yet stands within a match, only after it in its block or in other blocks.
+      replaceIn(tr, { from: done.map(match.from, 1), to: done.map(match.to, -1) }, replacement)
+    }
+    done.appendMapping(tr.mapping)
+    editor.dispatch(tr)
+  }
+  return true
 }
 
 /**
