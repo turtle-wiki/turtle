@@ -376,7 +376,7 @@ pub fn readable_through(db: &Connection, principal: &Principal) -> rusqlite::Res
 /// whatever Token they act through.
 fn owner_reads_through(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     let (holders, member_id) = match principal {
-        Principal::Anonymous => return Ok(Vec::new()),
+        Principal::Anonymous | Principal::Operator => return Ok(Vec::new()),
         // Like `owners_role_on`: every node that governs any Area's Pages,
         // but none of a Personal Area.
         Principal::PublicReader => {
@@ -444,7 +444,7 @@ pub fn is_guest_account(db: &Connection, member_id: &str) -> rusqlite::Result<bo
 /// access asks here, so leaving a Group takes its access away at once.
 fn holders_of(db: &Connection, principal: &Principal) -> rusqlite::Result<Vec<String>> {
     Ok(match principal {
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Vec::new(),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => Vec::new(),
         Principal::Member { id, .. } if is_guest(db, principal)? => vec![Holder::Member(id.clone()).stored()],
         Principal::Member { id, .. } => {
             let mut holders = vec![Holder::Member(id.clone()).stored(), Holder::AllMembers.stored()];

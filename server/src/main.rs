@@ -12,6 +12,7 @@ mod mcp;
 mod model;
 mod oauth;
 mod oidc;
+mod operator_commands;
 mod ops;
 mod passage;
 mod pdf;
@@ -19,6 +20,7 @@ mod public_turtle;
 mod public_url;
 mod release;
 mod search;
+mod settings;
 mod share_reader;
 mod store;
 mod web_app;
@@ -35,7 +37,6 @@ use futures_util::{SinkExt, StreamExt};
 use live::{frame, read_varuint, write_varuint, OpenPage, FRAME_PRESENCE, FRAME_PRESENCE_REQUEST, FRAME_TAGS, FRAME_TEMPLATE, FRAME_UPDATE};
 use ops::permissions::Role;
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -63,10 +64,6 @@ const TRASH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 /// kept long enough.
 const UPLOADS_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
-/// Where the data directory is when `TURTLE_DATA` does not say: beside
-/// wherever Turtle was started.
-const DEFAULT_DATA_DIR: &str = "turtle-data";
-
 /// The port Turtle listens on when `TURTLE_PORT` does not say.
 const DEFAULT_PORT: u16 = 4100;
 
@@ -90,16 +87,20 @@ async fn main() -> anyhow::Result<()> {
             println!("turtle {}", release::RELEASE.number);
             return Ok(());
         }
+        // A way back in for whoever runs the server, without starting it.
+        Some(command) if operator_commands::is_command(command) => {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            if let Err(refusal) = operator_commands::run(&args) {
+                eprintln!("{refusal}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
         _ => {}
     }
     println!("Starting Turtle {}.", release::RELEASE.number);
 
-    // Everything Turtle keeps lives in one directory.
-    let data_dir = PathBuf::from(
-        std::env::var_os("TURTLE_DATA")
-            .filter(|dir| !dir.is_empty())
-            .unwrap_or_else(|| DEFAULT_DATA_DIR.into()),
-    );
+    let settings::Settings { data_dir, public_url, demo, oidc } = settings::Settings::from_environment()?;
     let port: u16 = std::env::var("TURTLE_PORT")
         .or_else(|_| std::env::var("PORT"))
         .ok()
@@ -120,30 +121,12 @@ async fn main() -> anyhow::Result<()> {
     // The largest file that can be attached.
     let attachment_limit = megabytes("TURTLE_MAX_ATTACHMENT_MB", ops::attachments::DEFAULT_ATTACHMENT_LIMIT)?;
 
-    // Where people and AI clients reach this Turtle from outside, if it is
-    // known; only then is OAuth offered (ADR-0010).
-    let public_url = match std::env::var("TURTLE_PUBLIC_URL") {
-        Ok(url) if !url.trim().is_empty() => Some(public_url::PublicUrl::parse(&url)?),
-        _ => None,
-    };
-
     // Invitations and password reset links are mailed when an SMTP server
     // is set up; otherwise they are passed on by hand.
     let smtp_url = std::env::var("TURTLE_SMTP_URL").ok();
     let mail_from = std::env::var("TURTLE_MAIL_FROM").ok();
     let mailer = mail::from_settings(smtp_url.as_deref(), mail_from.as_deref(), public_url.as_ref())?;
 
-    // A Demo says so on every screen and shows its demo Member on the sign-in
-    // screen; the hosting resets it.
-    let demo_email = std::env::var("TURTLE_DEMO_EMAIL").ok();
-    let demo_password = std::env::var("TURTLE_DEMO_PASSWORD").ok();
-    let demo_reset_hours = std::env::var("TURTLE_DEMO_RESET_HOURS").ok();
-    let demo = demo::from_settings(demo_email.as_deref(), demo_password.as_deref(), demo_reset_hours.as_deref())?;
-
-    // People may sign in through the Workspace's Identity Provider over
-    // OpenID Connect (ADR-0017). Nothing is asked of the provider until
-    // someone signs in, so one that is down does not keep Turtle from starting.
-    let oidc = oidc::from_settings(&oidc::OidcEnv::from_environment(), public_url.as_ref())?;
     if oidc.is_some() && demo.is_some() {
         eprintln!("This Turtle is a Demo, so it offers no signing in through the identity provider that TURTLE_OIDC_ISSUER names.");
     }
@@ -295,7 +278,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(oidc::router(core.clone(), provider))
         .merge(mcp::router(core.clone()))
         .merge(public_turtle::router(core, web_app::EMBEDDED))
-        .merge(web_app::router(web_app::EMBEDDED));
+        .merge(web_app::router(web_app::EMBEDDED))
+        .layer(axum::middleware::map_response(with_security_headers));
 
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     // With port 0 the system picks one; the line says which (the tests read it).
@@ -311,6 +295,32 @@ async fn main() -> anyhow::Result<()> {
     app.core.save_before_stopping()?;
     app.core.close_search()?;
     Ok(())
+}
+
+/// Headers every response carries, unless its route set its own, as the
+/// share reader does with a stricter policy and Attachments with their
+/// sandbox: a browser takes each file for the type Turtle says it is, sends
+/// no address of Turtle's to other sites, as a reset or invitation link is
+/// one, and shows Turtle in no frame of another page. A policy of the
+/// route's own that says nothing of frames is given `frame-ancestors` too.
+async fn with_security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ] {
+        headers.entry(name).or_insert(header::HeaderValue::from_static(value));
+    }
+    let policy = match headers.get(header::CONTENT_SECURITY_POLICY).map(|own| own.to_str()) {
+        None => Some("frame-ancestors 'none'".to_string()),
+        Some(Ok(own)) if !own.contains("frame-ancestors") => Some(format!("{own}; frame-ancestors 'none'")),
+        Some(_) => None,
+    };
+    if let Some(policy) = policy.and_then(|policy| header::HeaderValue::from_str(&policy).ok()) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    response
 }
 
 /// Ctrl+C, or SIGTERM as sent by service managers, container runtimes and `kill`.
@@ -835,7 +845,7 @@ mod tests {
     fn the_settings_docs_tell_the_defaults_turtle_starts_with() {
         let mb = |bytes: u64| bytes / (1024 * 1024);
         let expected = [
-            ("TURTLE_DATA", format!("`{DEFAULT_DATA_DIR}` in the directory Turtle is started from")),
+            ("TURTLE_DATA", format!("`{}` in the directory Turtle is started from", settings::DEFAULT_DATA_DIR)),
             ("TURTLE_HOST", format!("`{}`", Ipv4Addr::LOCALHOST)),
             ("TURTLE_PORT", format!("`{DEFAULT_PORT}`")),
             ("TURTLE_PUBLIC", "`false`".to_string()),

@@ -12,6 +12,10 @@ A good report says:
 - what an attacker can do with it, and what they need first (to be a Member, a Role, a link)
 - the steps to reproduce it
 
+## Locked out
+
+Whoever can run commands on the server Turtle runs on can get back in when no Workspace Admin can sign in: print a password reset link, turn password sign-in for Members back on, or make a Member Workspace Admin, as [Getting back in](docs/settings.md#getting-back-in) describes. This adds no new risk: whoever can run commands there can read and change Turtle's database anyway. Each use is noted in `operator.log` in the data directory.
+
 ## Supported releases
 
 While Turtle is below 1.0, only the latest release gets security fixes. A fix comes as a new release; upgrade to it.

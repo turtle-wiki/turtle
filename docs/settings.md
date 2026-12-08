@@ -1,6 +1,6 @@
 # Settings
 
-This is the reference for Turtle's settings, kept beside the code so that a test holds each default in it to what Turtle starts with. The [documentation](https://docs.turtle-wiki.app) explains how to install and run Turtle.
+This is the reference for Turtle's settings, kept beside the code so that a test holds each default in it to what Turtle starts with. The [documentation](https://docs.turtle-wiki.app) explains how to install and run Turtle. What people set in the app itself is listed in the [settings audit](settings-audit.md).
 
 With Docker, settings go under `environment:` in `compose.yml`, or each with `-e` to `docker run`.
 
@@ -34,4 +34,22 @@ For example:
 
 ```bash
 TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.example.org ./turtle
+```
+
+## Getting back in
+
+When no Workspace Admin can sign in, because the only one forgot their password and no mail arrives, the last one is gone, or password sign-in for Members is off and the Identity Provider keeps everyone out, whoever runs the server gets back in with the `turtle` binary itself. Each command works on the data directory the settings above name, also while Turtle is running on it, and starts no second Turtle. Run it with the same settings, as the same user and with the same `turtle` binary that Turtle runs with: it reads `TURTLE_DEMO_*` and `TURTLE_OIDC_*` from its own environment, and a binary of another version is refused:
+
+| Command | What it does |
+| --- | --- |
+| `turtle reset-password <email address>` | Prints a single-use password reset link for the active Member or Guest with that address, working for 24 hours, and mails nothing. With `TURTLE_PUBLIC_URL` set it is the whole address; otherwise put it after the address Turtle is reached at. The new password is set through the link, never on the command line. While password sign-in for Members is off, a Member gets no link: run `turtle allow-password-sign-in` first. |
+| `turtle allow-password-sign-in` | Turns password sign-in for Members back on. |
+| `turtle make-admin <email address>` | Makes the active Member with that address Workspace Admin. A Guest has to be made a Member first. |
+
+Each prints one line saying what it did and adds that line, with the time in UTC, to `operator.log` in the data directory; the link itself is not kept there. When it is refused, it says why, changes nothing, keeps no line and ends with a status other than 0. When there was nothing to change, such as making a Workspace Admin of someone who is one already, it says so and ends with status 0. A Demo refuses all three.
+
+With Docker, run them in the running container; the image has no shell, so `exec` runs the binary directly:
+
+```bash
+docker compose exec turtle turtle reset-password ada@example.org
 ```

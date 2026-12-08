@@ -9,8 +9,16 @@ use std::path::{Path, PathBuf};
 pub fn database_in(data_dir: &Path) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(data_dir)
         .with_context(|| format!("creating the data directory {}", data_dir.display()))?;
-    Ok(data_dir.join("turtle.db"))
+    Ok(data_dir.join(DATABASE_FILE))
 }
+
+/// The database in a data directory, if there is one: for what works on
+/// a Turtle that has been started before and must not make a new one.
+pub fn existing_database_in(data_dir: &Path) -> Option<PathBuf> {
+    Some(data_dir.join(DATABASE_FILE)).filter(|path| path.is_file())
+}
+
+const DATABASE_FILE: &str = "turtle.db";
 
 /// Schema changes, applied in order on start. The database remembers how many
 /// it has seen, so a migration is never edited once released: add a new one.
@@ -560,6 +568,21 @@ const MIGRATIONS: &[&str] = &[
      ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
 ];
 
+/// Refuses a database that the running Turtle has not brought up to this
+/// binary's schema, for what opens it beside that Turtle: migrating it there
+/// would change the tables under a Turtle of another version.
+pub fn ensure_up_to_date(path: &Path) -> anyhow::Result<()> {
+    let db = Connection::open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    let applied: i64 = db.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    anyhow::ensure!(
+        applied as usize == MIGRATIONS.len(),
+        "{} belongs to another version of Turtle than this command. Run the command with the turtle binary Turtle runs with.",
+        path.display()
+    );
+    Ok(())
+}
+
 pub fn open(path: &Path) -> anyhow::Result<Connection> {
     let mut db =
         Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
@@ -894,5 +917,23 @@ mod tests {
             error.to_string().contains("newer version of Turtle"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_database_of_another_schema_is_not_up_to_date() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        open(&path).unwrap();
+        ensure_up_to_date(&path).expect("a database this binary opened is up to date");
+
+        Connection::open(&path)
+            .unwrap()
+            .pragma_update(None, "user_version", MIGRATIONS.len() as i64 - 1)
+            .unwrap();
+
+        let error = ensure_up_to_date(&path).unwrap_err();
+        assert!(error.to_string().contains("another version of Turtle"), "{error}");
+        let applied: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(applied as usize, MIGRATIONS.len() - 1, "nothing was migrated");
     }
 }

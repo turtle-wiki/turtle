@@ -883,7 +883,7 @@ fn same_person(principal: &Principal, member_id: Option<&str>, agent_id: Option<
     match principal {
         Principal::Member { id, .. } => member_id == Some(id.as_str()),
         Principal::Agent { id, .. } => agent_id == Some(id.as_str()),
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => false,
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => false,
     }
 }
 

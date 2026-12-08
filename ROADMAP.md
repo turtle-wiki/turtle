@@ -12,16 +12,35 @@ The MVP is complete: Areas, Pages and Folders, live editing, Versions and the Tr
 - **[0.4](https://github.com/turtle-wiki/turtle/milestone/4): Sharing beyond the team.** Access can be narrower and wider than a whole Area: a Page or Folder with Grants of its own ([#132](https://github.com/turtle-wiki/turtle/issues/132)), Guests ([#133](https://github.com/turtle-wiki/turtle/issues/133)), Share Links ([#134](https://github.com/turtle-wiki/turtle/issues/134)), Confluence imports linked both ways ([#151](https://github.com/turtle-wiki/turtle/issues/151)) and a Page's Markdown for AI assistants ([#155](https://github.com/turtle-wiki/turtle/issues/155)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.4.0).
 - **[0.5](https://github.com/turtle-wiki/turtle/milestone/5): Larger teams.** Turtle fits an organisation's sign-in and language: Groups as recipients of Grants ([#135](https://github.com/turtle-wiki/turtle/issues/135)), filled from the Identity Provider if wished ([#178](https://github.com/turtle-wiki/turtle/issues/178)), OIDC sign-in ([#136](https://github.com/turtle-wiki/turtle/issues/136)), a German interface ([#84](https://github.com/turtle-wiki/turtle/issues/84)) with emails and refusals in a person's language ([#176](https://github.com/turtle-wiki/turtle/issues/176)), and handing over a deactivated Member's Personal Area ([#40](https://github.com/turtle-wiki/turtle/issues/40)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.5.0).
 - **[0.6](https://github.com/turtle-wiki/turtle/milestone/6): Working together.** Pages talk to each other and to the people writing them: Comments, inline and at the end of a Page, with mails, editing and a place in the Export ([#137](https://github.com/turtle-wiki/turtle/issues/137)), Backlinks ([#138](https://github.com/turtle-wiki/turtle/issues/138)), Templates with a default per Area and placeholders ([#139](https://github.com/turtle-wiki/turtle/issues/139)), the command palette, a leading `>` in the search ([#140](https://github.com/turtle-wiki/turtle/issues/140)), and stopping a Member's Tokens when the Identity Provider disables them ([#179](https://github.com/turtle-wiki/turtle/issues/179)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.6.0).
+- **[0.7](https://github.com/turtle-wiki/turtle/milestone/7): Finding things.** Search understands Tags, titles, exact phrases, exclusions, alternatives and Areas ([#227](https://github.com/turtle-wiki/turtle/issues/227)), every Page has a find bar that also replaces text ([#228](https://github.com/turtle-wiki/turtle/issues/228)), a PDF can leave out a Page's Subpages ([#235](https://github.com/turtle-wiki/turtle/issues/235)), and the demo opens with guides to what is new ([#233](https://github.com/turtle-wiki/turtle/issues/233)). See the [notes](https://github.com/turtle-wiki/turtle/releases/tag/v0.7.0).
 
 ## Next: one milestone per Release
 
-Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts.
+Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts. After 0.7, two Releases bring no new features: one makes Turtle steady and easy to run, one puts its settings in order, so that 1.0 promises what has been tried.
 
-- **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises.
-  - The data format and the API stay compatible within 1.x ([#141](https://github.com/turtle-wiki/turtle/issues/141))
+- **[0.7](https://github.com/turtle-wiki/turtle/milestone/7): Power users.** Finding and changing things at scale: search with `tag:`, `title:`, `area:`, exact phrases, exclusions and `OR` ([#227](https://github.com/turtle-wiki/turtle/issues/227)), and find and replace in the Page being edited ([#228](https://github.com/turtle-wiki/turtle/issues/228)).
+- **[0.8](https://github.com/turtle-wiki/turtle/milestone/8): Stable and operable.** No new features.
+  - How much memory Turtle needs and where it goes, with fixes ([#231](https://github.com/turtle-wiki/turtle/issues/231))
+  - A health check for monitoring ([#256](https://github.com/turtle-wiki/turtle/issues/256))
+  - A way back in from the server when no Admin can sign in ([#257](https://github.com/turtle-wiki/turtle/issues/257))
   - Every update from 0.6 on is tested against real data directories ([#142](https://github.com/turtle-wiki/turtle/issues/142))
   - Backup, restore and updating are documented and tested ([#143](https://github.com/turtle-wiki/turtle/issues/143))
-  - An outside look at security ([#144](https://github.com/turtle-wiki/turtle/issues/144))
+- **[0.9](https://github.com/turtle-wiki/turtle/milestone/9): Settings in order.** No new features: every setting audited and sorted, so it is found where it is looked for ([#259](https://github.com/turtle-wiki/turtle/issues/259)).
+  - One Settings screen with sections for You and for the Workspace ([#260](https://github.com/turtle-wiki/turtle/issues/260))
+  - Connecting AI as one place that explains itself ([#261](https://github.com/turtle-wiki/turtle/issues/261))
+  - One place for an Area's settings ([#262](https://github.com/turtle-wiki/turtle/issues/262))
+- **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises.
+  - The data format and the API stay compatible within 1.x ([#141](https://github.com/turtle-wiki/turtle/issues/141))
+  - A security review of our own ([#258](https://github.com/turtle-wiki/turtle/issues/258)); an outside review ([#144](https://github.com/turtle-wiki/turtle/issues/144)) follows once it is funded
+- **[1.1](https://github.com/turtle-wiki/turtle/milestone/10): Making it yours.** The data and the look of a Workspace, and what 0.7 left for later.
+  - Back up to a Git repository ([#229](https://github.com/turtle-wiki/turtle/issues/229))
+  - Choose an Area's icon and colour ([#230](https://github.com/turtle-wiki/turtle/issues/230))
+  - More search filters: `path:`, `status:`, `by:`, dates, `has:`, `is:`, `linksto:` ([#238](https://github.com/turtle-wiki/turtle/issues/238))
+  - Replace across Pages, with a preview ([#239](https://github.com/turtle-wiki/turtle/issues/239))
+
+## Help wanted
+
+Much of what Turtle needs next is trying it in setups the maintainer does not have: Identity Providers such as Keycloak or Authentik, reverse proxies, small machines, real Confluence spaces. Those issues are labelled [`testing`](https://github.com/turtle-wiki/turtle/labels/testing) and need no code. Smaller code and translation tasks are labelled [`good first issue`](https://github.com/turtle-wiki/turtle/labels/good%20first%20issue). Everything open to contributors is under [`help wanted`](https://github.com/turtle-wiki/turtle/labels/help%20wanted).
 
 ## Never
 

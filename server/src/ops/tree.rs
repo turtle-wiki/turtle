@@ -891,6 +891,23 @@ mod tests {
         }
     }
 
+    // The Page view offers finding to anyone who opens a Page and replacing
+    // only where it can be changed, by the Role it is given here.
+    #[test]
+    fn a_reader_without_an_account_opens_a_page_of_a_public_turtle_to_read_it_only() {
+        let mut core = fresh();
+        core.core.set_public(true);
+        let grace = member(&core, "Grace", false);
+        let area = area(&core, &grace);
+        let page = create_page(&core, &grace, at_top(&area, "Setup").into()).unwrap().output;
+
+        let opened = get_page(&core, &Principal::PublicReader, PageId { id: page.id.clone() }).unwrap().output;
+        assert_eq!(opened.title, "Setup");
+        assert_eq!(opened.role, Role::Read);
+        let refused = page_to_change(&core, &Principal::PublicReader, &page.id).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+    }
+
     /// The path of a Page as "kind title" pairs.
     fn path_of(core: &Core, principal: &Principal, page: &Entry) -> Vec<String> {
         let opened = get_page(core, principal, PageId { id: page.id.clone() }).unwrap().output;

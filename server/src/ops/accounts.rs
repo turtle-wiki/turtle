@@ -185,7 +185,8 @@ pub struct Credentials {
     pub password: String,
 }
 
-const MIN_PASSWORD_LENGTH: usize = 10;
+/// The shortest password: ASVS 4.0.3 asks for 12 characters (2.1.1).
+const MIN_PASSWORD_LENGTH: usize = 12;
 /// Hashing is slow on purpose, so an endless password would tie up the server.
 const MAX_PASSWORD_LENGTH: usize = 1024;
 
@@ -206,7 +207,7 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         _ => None,
     };
     let member = match principal {
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Agent { .. } => None,
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Agent { .. } | Principal::Operator => None,
         Principal::Member { id, .. } => Some(
             db.query_row(
                 "SELECT id, name, email, workspace_admin, guest FROM members WHERE id = ?1",
@@ -901,6 +902,8 @@ mod tests {
             ("Ada", "not an address", "correct horse battery"),
             ("Ada", "ada@elsewhere.test@example.org", "correct horse battery"),
             ("Ada", "ada@example.org", "short"),
+            // ASVS 4.0.3 2.1.1: at least 12 characters.
+            ("Ada", "ada@example.org", "eleven char"),
         ];
         let too_long = "x".repeat(MAX_PASSWORD_LENGTH + 1);
         let broken = broken.into_iter().chain([("Ada", "ada@example.org", too_long.as_str())]);
@@ -914,6 +917,9 @@ mod tests {
             assert_eq!(refused.kind(), "invalid_input", "{name:?} {email:?} {password:?}");
         }
         assert!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.setup_required);
+
+        let twelve = NewAccount { password: "twelve chars".into(), ..ada() };
+        create_first_account(&core, &Principal::Anonymous, twelve).unwrap();
     }
 
     #[test]
