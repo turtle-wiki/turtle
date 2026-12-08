@@ -164,7 +164,7 @@ It offers every page of Settings, and Area settings of the Area being looked at,
 
 ### Names
 
-New or changed names, in English and German. Every other name stays as it is.
+New or changed names, in English and German. Every other name stays as it is. Workspace, Signing in and Share Links keep the names they have today and are listed for their new place.
 
 | English | German | Where |
 | --- | --- | --- |
