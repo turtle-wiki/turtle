@@ -1,12 +1,12 @@
 import { getSchema } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
-import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
-import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, relativePositionToAbsolutePosition, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { contentExtensions } from './extensions'
-import { asksForFind, findPlugin, found, replaceAll, replaceCurrent, setSearch, startAtSelection, stepMatch, closeSearch, type Search } from './find'
-import { commentPassagesPlugin, passageBetween, placedPassages, showPassages } from './passages'
+import { asksForFind, findPlugin, found, replaceAll, replaceCurrent, setSearch, shareReplacement, startAtSelection, stepMatch, closeSearch, type Search } from './find'
+import { commentPassagesPlugin, decode, passageBetween, placedPassages, showPassages } from './passages'
 
 // A Page link is followed through the router, which reads the address bar as it loads.
 vi.mock('./router.svelte', () => ({ router: {} }))
@@ -200,11 +200,20 @@ function sharedEditor(...content: object[]) {
   const type = doc.getXmlFragment('default')
   prosemirrorJSONToYXmlFragment(schema, { type: 'doc', content }, type)
   const { doc: pm, meta } = initProseMirrorDoc(type, schema)
-  const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding: { mapping: meta.mapping } }), apply: (_tr, value) => value } })
+  // No editor listens to the shared document here, so the binding's guard has nothing to hold off.
+  const binding = { mapping: meta.mapping, mux: (write: () => void) => write() }
+  const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding }), apply: (_tr, value) => value } })
   const state = EditorState.create({ doc: pm, plugins: [sync, commentPassagesPlugin(), findPlugin()] })
   /** Writes the editor's content into the shared document, as the editor's binding does. */
-  const write = (next: EditorState) => updateYFragment(doc, type, next.doc, meta)
-  return { doc, type, state, write }
+  const write = (next: EditorState) => doc.transact(() => updateYFragment(doc, type, next.doc, meta), ySyncPluginKey)
+  /** Makes a replacement as the find bar does: shared first, then given to the editor, which writes what is left. */
+  const replace = (state: EditorState, tr: Transaction) => {
+    shareReplacement(state, tr)
+    const next = state.apply(tr)
+    write(next)
+    return next
+  }
+  return { doc, type, state, write, replace }
 }
 
 /** The text of a Thread's passage, read afresh from the shared document as an editor opening the Page reads it. */
@@ -236,6 +245,102 @@ test('a commented passage keeps its edges when only the middle of a word changes
   state = state.apply(replaceAll(state, 'color')!)
   page.write(state)
   expect(passageText(page.doc, passage)).toEqual(['color'])
+})
+
+/** Where each word stands in a paragraph that is the Page's first block. */
+const at = (state: EditorState, word: string) => {
+  const from = state.doc.textContent.indexOf(word) + 1
+  return [from, from + word.length] as const
+}
+
+/** A Page of one paragraph with a Thread on each of these words. */
+function commented(words: string, ...on: string[]) {
+  const page = sharedEditor(paragraph(text(words)))
+  const passages = on.map(word => passageBetween(page.state, ...at(page.state, word))!)
+  const texts = () => passages.map(passage => anchoredText(page.doc, passage.anchor))
+  return { ...page, texts }
+}
+
+/**
+ * The text between a Thread's anchor positions alone, read afresh from the
+ * shared document: not placed by its quote, which would hide an edge that moved.
+ */
+function anchoredText(doc: Y.Doc, anchor: { start: string; end: string }) {
+  const type = doc.getXmlFragment('default')
+  const { doc: pm, meta } = initProseMirrorDoc(type, schema)
+  const from = relativePositionToAbsolutePosition(doc, type, decode(anchor.start)!, meta.mapping)
+  const to = relativePositionToAbsolutePosition(doc, type, decode(anchor.end)!, meta.mapping)
+  return from === null || to === null ? null : pm.textBetween(from, to)
+}
+
+test('Replace all keeps a commented passage between two matches in one paragraph on its text', () => {
+  const page = commented('alpha X beta X gamma', 'beta')
+  const state = searched(page.state, plain('X', { matchCase: true }))
+  page.replace(state, replaceAll(state, 'YY')!)
+  expect(page.type.toString()).toContain('alpha YY beta YY gamma')
+  expect(page.texts()).toEqual(['beta'])
+})
+
+test('a replacement shorter than the matches, or none, keeps the passages between them', () => {
+  for (const [replacement, after] of [
+    ['Y', 'alpha Y beta Y gamma'],
+    ['', 'alpha  beta  gamma'],
+  ]) {
+    const page = commented('alpha XX beta XX gamma', 'beta')
+    const state = searched(page.state, plain('XX'))
+    page.replace(state, replaceAll(state, replacement)!)
+    expect(page.type.toString()).toContain(after)
+    expect(page.texts()).toEqual(['beta'])
+  }
+})
+
+test('three matches keep the passages in both gaps between them', () => {
+  const page = commented('one X two X three X four', 'two', 'three')
+  const state = searched(page.state, plain('X', { matchCase: true }))
+  page.replace(state, replaceAll(state, 'ZZZ')!)
+  expect(page.type.toString()).toContain('one ZZZ two ZZZ three ZZZ four')
+  expect(page.texts()).toEqual(['two', 'three'])
+})
+
+test('Replace of the second match only keeps the passages on either side of it', () => {
+  const page = commented('alpha X beta X gamma X delta', 'beta', 'gamma')
+  let state = searched(page.state, plain('X', { matchCase: true }))
+  state = state.apply(stepMatch(state, 1))
+  page.replace(state, replaceCurrent(state, 'YY')!)
+  expect(page.type.toString()).toContain('alpha X beta YY gamma X delta')
+  expect(page.texts()).toEqual(['beta', 'gamma'])
+})
+
+test('matches on either side of a Mention keep the passages next to them', () => {
+  const mention = { type: 'mention', attrs: { person: '0193b3a4-0000-7000-8000-000000000002' } }
+  const page = sharedEditor(paragraph(text('alpha X beta X '), mention, text(' gamma X delta X')))
+  const passages = ['beta', 'gamma'].map(word => {
+    const [from, to] = at(page.state, word)
+    // The Mention stands as one position that is not text: past it, words stand one further on.
+    return passageBetween(page.state, word === 'gamma' ? from + 1 : from, word === 'gamma' ? to + 1 : to)!
+  })
+  const state = searched(page.state, plain('X', { matchCase: true }))
+  page.replace(state, replaceAll(state, 'YY')!)
+  expect(passages.map(passage => anchoredText(page.doc, passage.anchor))).toEqual(['beta', 'gamma'])
+})
+
+test('a replacement shared ahead keeps the marks the editor gives it', () => {
+  const page = sharedEditor(paragraph(text('a '), text('Bold', { type: 'bold' }), text(' and '), text('bold', { type: 'bold' })))
+  const state = searched(page.state, plain('bold'))
+  const next = page.replace(state, replaceAll(state, 'Strong')!)
+  const { doc: reread } = initProseMirrorDoc(page.doc.getXmlFragment('default'), schema)
+  expect(reread.toJSON()).toEqual(next.doc.toJSON())
+  expect(reread.toJSON().content[0].content).toEqual([text('a '), text('Strong', { type: 'bold' }), text(' and '), text('Strong', { type: 'bold' })])
+})
+
+test('one undo takes back a Replace all in the shared document', () => {
+  const page = commented('alpha X beta X gamma', 'beta')
+  const undo = new Y.UndoManager(page.type, { trackedOrigins: new Set([ySyncPluginKey]) })
+  const state = searched(page.state, plain('X', { matchCase: true }))
+  page.replace(state, replaceAll(state, 'YY')!)
+  undo.undo()
+  expect(page.type.toString()).toContain('alpha X beta X gamma')
+  expect(page.texts()).toEqual(['beta'])
 })
 
 const key = (key: string, code: string, modifiers: Partial<Record<'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey', boolean>> = {}) => ({

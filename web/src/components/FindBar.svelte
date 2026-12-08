@@ -10,7 +10,7 @@
   import type { Editor } from '@tiptap/core'
   import { yUndoPluginKey } from '@tiptap/y-tiptap'
   import { tick, untrack } from 'svelte'
-  import { asksForFind, closeSearch, found, replaceAll, replaceCurrent, setSearch, startAtSelection, stepMatch, type Found } from '../lib/find'
+  import { asksForFind, closeSearch, found, replaceAll, replaceCurrent, setSearch, shareReplacement, startAtSelection, stepMatch, type Found } from '../lib/find'
   import { t } from '../lib/i18n.svelte'
   import Icon from './Icon.svelte'
 
@@ -104,13 +104,20 @@
   function replaceOne() {
     const tr = replaceCurrent(editor.state, replacement)
     if (!tr) return
-    asOneStep(() => editor.view.dispatch(tr))
+    asOneStep(() => {
+      shareReplacement(editor.state, tr)
+      editor.view.dispatch(tr)
+    })
     void showCurrent()
   }
 
   function replaceEvery() {
     const tr = replaceAll(editor.state, replacement)
-    if (tr) asOneStep(() => editor.view.dispatch(tr))
+    if (!tr) return
+    asOneStep(() => {
+      shareReplacement(editor.state, tr)
+      editor.view.dispatch(tr)
+    })
   }
 
   function onwindowkeydown(event: KeyboardEvent) {

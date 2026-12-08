@@ -16,7 +16,8 @@ import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { ySyncPluginKey } from '@tiptap/y-tiptap'
+import { ySyncPluginKey, type ProsemirrorMapping } from '@tiptap/y-tiptap'
+import * as Y from 'yjs'
 
 /** How the text looked for is matched. */
 export type FindOptions = { matchCase: boolean; wholeWord: boolean }
@@ -200,27 +201,39 @@ export function closeSearch(state: EditorState): Transaction {
   return searchOnly(state.tr.setMeta(key, { close: true } satisfies Meta))
 }
 
+/** A replacement as it is made: the characters from `from` to `to` give way to `text`. */
+type Edit = { from: number; to: number; text: string; marksFrom: number }
+
+/** What a replacement writes into the shared document ahead of the editor, kept on its transaction. */
+const editsKey = new PluginKey<Edit[]>('find-edits')
+
 /**
- * Puts the replacement in place of a match, changing only the characters that
- * differ, so that what stands around them, such as the edge of a commented
- * passage, stays where it is. The new characters take the marks of the
- * match's first character.
+ * The change that puts the replacement in place of a match, only the
+ * characters that differ, so that what stands around them, such as the edge
+ * of a commented passage, stays where it is. The new characters take the
+ * marks of the match's first character.
  */
-function replaceIn(tr: Transaction, match: Match, replacement: string) {
-  const old = tr.doc.textBetween(match.from, match.to)
+function editFor(doc: Node, match: Match, replacement: string): Edit {
+  const old = doc.textBetween(match.from, match.to)
   let same = 0
   while (same < old.length && same < replacement.length && old[same] === replacement[same]) same++
   let end = 0
   while (end < old.length - same && end < replacement.length - same && old[old.length - 1 - end] === replacement[replacement.length - 1 - end]) end++
-  const from = match.from + same
-  const to = match.to - end
-  const text = replacement.slice(same, replacement.length - end)
-  if (!text) {
-    if (from < to) tr.delete(from, to)
-    return
+  return { from: match.from + same, to: match.to - end, text: replacement.slice(same, replacement.length - end), marksFrom: match.from }
+}
+
+/** Makes the changes, the last first, so each is still where it was found. */
+function replaced(state: EditorState, edits: Edit[]): Transaction {
+  const tr = state.tr
+  for (const { from, to, text, marksFrom } of [...edits].sort((a, b) => b.from - a.from)) {
+    if (!text) {
+      if (from < to) tr.delete(from, to)
+      continue
+    }
+    const marks = state.doc.nodeAt(marksFrom)?.marks ?? []
+    tr.replaceWith(from, to, state.schema.text(text, marks))
   }
-  const marks = tr.doc.nodeAt(match.from)?.marks ?? []
-  tr.replaceWith(from, to, tr.doc.type.schema.text(text, marks))
+  return tr.setMeta(editsKey, edits)
 }
 
 /**
@@ -231,8 +244,7 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
   const { matches, current } = found(state)
   const match = matches[current]
   if (!match) return null
-  const tr = state.tr
-  replaceIn(tr, match, replacement)
+  const tr = replaced(state, [editFor(state.doc, match, replacement)])
   return tr.setMeta(key, { at: tr.mapping.map(match.to, 1) } satisfies Meta)
 }
 
@@ -240,10 +252,81 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
 export function replaceAll(state: EditorState, replacement: string): Transaction | null {
   const { matches } = found(state)
   if (!matches.length) return null
-  const tr = state.tr
-  // From the last to the first, so each match is still where it was found.
-  for (const match of [...matches].reverse()) replaceIn(tr, match, replacement)
-  return tr
+  return replaced(
+    state,
+    matches.map(match => editFor(state.doc, match, replacement)),
+  )
+}
+
+/**
+ * Writes a replacement from `replaceCurrent` or `replaceAll` into the shared
+ * document, made from `state`, just before the transaction is dispatched.
+ *
+ * The editor's binding writes a change to a run of text as one deletion and
+ * insertion from the first character that differs to the last, so two
+ * matches in one paragraph would be written with everything between them
+ * deleted and inserted anew, and a Comment anchored there would lose its
+ * place. Written here first, each match is its own small change, and the
+ * binding finds nothing left to write. It is written as the binding writes,
+ * so it is shared with the others and undone as the same one step.
+ */
+export function shareReplacement(state: EditorState, tr: Transaction) {
+  const edits = tr.getMeta(editsKey) as Edit[] | undefined
+  const sync = ySyncPluginKey.getState(state)
+  if (!edits?.length || !sync?.binding) return
+  const { doc, binding } = sync
+  const places = edits.map(edit => ({ edit, at: textAt(state.doc, binding.mapping, edit.from), marksAt: textAt(state.doc, binding.mapping, edit.marksFrom) }))
+  // Every edit is found in the shared document, holding what it replaces, before any is written; else the binding writes it all.
+  const known = ({ edit, at, marksAt }: (typeof places)[number]) =>
+    at && marksAt && at.text === marksAt.text && plainText(at.text).slice(at.index, at.index + edit.to - edit.from) === state.doc.textBetween(edit.from, edit.to)
+  if (!places.every(known)) return
+  const write = () =>
+    doc.transact(() => {
+      // The last first, so the earlier ones are still where they were found.
+      for (const { edit, at, marksAt } of places.sort((a, b) => b.edit.from - a.edit.from)) {
+        const attributes = attributesAt(marksAt!.text, marksAt!.index)
+        at!.text.delete(at!.index, edit.to - edit.from)
+        if (edit.text) at!.text.insert(at!.index, edit.text, attributes)
+      }
+    }, ySyncPluginKey)
+  // Within the binding's guard, so the editor is not given the change back before it makes it itself.
+  binding.mux(write)
+}
+
+/** The run of text in the shared document a position in running text is in, and how far into it. */
+function textAt(doc: Node, mapping: ProsemirrorMapping, position: number): { text: Y.XmlText; index: number } | null {
+  const $position = doc.resolve(position)
+  let element: Y.XmlElement | null = null
+  for (const [type, node] of mapping) {
+    if (node === $position.parent && type instanceof Y.XmlElement) element = type
+  }
+  if (!element) return null
+  let offset = 0
+  for (const child of element.toArray()) {
+    // An element in running text, such as a Mention, is one character.
+    const length = child instanceof Y.XmlText ? child.length : 1
+    // A position at the very end of a run is still in it: a match ends there.
+    if (child instanceof Y.XmlText && $position.parentOffset <= offset + length) return { text: child, index: $position.parentOffset - offset }
+    offset += length
+    if ($position.parentOffset < offset) return null
+  }
+  return null
+}
+
+/** The characters of a run of text, without its formatting. */
+function plainText(text: Y.XmlText): string {
+  return (text.toDelta() as { insert: unknown }[]).map(part => (typeof part.insert === 'string' ? part.insert : ' ')).join('')
+}
+
+/** The formatting of the character at an index, as the shared document keeps it. */
+function attributesAt(text: Y.XmlText, index: number): Record<string, unknown> {
+  let offset = 0
+  for (const part of text.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
+    const length = typeof part.insert === 'string' ? part.insert.length : 1
+    if (index < offset + length) return { ...part.attributes }
+    offset += length
+  }
+  return {}
 }
 
 /**
