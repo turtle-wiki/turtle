@@ -31,6 +31,12 @@ async fn the_web_app_and_the_api_are_not_sniffed_referred_or_framed() {
 
     let refused = http::request(server.addr(), "POST", "/api/list_areas", &[("Content-Type", "application/json")], "{}").await;
     assert_hardened(&refused, "a refused operation");
+
+    let picture = http::request(server.addr(), "GET", "/api/profile_pictures/0123", &[], "").await;
+    assert_hardened(&picture, "an image route");
+
+    let published = http::request(server.addr(), "GET", "/p/0123", &[], "").await;
+    assert_hardened(&published, "a public Turtle's page");
 }
 
 #[tokio::test]
