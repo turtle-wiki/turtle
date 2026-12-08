@@ -35,3 +35,20 @@ For example:
 ```bash
 TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.example.org ./turtle
 ```
+
+## Monitoring
+
+`GET /healthz` tells monitoring whether Turtle can serve. Anyone may call it, without signing in, in every Turtle, Public or not:
+
+- `200` with `{"status":"ok","checks":{"database":"ok","data_directory":"ok"}}` when the database answers and a file can be created in the data directory.
+- `503` with the same shape when it cannot, each failing check and `status` saying `"fail"`, such as `{"status":"fail","checks":{"database":"fail","data_directory":"ok"}}`. The reason is in Turtle's log; the answer holds nothing else, no Release, path or count.
+
+The check reads the database through a connection of its own, so a long import or export does not hold it up, and writes nothing to the database. It counts as failed if it takes more than 2 seconds. A Public Turtle's `robots.txt` keeps crawlers off it.
+
+`turtle health` asks a running Turtle the same, on the address `TURTLE_HOST` and `TURTLE_PORT` give, as Turtle itself reads them (loopback when `TURTLE_HOST` is `0.0.0.0` or `::`). It prints one line and exits with `0` when Turtle is healthy, `1` when a check fails or nothing answers within 5 seconds. It opens no data directory. The container image runs it as its `HEALTHCHECK`, every 30 seconds, and `compose.yml` does too, so `docker ps` shows whether Turtle is healthy.
+
+To connect other monitoring:
+
+- **Uptime Kuma** and similar: an HTTP monitor on `<address>/healthz`, expecting status `200`.
+- **A load balancer or reverse proxy**: its health check on path `/healthz`, healthy on `200`.
+- **Kubernetes**: one `httpGet` probe on path `/healthz` and port `4100` serves as both the liveness and the readiness probe; Turtle has no warm-up worth waiting for.
