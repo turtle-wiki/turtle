@@ -178,7 +178,7 @@ test('a replacement that holds what is looked for is not found again at once', (
   expect(shown(state)).toEqual(['a', 'a', '[a]'])
 })
 
-test('Replace all changes every match in one change', () => {
+test('Replace all changes every match', () => {
   let state = searched(stateOf(paragraph(text('Cat and cat')), paragraph(text('a cat'))), plain('cat'))
   state = replacedAll(state, 'dog')
   expect(content(state)).toBe('dog and dog\na dog')
