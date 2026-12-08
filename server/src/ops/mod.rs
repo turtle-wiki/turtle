@@ -135,7 +135,9 @@ impl Core {
     /// leaves alone what the running Turtle holds, its search index and the
     /// uploads it has not imported yet, so the core it gives is for changing
     /// Members and settings, not for searching.
+    /// A database of another schema is refused, not migrated under Turtle.
     pub fn open_beside_turtle(db_path: &Path) -> anyhow::Result<Core> {
+        crate::store::ensure_up_to_date(db_path)?;
         Core::with_search(db_path, Arc::new(system_clock), crate::search::Index::in_memory()?)
     }
 
