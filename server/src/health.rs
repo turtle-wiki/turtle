@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Semaphore;
 
 /// How long the checks together may take before they count as failed.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
@@ -34,12 +35,21 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 struct Checked {
     data_dir: Arc<PathBuf>,
     database: Arc<PathBuf>,
+    /// One check at a time: anyone may call `/healthz`, and a check stuck on
+    /// a hanging disk keeps its blocking thread after its answer is sent, so
+    /// without this a flood of calls would take every blocking thread that
+    /// imports and exports need.
+    running: Arc<Semaphore>,
 }
 
 pub fn router(data_dir: PathBuf, database: PathBuf) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
-        .with_state(Checked { data_dir: Arc::new(data_dir), database: Arc::new(database) })
+        .with_state(Checked {
+            data_dir: Arc::new(data_dir),
+            database: Arc::new(database),
+            running: Arc::new(Semaphore::new(1)),
+        })
 }
 
 /// The outcome of each check.
@@ -68,21 +78,27 @@ impl Health {
 }
 
 async fn healthz(State(checked): State<Checked>) -> Response {
-    let work = tokio::task::spawn_blocking(move || Health {
-        database: database_answers(&checked.database),
-        data_directory: directory_writable(&checked.data_dir),
+    let health = tokio::time::timeout(CHECK_TIMEOUT, check(checked)).await.unwrap_or(Health::FAILED);
+    let status = if health.ok() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (status, [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], health.body()).into_response()
+}
+
+/// Runs the checks once the one before has finished. A check that hangs, on
+/// a stuck disk say, is left to finish on its own and keeps the turn until
+/// then, so the calls after it fail by the timeout instead of piling up.
+async fn check(checked: Checked) -> Health {
+    let Ok(turn) = checked.running.clone().acquire_owned().await else { return Health::FAILED };
+    let work = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        Health { database: database_answers(&checked.database), data_directory: directory_writable(&checked.data_dir) }
     });
-    // A check that hangs, on a stuck disk say, is left to finish on its own.
-    let health = match tokio::time::timeout(CHECK_TIMEOUT, work).await {
-        Ok(Ok(health)) => health,
-        Ok(Err(error)) => {
+    match work.await {
+        Ok(health) => health,
+        Err(error) => {
             eprintln!("the health check panicked: {error}");
             Health::FAILED
         }
-        Err(_) => Health::FAILED,
-    };
-    let status = if health.ok() { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
-    (status, [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], health.body()).into_response()
+    }
 }
 
 /// Whether the database can be read, through a connection of its own: the
@@ -198,6 +214,23 @@ mod tests {
         assert!(database_answers(&path));
         assert!(started.elapsed() < Duration::from_millis(500), "took {:?}", started.elapsed());
         held.rollback().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_check_waits_for_the_one_still_running_instead_of_starting_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = crate::store::database_in(dir.path()).unwrap();
+        crate::store::open(&path).unwrap();
+        let checked = Checked {
+            data_dir: Arc::new(dir.path().to_path_buf()),
+            database: Arc::new(path),
+            running: Arc::new(Semaphore::new(1)),
+        };
+        // As a check stuck on a hanging disk keeps its turn.
+        let stuck = checked.running.clone().acquire_owned().await.unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(200), check(checked.clone())).await.is_err());
+        drop(stuck);
+        assert!(check(checked).await.ok());
     }
 
     #[test]
