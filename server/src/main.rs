@@ -295,7 +295,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(oidc::router(core.clone(), provider))
         .merge(mcp::router(core.clone()))
         .merge(public_turtle::router(core, web_app::EMBEDDED))
-        .merge(web_app::router(web_app::EMBEDDED));
+        .merge(web_app::router(web_app::EMBEDDED))
+        .layer(axum::middleware::map_response(with_security_headers));
 
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     // With port 0 the system picks one; the line says which (the tests read it).
@@ -311,6 +312,32 @@ async fn main() -> anyhow::Result<()> {
     app.core.save_before_stopping()?;
     app.core.close_search()?;
     Ok(())
+}
+
+/// Headers every response carries, unless its route set its own, as the
+/// share reader does with a stricter policy and Attachments with their
+/// sandbox: a browser takes each file for the type Turtle says it is, sends
+/// no address of Turtle's to other sites, as a reset or invitation link is
+/// one, and shows Turtle in no frame of another page. A policy of the
+/// route's own that says nothing of frames is given `frame-ancestors` too.
+async fn with_security_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ] {
+        headers.entry(name).or_insert(header::HeaderValue::from_static(value));
+    }
+    let policy = match headers.get(header::CONTENT_SECURITY_POLICY).map(|own| own.to_str()) {
+        None => Some("frame-ancestors 'none'".to_string()),
+        Some(Ok(own)) if !own.contains("frame-ancestors") => Some(format!("{own}; frame-ancestors 'none'")),
+        Some(_) => None,
+    };
+    if let Some(policy) = policy.and_then(|policy| header::HeaderValue::from_str(&policy).ok()) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
+    response
 }
 
 /// Ctrl+C, or SIGTERM as sent by service managers, container runtimes and `kill`.
