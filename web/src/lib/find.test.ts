@@ -311,6 +311,26 @@ test('Replace of the second match only keeps the passages on either side of it',
   expect(page.texts()).toEqual(['beta', 'gamma'])
 })
 
+test('a paragraph the editor holds twice as one node is left to the binding, not written to the wrong one', () => {
+  const doc = new Y.Doc()
+  const type = doc.getXmlFragment('default')
+  prosemirrorJSONToYXmlFragment(schema, { type: 'doc', content: [paragraph(text('a X b')), paragraph(text('a X b'))] }, type)
+  const { doc: pm, meta } = initProseMirrorDoc(type, schema)
+  // ProseMirror lets one node stand in two places; both shared paragraphs then map to it.
+  const same = pm.child(0)
+  meta.mapping.set(type.get(1), same)
+  const binding = { mapping: meta.mapping, mux: (write: () => void) => write() }
+  const sync = new Plugin({ key: ySyncPluginKey, state: { init: () => ({ doc, type, binding }), apply: (_tr, value) => value } })
+  let state = EditorState.create({ doc: pm.type.create(null, [same, same]), plugins: [sync, findPlugin()] })
+  state = searched(state, plain('X', { matchCase: true }))
+  const tr = replaceCurrent(state, 'YY')!
+  shareReplacement(state, tr)
+  const next = state.apply(tr)
+  doc.transact(() => updateYFragment(doc, type, next.doc, meta), ySyncPluginKey)
+  expect(content(next)).toBe('a YY b\na X b')
+  expect(type.toArray().map(paragraph => (paragraph as Y.XmlElement).toArray().join(''))).toEqual(['a YY b', 'a X b'])
+})
+
 test('matches on either side of a Mention keep the passages next to them', () => {
   const mention = { type: 'mention', attrs: { person: '0193b3a4-0000-7000-8000-000000000002' } }
   const page = sharedEditor(paragraph(text('alpha X beta X '), mention, text(' gamma X delta X')))

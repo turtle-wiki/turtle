@@ -275,7 +275,8 @@ export function shareReplacement(state: EditorState, tr: Transaction) {
   const sync = ySyncPluginKey.getState(state)
   if (!edits?.length || !sync?.binding) return
   const { doc, binding } = sync
-  const places = edits.map(edit => ({ edit, at: textAt(state.doc, binding.mapping, edit.from), marksAt: textAt(state.doc, binding.mapping, edit.marksFrom) }))
+  const elements = elementsOf(binding.mapping)
+  const places = edits.map(edit => ({ edit, at: textAt(state.doc, elements, edit.from), marksAt: textAt(state.doc, elements, edit.marksFrom) }))
   // Every edit is found in the shared document, holding what it replaces, before any is written; else the binding writes it all.
   const known = ({ edit, at, marksAt }: (typeof places)[number]) =>
     at && marksAt && at.text === marksAt.text && plainText(at.text).slice(at.index, at.index + edit.to - edit.from) === state.doc.textBetween(edit.from, edit.to)
@@ -293,13 +294,24 @@ export function shareReplacement(state: EditorState, tr: Transaction) {
   binding.mux(write)
 }
 
-/** The run of text in the shared document a position in running text is in, and how far into it. */
-function textAt(doc: Node, mapping: ProsemirrorMapping, position: number): { text: Y.XmlText; index: number } | null {
-  const $position = doc.resolve(position)
-  let element: Y.XmlElement | null = null
+/**
+ * The element in the shared document each node of the editor's document stands
+ * for, gathered once for all the matches. A node two live elements stand for
+ * maps to null: which of them a match is in is not known.
+ */
+function elementsOf(mapping: ProsemirrorMapping): Map<Node, Y.XmlElement | null> {
+  const elements = new Map<Node, Y.XmlElement | null>()
   for (const [type, node] of mapping) {
-    if (node === $position.parent && type instanceof Y.XmlElement) element = type
+    if (!(type instanceof Y.XmlElement) || type._item?.deleted || Array.isArray(node)) continue
+    elements.set(node, elements.has(node) ? null : type)
   }
+  return elements
+}
+
+/** The run of text in the shared document a position in running text is in, and how far into it. */
+function textAt(doc: Node, elements: Map<Node, Y.XmlElement | null>, position: number): { text: Y.XmlText; index: number } | null {
+  const $position = doc.resolve(position)
+  const element = elements.get($position.parent)
   if (!element) return null
   let offset = 0
   for (const child of element.toArray()) {
