@@ -164,7 +164,9 @@ pub struct Index {
     writer: Mutex<IndexWriter>,
     fields: Fields,
     pending: Mutex<Pending>,
-    closed_cleanly: PathBuf,
+    /// Where it is noted that the index holds every change; none for an
+    /// index in memory, which nothing reopens.
+    closed_cleanly: Option<PathBuf>,
 }
 
 impl Index {
@@ -193,6 +195,18 @@ impl Index {
         if closed_cleanly.exists() {
             std::fs::remove_file(&closed_cleanly)?;
         }
+        Index::ready(index, fields, Some(closed_cleanly), complete)
+    }
+
+    /// An empty index in memory, for a core that runs beside Turtle on the
+    /// same data directory and so must leave Turtle's own index alone: only
+    /// one writer may hold that.
+    pub fn in_memory() -> anyhow::Result<Index> {
+        let (schema, fields) = schema();
+        Index::ready(tantivy::Index::create_in_ram(schema), fields, None, true)
+    }
+
+    fn ready(index: tantivy::Index, fields: Fields, closed_cleanly: Option<PathBuf>, complete: bool) -> anyhow::Result<Index> {
         index.tokenizers().register(RAW, analyzer(None));
         index.tokenizers().register(ENGLISH, analyzer(Some(Language::English)));
         index.tokenizers().register(GERMAN, analyzer(Some(Language::German)));
@@ -210,7 +224,9 @@ impl Index {
     /// Notes that the index holds every change, so the next start need not
     /// rebuild it. Called last, after the final catch-up.
     pub fn close(&self) -> anyhow::Result<()> {
-        std::fs::write(&self.closed_cleanly, "")?;
+        if let Some(closed_cleanly) = &self.closed_cleanly {
+            std::fs::write(closed_cleanly, "")?;
+        }
         Ok(())
     }
 

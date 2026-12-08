@@ -9,8 +9,16 @@ use std::path::{Path, PathBuf};
 pub fn database_in(data_dir: &Path) -> anyhow::Result<PathBuf> {
     std::fs::create_dir_all(data_dir)
         .with_context(|| format!("creating the data directory {}", data_dir.display()))?;
-    Ok(data_dir.join("turtle.db"))
+    Ok(data_dir.join(DATABASE_FILE))
 }
+
+/// The database in a data directory, if there is one: for what works on
+/// a Turtle that has been started before and must not make a new one.
+pub fn existing_database_in(data_dir: &Path) -> Option<PathBuf> {
+    Some(data_dir.join(DATABASE_FILE)).filter(|path| path.is_file())
+}
+
+const DATABASE_FILE: &str = "turtle.db";
 
 /// Schema changes, applied in order on start. The database remembers how many
 /// it has seen, so a migration is never edited once released: add a new one.

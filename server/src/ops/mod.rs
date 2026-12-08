@@ -32,6 +32,7 @@ pub mod intranet;
 pub mod links;
 pub mod members;
 pub mod moves;
+pub mod operator;
 pub mod pdf_export;
 pub mod pdf_styles;
 pub mod permissions;
@@ -118,28 +119,39 @@ pub struct Core {
     me: OnceLock<Weak<Core>>,
 }
 
+/// Seconds since the Unix epoch, by the system's clock.
+fn system_clock() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64)
+}
+
 impl Core {
     /// Opens the database and, beside it, the search index.
     pub fn open(db_path: &Path) -> anyhow::Result<Core> {
-        Core::open_with_clock(
-            db_path,
-            Arc::new(|| {
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map_or(0, |since| since.as_secs() as i64)
-            }),
-        )
+        Core::open_with_clock(db_path, Arc::new(system_clock))
+    }
+
+    /// Opens the database for whoever runs the server, from its command
+    /// line, while Turtle may be running on it: SQLite lets both write. It
+    /// leaves alone what the running Turtle holds, its search index and the
+    /// uploads it has not imported yet, so the core it gives is for changing
+    /// Members and settings, not for searching.
+    pub fn open_beside_turtle(db_path: &Path) -> anyhow::Result<Core> {
+        Core::with_search(db_path, Arc::new(system_clock), crate::search::Index::in_memory()?)
     }
 
     fn open_with_clock(db_path: &Path, clock: Clock) -> anyhow::Result<Core> {
         // An upload does not outlast Turtle stopping.
+        import::remove_uploads_left_behind(&db_path.with_file_name("uploads"));
+        Core::with_search(db_path, clock, crate::search::Index::open(&db_path.with_file_name("search"))?)
+    }
+
+    fn with_search(db_path: &Path, clock: Clock, search: crate::search::Index) -> anyhow::Result<Core> {
         let uploads_dir = db_path.with_file_name("uploads");
-        import::remove_uploads_left_behind(&uploads_dir);
         // The open Pages get a connection of their own, so live editing does
         // not wait behind operations.
         Ok(Core {
             db: Arc::new(Mutex::new(crate::store::open(db_path)?)),
-            search: crate::search::Index::open(&db_path.with_file_name("search"))?,
+            search,
             live: crate::live::Pages::new(crate::store::open(db_path)?, clock.clone()),
             attachments: db_path.with_file_name("attachments"),
             pdf_logos: db_path.with_file_name("pdf-logos"),
@@ -449,6 +461,12 @@ pub enum Principal {
     /// A standalone Agent, which always acts through one of its Tokens and
     /// holds only the Roles given to it by name.
     Agent { id: String, token: TokenLimits },
+    /// Whoever runs the server, acting from its command line to get back in
+    /// when no Workspace Admin can sign in (`ops::operator`). Stands as a
+    /// Workspace Admin. Only `ops::operator` builds it, never a request, an MCP call
+    /// or a Token: anyone who can run a command on the server can change
+    /// its database anyway.
+    Operator,
 }
 
 /// What a Token takes away from its owner's access. It never adds any.
@@ -467,7 +485,7 @@ impl Principal {
         match self {
             Principal::Member { token, .. } => token.as_ref(),
             Principal::Agent { token, .. } => Some(token),
-            Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => None,
+            Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => None,
         }
     }
 
@@ -483,6 +501,7 @@ impl Principal {
             Principal::Member { workspace_admin, token, .. } => {
                 *workspace_admin && token.as_ref().is_none_or(|token| token.areas.is_none())
             }
+            Principal::Operator => true,
             Principal::Agent { .. } | Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => false,
         }
     }

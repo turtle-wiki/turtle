@@ -35,3 +35,21 @@ For example:
 ```bash
 TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.example.org ./turtle
 ```
+
+## Getting back in
+
+When no Workspace Admin can sign in, because the only one forgot their password and no mail arrives, the last one is gone, or password sign-in for Members is off and the Identity Provider keeps everyone out, whoever runs the server gets back in with the `turtle` binary itself. Each command works on the data directory the settings above name, also while Turtle is running on it, and starts no second Turtle:
+
+| Command | What it does |
+| --- | --- |
+| `turtle reset-password <email address>` | Prints a single-use password reset link for the active Member or Guest with that address, working for 24 hours, and mails nothing. With `TURTLE_PUBLIC_URL` set it is the whole address; otherwise put it after the address Turtle is reached at. The new password is set through the link, never on the command line. While password sign-in for Members is off, a Member gets no link: run `turtle allow-password-sign-in` first. |
+| `turtle allow-password-sign-in` | Turns password sign-in for Members back on. |
+| `turtle make-admin <email address>` | Makes the active Member with that address Workspace Admin. A Guest has to be made a Member first. |
+
+Each prints one line saying what it did and adds that line, with the time in UTC, to `operator.log` in the data directory; the link itself is not kept there. When it does nothing, it says why and ends with a status other than 0. A Demo refuses all three.
+
+With Docker, run them in the running container; the image has no shell, so `exec` runs the binary directly:
+
+```bash
+docker compose exec turtle turtle reset-password ada@example.org
+```
