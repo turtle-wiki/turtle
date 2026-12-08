@@ -27,7 +27,7 @@ async fn workspace_admins_see_a_logo_as_an_image_and_nobody_else_does() {
     assert_eq!(shown.header("Content-Type"), Some("image/svg+xml"));
     // Opened on its own, it is downloaded, and could not run if it were shown.
     assert_eq!(shown.header("Content-Disposition"), Some("attachment; filename*=UTF-8''mark.svg"));
-    assert_eq!(shown.header("Content-Security-Policy"), Some("sandbox"));
+    assert_eq!(shown.header("Content-Security-Policy"), Some("sandbox; frame-ancestors 'none'"));
     assert_eq!(shown.header("X-Content-Type-Options"), Some("nosniff"));
 
     let anonymous = http::request(server.addr(), "GET", url, &[], "").await;

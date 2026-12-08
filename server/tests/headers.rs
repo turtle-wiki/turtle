@@ -48,7 +48,7 @@ async fn a_route_with_a_policy_of_its_own_keeps_it() {
     let path = format!("/api/attachments/{attachment}");
     let file = http::request(server.addr(), "GET", &path, &[("Cookie", &ada.cookie)], "").await;
     assert_eq!(file.status, 200);
-    assert_eq!(file.header("Content-Security-Policy"), Some("sandbox"), "{file:?}");
+    assert_eq!(file.header("Content-Security-Policy"), Some("sandbox; frame-ancestors 'none'"), "{file:?}");
     assert_eq!(file.header("X-Content-Type-Options"), Some("nosniff"));
     assert_eq!(file.header("X-Frame-Options"), Some("DENY"));
 }
