@@ -38,4 +38,8 @@ ENV TURTLE_DATA=/data \
 VOLUME /data
 EXPOSE 4100
 USER nonroot
+# The image has no shell or curl, so Turtle asks itself: `turtle health`
+# calls /healthz on TURTLE_HOST and TURTLE_PORT (docs/settings.md).
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
+    CMD ["/usr/local/bin/turtle", "health"]
 ENTRYPOINT ["/usr/local/bin/turtle"]

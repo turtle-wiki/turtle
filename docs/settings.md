@@ -36,6 +36,23 @@ For example:
 TURTLE_DATA=/var/lib/turtle TURTLE_PORT=8080 TURTLE_PUBLIC_URL=https://turtle.example.org ./turtle
 ```
 
+## Monitoring
+
+`GET /healthz` tells monitoring whether Turtle can serve. Anyone may call it, without signing in, in every Turtle, Public or not:
+
+- `200` with `{"status":"ok","checks":{"database":"ok","data_directory":"ok"}}` when the database answers and a file can be created in the data directory.
+- `503` with the same shape when it cannot, each failing check and `status` saying `"fail"`, such as `{"status":"fail","checks":{"database":"fail","data_directory":"ok"}}`. The reason is in Turtle's log; the answer holds nothing else, no Release, path or count.
+
+The check reads the database through a connection of its own, so a long import or export does not hold it up, and writes nothing to the database. It counts as failed if it takes more than 2 seconds. A Public Turtle's `robots.txt` keeps crawlers off it.
+
+`turtle health` asks a running Turtle the same, on the address `TURTLE_HOST` and `TURTLE_PORT` give, as Turtle itself reads them (loopback when `TURTLE_HOST` is `0.0.0.0` or `::`). It prints one line and exits with `0` when Turtle is healthy, `1` when a check fails or nothing answers within 5 seconds. It opens no data directory. The container image runs it as its `HEALTHCHECK`, every 30 seconds, and `compose.yml` does too, so `docker ps` shows whether Turtle is healthy.
+
+To connect other monitoring:
+
+- **Uptime Kuma** and similar: an HTTP monitor on `<address>/healthz`, expecting status `200`.
+- **A load balancer or reverse proxy**: its health check on path `/healthz`, healthy on `200`.
+- **Kubernetes**: one `httpGet` probe on path `/healthz` and port `4100` serves as both the liveness and the readiness probe; Turtle has no warm-up worth waiting for.
+
 ## Getting back in
 
 When no Workspace Admin can sign in, because the only one forgot their password and no mail arrives, the last one is gone, or password sign-in for Members is off and the Identity Provider keeps everyone out, whoever runs the server gets back in with the `turtle` binary itself. Each command works on the data directory the settings above name, also while Turtle is running on it, and starts no second Turtle. Run it with the same settings, as the same user and with the same `turtle` binary that Turtle runs with: it reads `TURTLE_DEMO_*` and `TURTLE_OIDC_*` from its own environment, and a binary of another version is refused:
