@@ -1,12 +1,12 @@
 import { getSchema } from '@tiptap/core'
 import { Slice } from '@tiptap/pm/model'
-import { EditorState, Plugin, TextSelection } from '@tiptap/pm/state'
-import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
+import { EditorState, Plugin, TextSelection, type Transaction } from '@tiptap/pm/state'
+import { initProseMirrorDoc, prosemirrorJSONToYXmlFragment, relativePositionToAbsolutePosition, updateYFragment, ySyncPluginKey } from '@tiptap/y-tiptap'
 import { expect, test, vi } from 'vitest'
 import * as Y from 'yjs'
 import { contentExtensions } from './extensions'
 import { asksForFind, findPlugin, found, replaceAll, replaceCurrent, setSearch, startAtSelection, stepMatch, closeSearch, type Search } from './find'
-import { commentPassagesPlugin, passageBetween, placedPassages, showPassages } from './passages'
+import { commentPassagesPlugin, decode, passageBetween, placedPassages, showPassages } from './passages'
 
 // A Page link is followed through the router, which reads the address bar as it loads.
 vi.mock('./router.svelte', () => ({ router: {} }))
@@ -32,6 +32,13 @@ function shown(state: EditorState) {
 }
 
 const searched = (state: EditorState, search: Search) => state.apply(setSearch(state, search))
+
+/** The state after Replace all, through a stand-in for the editor's view. */
+function allReplaced(state: EditorState, replacement: string) {
+  const view = { state, dispatch: (tr: Transaction) => (view.state = view.state.apply(tr)) }
+  replaceAll(view, replacement)
+  return view.state
+}
 
 /** The Page's content as text, one line a block. */
 const content = (state: EditorState) => state.doc.textBetween(0, state.doc.content.size, '\n', '◆')
@@ -163,34 +170,49 @@ test('a replacement that holds what is looked for is not found again at once', (
 
 test('Replace all changes every match in one change', () => {
   let state = searched(stateOf(paragraph(text('Cat and cat')), paragraph(text('a cat'))), plain('cat'))
-  const tr = replaceAll(state, 'dog')!
-  expect(tr.steps.length).toBeGreaterThan(0)
-  state = state.apply(tr)
+  const changes: Transaction[] = []
+  const view = { state, dispatch: (tr: Transaction) => (changes.push(tr), (view.state = view.state.apply(tr))) }
+  expect(replaceAll(view, 'dog')).toBe(true)
+  // One change for each match a paragraph holds, at most: the first paragraph holds two.
+  expect(changes).toHaveLength(2)
+  state = view.state
   expect(content(state)).toBe('dog and dog\na dog')
   expect(found(state).matches).toEqual([])
+})
+
+test('Replace all finds its matches after another plugin changed the Page along with a replacement', () => {
+  // Writes a mark at the start of the Page whenever it changes, as a plugin may.
+  const marking = new Plugin({
+    appendTransaction: (trs, _old, state) => (trs.some(tr => tr.docChanged) ? state.tr.insertText('!', 1) : null),
+  })
+  const start = EditorState.create({ doc: docOf(paragraph(text('a X b X c'))), plugins: [findPlugin(), marking] })
+  const state = allReplaced(searched(start, plain('X')), 'YY')
+  expect(content(state)).toBe('!!a YY b YY c')
 })
 
 test('nothing is replaced while nothing is found', () => {
   const state = searched(stateOf(paragraph(text('one'))), plain('two'))
   expect(replaceCurrent(state, 'x')).toBeNull()
-  expect(replaceAll(state, 'x')).toBeNull()
+  const view = { state, dispatch: vi.fn() }
+  expect(replaceAll(view, 'x')).toBe(false)
+  expect(view.dispatch).not.toHaveBeenCalled()
 })
 
 test('the replacement takes the marks of the first character of the match', () => {
   let state = searched(stateOf(paragraph(text('a '), text('Bold', { type: 'bold' }), text('Plain'))), plain('boldplain'))
-  state = state.apply(replaceAll(state, 'Strong')!)
+  state = allReplaced(state, 'Strong')
   expect(state.doc.toJSON().content[0].content).toEqual([text('a '), text('Strong', { type: 'bold' })])
 })
 
 test('a replacement is plain text, so it makes nothing Markdown would read otherwise', () => {
   let state = searched(stateOf(paragraph(text('x'))), plain('x'))
-  state = state.apply(replaceAll(state, '**not bold** [no](link)')!)
+  state = allReplaced(state, '**not bold** [no](link)')
   expect(state.doc.toJSON().content[0].content).toEqual([text('**not bold** [no](link)')])
 })
 
 test('a replacement with nothing deletes the match', () => {
   let state = searched(stateOf(paragraph(text('a, b'))), plain(','))
-  state = state.apply(replaceAll(state, '')!)
+  state = allReplaced(state, '')
   expect(content(state)).toBe('a b')
 })
 
@@ -222,10 +244,101 @@ test('a commented passage around a replaced word keeps to its text in the shared
   // "the build on Monday" runs from 8 to 27.
   const passage = passageBetween(page.state, 8, 27)!
   let state = searched(page.state, plain('build'))
-  state = state.apply(replaceAll(state, 'release')!)
+  state = allReplaced(state, 'release')
   page.write(state)
   expect(page.type.toString()).toContain('Deploy the release on Monday.')
   expect(passageText(page.doc, passage)).toEqual(['the release on Monday'])
+})
+
+/**
+ * The text between a passage's two positions in the shared document, read
+ * afresh: without the search for its quote that places a passage whose
+ * positions no longer hold it.
+ */
+function anchoredText(doc: Y.Doc, passage: { anchor: { start: string; end: string } }) {
+  const type = doc.getXmlFragment('default')
+  const { doc: pm, meta } = initProseMirrorDoc(type, schema)
+  const [from, to] = [passage.anchor.start, passage.anchor.end].map(edge => relativePositionToAbsolutePosition(doc, type, decode(edge)!, meta.mapping))
+  return from === null || to === null || from > to ? null : pm.textBetween(from, to)
+}
+
+/** Stands in for the editor's view: each change is written into the shared document as the editor's binding writes it. */
+function sharedView(page: ReturnType<typeof sharedEditor>, state: EditorState) {
+  const view = {
+    state,
+    dispatch(tr: Transaction) {
+      view.state = view.state.apply(tr)
+      page.doc.transact(() => page.write(view.state), ySyncPluginKey)
+    },
+  }
+  return view
+}
+
+/** Replaces every match of the query in a Page with one Thread on each of the passages given, and reads back what each passage covers. */
+function replacedAround(words: string, passages: [number, number][], query: string, replacement: string) {
+  const page = sharedEditor(paragraph(text(words)))
+  const threads = passages.map(([from, to]) => passageBetween(page.state, from, to)!)
+  const view = sharedView(page, searched(page.state, plain(query)))
+  expect(replaceAll(view, replacement)).toBe(true)
+  return { content: content(view.state), passages: threads.map(thread => anchoredText(page.doc, thread)) }
+}
+
+test('a commented passage between two matches in one paragraph keeps to its text when all are replaced', () => {
+  // "beta" runs from 9 to 13.
+  expect(replacedAround('alpha X beta X gamma', [[9, 13]], 'X', 'YY')).toEqual({ content: 'alpha YY beta YY gamma', passages: ['beta'] })
+})
+
+test('a commented passage between two matches keeps to its text when the replacement is shorter', () => {
+  // "beta" runs from 10 to 14.
+  expect(replacedAround('alpha XX beta XX gamma', [[10, 14]], 'XX', 'Y')).toEqual({ content: 'alpha Y beta Y gamma', passages: ['beta'] })
+})
+
+test('a commented passage between two matches keeps to its text when the matches are deleted', () => {
+  expect(replacedAround('alpha X beta X gamma', [[9, 13]], 'X', '')).toEqual({ content: 'alpha  beta  gamma', passages: ['beta'] })
+})
+
+test('commented passages in both gaps between three matches keep to their text', () => {
+  // "two" runs from 7 to 10, "three" from 13 to 18.
+  expect(replacedAround('one X two X three X four', [[7, 10], [13, 18]], 'X', 'YY')).toEqual({
+    content: 'one YY two YY three YY four',
+    passages: ['two', 'three'],
+  })
+})
+
+test('commented passages keep to their text when several paragraphs hold several matches each', () => {
+  const page = sharedEditor(paragraph(text('a X b X c')), paragraph(text('d X e X f X g')))
+  // "b" stands at 5, "e" at 16 and "f" at 20.
+  const threads = [passageBetween(page.state, 5, 6)!, passageBetween(page.state, 16, 17)!, passageBetween(page.state, 20, 21)!]
+  const view = sharedView(page, searched(page.state, plain('X')))
+  replaceAll(view, 'ZZZ')
+  expect(content(view.state)).toBe('a ZZZ b ZZZ c\nd ZZZ e ZZZ f ZZZ g')
+  expect(threads.map(thread => anchoredText(page.doc, thread))).toEqual(['b', 'e', 'f'])
+})
+
+test('Replace on the second match of a paragraph leaves a commented passage before it in place', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')))
+  const thread = passageBetween(page.state, 9, 13)!
+  let state = searched(page.state, plain('X'))
+  state = state.apply(stepMatch(state, 1))
+  const view = sharedView(page, state)
+  view.dispatch(replaceCurrent(view.state, 'YY')!)
+  expect(content(view.state)).toBe('alpha X beta YY gamma')
+  expect(anchoredText(page.doc, thread)).toBe('beta')
+})
+
+test('Replace all is one step to undo in the shared document, and undoing it brings back the passage', () => {
+  const page = sharedEditor(paragraph(text('alpha X beta X gamma')))
+  const thread = passageBetween(page.state, 9, 13)!
+  const undo = new Y.UndoManager(page.type, { trackedOrigins: new Set([ySyncPluginKey]) })
+  const updates: Uint8Array[] = []
+  page.doc.on('update', (update: Uint8Array) => updates.push(update))
+  replaceAll(sharedView(page, searched(page.state, plain('X'))), 'YY')
+  // Others receive it as one change.
+  expect(updates).toHaveLength(1)
+  expect(undo.undoStack).toHaveLength(1)
+  undo.undo()
+  expect(page.type.toString()).toContain('alpha X beta X gamma')
+  expect(anchoredText(page.doc, thread)).toBe('beta')
 })
 
 test('a commented passage keeps its edges when only the middle of a word changes', () => {
@@ -233,7 +346,7 @@ test('a commented passage keeps its edges when only the middle of a word changes
   // "colour" runs from 1 to 7.
   const passage = passageBetween(page.state, 1, 7)!
   let state = searched(page.state, plain('colour'))
-  state = state.apply(replaceAll(state, 'color')!)
+  state = allReplaced(state, 'color')
   page.write(state)
   expect(passageText(page.doc, passage)).toEqual(['color'])
 })
