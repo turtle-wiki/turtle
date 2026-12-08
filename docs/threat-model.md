@@ -155,7 +155,7 @@ The requirements below apply to Turtle and were checked; the others were not, or
 | 5.3.1 Output encoded for its context | Pass | `public_turtle.rs:364-377`; the web app uses no `{@html}`; search snippets are escaped (`share_reader.rs:249-255`). |
 | 5.3.4 Parameterised queries | Pass | Values are always bound. |
 | 5.3.10 XML injection | Pass | The sitemap escapes its addresses (`public_turtle.rs:84-90`). |
-| 5.5.1–5.5.3 Deserialisation | Pass | Into typed structures with serde. |
+| 5.5.1, 5.5.3 Deserialisation | Pass | Into typed structures with serde. |
 | 5.5.2 XML parsers | Pass | No DTD, no external entities (`confluence/dom.rs:79-88`). |
 | 7.1.1 No credentials in logs | Pass | Only internal causes are logged. |
 | 7.4.1 Generic error messages | Pass | `ops/mod.rs:528-535`. |
