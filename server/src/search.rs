@@ -119,11 +119,13 @@ impl Pending {
 }
 
 /// New documents for what was pending.
-pub struct Changes {
-    /// Replaces the whole index, when everything was pending.
-    pub everything: Option<Vec<PageDocument>>,
+pub enum Changes<'a> {
+    /// Replaces the whole index, when everything was pending: every Page's
+    /// document, read as it is taken, so a rebuild never holds the text of
+    /// all Pages at once.
+    Everything(Box<dyn Iterator<Item = anyhow::Result<PageDocument>> + 'a>),
     /// Each Page's new document, or none when it is gone.
-    pub pages: Vec<(String, Option<PageDocument>)>,
+    Pages(Vec<(String, Option<PageDocument>)>),
 }
 
 struct Fields {
@@ -247,23 +249,38 @@ impl Index {
         current.pages.extend(pending.pages);
     }
 
-    /// Writes the changes and makes them searchable.
+    /// Writes the changes and makes them searchable, all of them or, when
+    /// one cannot be read or written, none.
     pub fn apply(&self, changes: Changes) -> anyhow::Result<()> {
         let mut writer = self.writer.lock().unwrap();
-        if let Some(documents) = changes.everything {
-            writer.delete_all_documents()?;
-            for document in &documents {
-                writer.add_document(self.document(document))?;
-            }
+        let written = self.write(&mut writer, changes).and_then(|()| Ok(writer.commit()?));
+        if let Err(error) = written {
+            // Left in the writer, a part of the changes would be committed
+            // with the next ones.
+            writer.rollback()?;
+            return Err(error);
         }
-        for (page_id, document) in &changes.pages {
-            writer.delete_term(Term::from_field_text(self.fields.page_id, page_id));
-            if let Some(document) = document {
-                writer.add_document(self.document(document))?;
-            }
-        }
-        writer.commit()?;
         self.reader.reload()?;
+        Ok(())
+    }
+
+    fn write(&self, writer: &mut IndexWriter, changes: Changes) -> anyhow::Result<()> {
+        match changes {
+            Changes::Everything(documents) => {
+                writer.delete_all_documents()?;
+                for document in documents {
+                    writer.add_document(self.document(&document?))?;
+                }
+            }
+            Changes::Pages(pages) => {
+                for (page_id, document) in &pages {
+                    writer.delete_term(Term::from_field_text(self.fields.page_id, page_id));
+                    if let Some(document) = document {
+                        writer.add_document(self.document(document))?;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 

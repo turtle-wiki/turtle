@@ -205,26 +205,38 @@ fn areas_by_name(
     Ok(by_name)
 }
 
-/// The documents for what is pending, read from the database.
-pub(super) fn changes(db: &Connection, pending: &Pending) -> anyhow::Result<Changes> {
-    let everything = if pending.everything {
-        let mut statement = db.prepare("SELECT id FROM nodes WHERE kind = 'page' ORDER BY id")?;
-        let ids = statement
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut documents = Vec::new();
-        for id in ids {
-            documents.extend(document(db, &id)?);
-        }
-        Some(documents)
-    } else {
-        None
-    };
+/// How many Pages a rebuild of the index reads from the database at a
+/// time: the database is free for operations in between, and only these
+/// Pages' text is held, not that of all of them.
+const REBUILD_BATCH: usize = 100;
+
+/// The documents for what is pending, read from the database. When
+/// everything is pending, they are read as the index takes them, a batch at
+/// a time; a Page that changes meanwhile is pending again, so the next
+/// catch-up brings it up to date.
+pub(super) fn changes<'a>(core: &'a Core, pending: &Pending) -> anyhow::Result<Changes<'a>> {
+    if pending.everything {
+        // Every Page is in it, so the Pages pending on their own are too.
+        let ids: Vec<String> = {
+            let db = core.db();
+            let mut statement = db.prepare("SELECT id FROM nodes WHERE kind = 'page' ORDER BY id")?;
+            let ids = statement.query_map([], |row| row.get::<_, String>(0))?.collect::<Result<_, _>>()?;
+            ids
+        };
+        let batches = ids.chunks(REBUILD_BATCH).map(<[String]>::to_vec).collect::<Vec<_>>();
+        let documents = batches.into_iter().flat_map(move |batch| {
+            let db = core.db();
+            let read = batch.iter().map(|id| document(&db, id)).collect::<Vec<_>>();
+            read.into_iter().filter_map(Result::transpose)
+        });
+        return Ok(Changes::Everything(Box::new(documents)));
+    }
+    let db = core.db();
     let mut pages = Vec::new();
     for id in &pending.pages {
-        pages.push((id.clone(), document(db, id)?));
+        pages.push((id.clone(), document(&db, id)?));
     }
-    Ok(Changes { everything, pages })
+    Ok(Changes::Pages(pages))
 }
 
 /// A Page as the index needs it, or none when there is no such Page or it
@@ -1025,6 +1037,30 @@ mod tests {
         let core = Core::open(&db_path).unwrap();
 
         assert_eq!(found(&core, &grace, "docker"), ["Setup"]);
+    }
+
+    #[test]
+    fn a_rebuilt_index_holds_every_page_however_many_there_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("turtle.db");
+        let grace;
+        let pages = 2 * REBUILD_BATCH + REBUILD_BATCH / 2;
+        {
+            let core = Core::open(&db_path).unwrap();
+            grace = member(&core, "Grace", false);
+            let engineering = area(&core, &grace, "Engineering");
+            for n in 0..pages {
+                let id = page(&core, &grace, &engineering, &format!("Note {n}"));
+                write(&core, &id, &format!("Ticket ticket{n}x.\n"));
+            }
+        }
+        std::fs::remove_dir_all(dir.path().join("search")).unwrap();
+
+        let core = Core::open(&db_path).unwrap();
+
+        for n in 0..pages {
+            assert!(found(&core, &grace, &format!("\"ticket{n}x\"")).contains(&format!("Note {n}")), "Note {n} is not found");
+        }
     }
 
     #[test]
