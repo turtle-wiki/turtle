@@ -139,7 +139,7 @@ One page at `/a/<id>/<name>/settings`, **Area settings**, for Admins of the Area
 5. **Imports**, with their reports and undo.
 6. Set apart at the end: **Delete Area**.
 
-The `…` menu of the Area keeps actions only: Export as PDF, Export as Markdown, Import Markdown, Import from Confluence…, Share…, and Area settings. Share… stays as an action, since sharing is something done often and on the spot; the list of Share Links is in Area settings. The sections Who has access and Share Links leave the bottom of the Area screen. For a Personal Area, Area settings holds Template for new Pages and Imports only. A Guest or a Member who is not Admin of the Area finds Imports in the `…` menu as today, read only, and sees no Area settings. Area icon and colour ([#230](https://github.com/turtle-wiki/turtle/issues/230)) get their place under Name later.
+The `…` menu of the Area keeps actions only: Export as PDF, Export as Markdown, Import Markdown, Import from Confluence…, Share…, and Area settings for an Admin of the Area, or Imports instead of Area settings for anyone else. Share… stays as an action, since sharing is something done often and on the spot; the list of Share Links is in Area settings. The sections Who has access and Share Links leave the bottom of the Area screen. For a Personal Area, Area settings holds Template for new Pages and Imports only. A Guest or a Member who is not Admin of the Area finds Imports in the `…` menu as today, read only, and sees no Area settings. Area icon and colour ([#230](https://github.com/turtle-wiki/turtle/issues/230)) get their place under Name later.
 
 ### Old addresses
 
