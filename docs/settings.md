@@ -2,6 +2,8 @@
 
 This is the reference for Turtle's settings, kept beside the code so that a test holds each default in it to what Turtle starts with. The [documentation](https://docs.turtle-wiki.app) explains how to install and run Turtle.
 
+The settings people change in the web app, and where each one lives, are listed in the [Settings audit](settings-audit.md).
+
 With Docker, settings go under `environment:` in `compose.yml`, or each with `-e` to `docker run`.
 
 Turtle is configured with environment variables:
