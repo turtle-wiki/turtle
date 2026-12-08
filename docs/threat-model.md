@@ -112,68 +112,7 @@ Attachments live beside the database ([ADR-0009](adr/0009-attachment-files-live-
 
 ## ASVS 4.0.3 level 1
 
-The requirements below apply to Turtle and were checked; the others were not, or concern the infrastructure around it. TLS (V9) is left to the reverse proxy in front of Turtle, which speaks plain HTTP.
-
-| Requirement | Result | Evidence or reason |
-| --- | --- | --- |
-| 2.1.1 Passwords of at least 12 characters | Fail | The minimum is 10 (`accounts.rs:188`). |
-| 2.1.2 Passwords of 64 characters and more | Pass | Up to 1024 (`accounts.rs:190`). |
-| 2.1.3 No truncation | Pass | The whole password is hashed (`accounts.rs:491-511`). |
-| 2.1.4 Any printable Unicode | Pass | Never trimmed or restricted (`accounts.rs:434-442`). |
-| 2.1.5 Change one's password | Partial | Only through a reset link (`members.rs:437-535`); a signed-in Member cannot change it directly. |
-| 2.1.6 Changing needs the current password | N/A | There is no change of password while signed in. |
-| 2.1.7 Breached passwords refused | Fail | Only the length is checked (`accounts.rs:434-442`). |
-| 2.1.8 Strength meter | Fail | Only a hint in the web app. |
-| 2.1.9 No composition rules | Pass | `accounts.rs:434-442`. |
-| 2.1.10 No forced rotation | Pass | None. |
-| 2.1.11 Pasting and password managers | Pass | Allowed, with `autocomplete` set. |
-| 2.1.12 Showing the password | Fail | No way to show what was typed. |
-| 2.2.1 Brute force | Pass | `attempts.rs:16-42`, `accounts.rs:338-342`. |
-| 2.2.3 Told of a changed credential | Fail | No mail after a password reset (`members.rs:494-535`). |
-| 2.3.1 Initial secrets random and expiring | Pass | `members.rs:74-77, 603-623`. |
-| 2.4.1 Passwords salted and hashed | Pass | Argon2id (`accounts.rs:491-498`). |
-| 2.5.1–2.5.4, 2.5.6 Recovery | Pass | Links from the public address, single use, expiring, stored as digests; no hints or questions; no shared accounts beyond a demo's, which is opt-in. |
-| 3.1.1 No session token in a URL | Pass | Cookie and `Authorization` header only. |
-| 3.2.1 New session token at sign-in | Pass | `accounts.rs:470-479`, `identity_provider.rs:448`. |
-| 3.2.2 64 bits of entropy | Pass | 256 bits from the operating system (`accounts.rs:521-525`). |
-| 3.3.1 Sign-out ends the session | Pass | The session is deleted on the server (`accounts.rs:373-389`). |
-| 3.3.2 Re-authentication | Pass | 30 days, or 7 through an Identity Provider (`accounts.rs:193-198`). |
-| 3.4.2 `HttpOnly` | Pass | `http_api.rs:378`, `share_reader.rs:332`. |
-| 3.4.3 `SameSite` | Pass | `Strict` for the session, `Lax` and path-bound for a Share Link. |
-| 3.4.5 Cookie path | Pass | `Path=/`, Turtle runs at the root; `/s/<secret>` for a Share Link. |
-| 3.5.1 Revoking linked apps | Pass | `tokens.rs:352-375`, `store.rs:262-276`. |
-| 3.5.2 Session tokens rather than static secrets | Partial | Tokens made by hand are static, by design, and may expire; OAuth tokens last an hour and are refreshed. |
-| 3.5.3 Signed stateless tokens | N/A | Every token is opaque and looked up. |
-| 3.7.1 A full session for sensitive operations | Pass | Browser-only operations (`ops/mod.rs:648-654`). |
-| 4.1.1 Access checked on the server | Pass | The operation layer (`ops/mod.rs:640-659`). |
-| 4.1.2 Callers cannot change what access depends on | Pass | The caller is read from the database on each request (`tokens.rs:433-482`, `permissions.rs:445-459`). |
-| 4.1.5 Failing securely | Pass | No Role unless one is found (`permissions.rs:120-206`); operations change unless they say otherwise (`ops/mod.rs:693`). |
-| 4.3.1 Multi-factor authentication for administration | Fail | Turtle has none of its own; signing in through an Identity Provider that requires it, with password sign-in off, gives it. |
-| 5.2.1 Rich text cleaned | Pass | HTML in Markdown stays text (`markdown.rs:704-724`, `public_turtle.rs:310`). |
-| 5.2.5 No template injection | Pass | Content reaches Typst as data (`pdf/mod.rs:384-391`). |
-| 5.2.7 SVG and scriptable uploads | Pass | Never shown in the browser (`attachments.rs:366-381`). |
-| 5.3.1 Output encoded for its context | Pass | `public_turtle.rs:364-377`; the web app uses no `{@html}`; search snippets are escaped (`share_reader.rs:249-255`). |
-| 5.3.4 Parameterised queries | Pass | Values are always bound. |
-| 5.3.10 XML injection | Pass | The sitemap escapes its addresses (`public_turtle.rs:84-90`). |
-| 5.5.1, 5.5.3 Deserialisation | Pass | Into typed structures with serde. |
-| 5.5.2 XML parsers | Pass | No DTD, no external entities (`confluence/dom.rs:79-88`). |
-| 7.1.1 No credentials in logs | Pass | Only internal causes are logged. |
-| 7.4.1 Generic error messages | Pass | `ops/mod.rs:528-535`. |
-| 8.3.1 Sensitive data not in the query string | Pass | Tokens in headers, the token endpoint takes a form body. |
-| 12.3.1–12.3.6 File names and paths | Pass | See "An uploaded file or an import archive". |
-| 12.4.1 Files outside the web root | Pass | In the data directory, served only by handlers that check access. |
-| 12.4.2 Malware scan | Fail | Not done. Files are never run by Turtle and are served as downloads in a sandbox; an operator who needs scanning can scan the data directory. |
-| 12.5.1, 12.5.2 Serving files safely | Pass | `main.rs:436-458`. |
-| 12.6.1 Server-side request forgery | Pass | Only the operator's Identity Provider is fetched. |
-| 13.1.3 No secrets in API addresses | Pass | |
-| 13.2.1, 13.2.2 Methods and schemas | Pass | Typed input per operation; the web app answers GET and HEAD only. |
-| 14.4.1 Content type and character set | Pass | |
-| 14.4.3 Content Security Policy | Fail | Only the share reader and Attachments send one; the web app and Public Turtle pages do not. |
-| 14.4.4 `nosniff` | Partial | Attachments, pictures and the share reader only. |
-| 14.4.5 HSTS | Fail | Left to the reverse proxy; Turtle sends none. |
-| 14.4.6 `Referrer-Policy` | Partial | The share reader only. |
-| 14.4.7 Framing | Partial | The share reader only. |
-| 14.5.3 CORS | Pass | Only on the OAuth endpoints, which use no cookie (`oauth.rs:86-104`). |
+The result for each level 1 requirement is added here with the Release that fixes the findings not yet public. TLS (V9) is left to the reverse proxy in front of Turtle, which speaks plain HTTP.
 
 ## Findings
 
@@ -194,7 +133,7 @@ Each in its own pull request, referring to #258:
 - **A Content Security Policy for the web app** (14.4.3). It needs the inline script in `web/index.html` moved or hashed and a check of every screen; it is worth doing after the headers above (#280).
 - **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3). A password reset ends every session but leaves the Member's Tokens and connected apps working; it should end them too or say which are left (#279).
 - **Multi-factor authentication** (4.3.1) stays with the Identity Provider: Turtle's answer to it is signing in through one.
-- **No malware scan** (12.4.2), for the reason in the table.
+- **No malware scan** (12.4.2). Turtle never runs an uploaded file and serves every one as a sandboxed download or an image; an operator who needs scanning can scan the data directory.
 - **HSTS** (14.4.5) belongs to whatever terminates TLS. The documentation should tell operators to send it.
 - **Share Link secrets are stored as they are**, not as digests like every other secret, because an Admin can copy a link's address again later. Anyone who can read the database can read Pages anyway.
 - **Without `TURTLE_PUBLIC_URL`, addresses shown to readers are built from the request's Host**: the canonical link, `llms.txt` and the share reader's "Copy page" addresses (`public_turtle.rs:382-394`). They are escaped and not cached; set the public address.
