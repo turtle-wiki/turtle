@@ -10,13 +10,14 @@ The number comes from one place, `version` in `server/Cargo.toml`. Turtle shows 
 2. Write the notes in `docs/releases/vX.Y.Z.md` from the template below.
 3. Merge both into `main` through a pull request.
 4. Check the [documentation](https://docs.turtle-wiki.app) against the changes of this Release: describe what is new, saying since which Release ("Since 0.3"), and correct what changed. Replace each screenshot whose caption names an older Turtle and whose screen has changed, with one taken from a Turtle seeded by `scripts/try.sh` and captioned with this Release's number. Check the text of the guides the seed puts in the demo, in `scripts/seed/guides`, as well, and retake their pictures with `scripts/guide-screenshots.sh` when their screens have changed. Settings are described in [settings.md](settings.md), which a test holds to Turtle's defaults.
-5. Tag `main` and push the tag:
+5. Measure memory with `scripts/measure-memory.py` and compare it with the last run in [memory.md](memory.md); add the run there when a number moved, and look into any step that needs a fifth more.
+6. Tag `main` and push the tag:
 
    ```bash
    git switch main && git pull && git tag vX.Y.Z && git push origin vX.Y.Z
    ```
 
-6. Check what the tag published:
+7. Check what the tag published:
    - the Release, with the notes as its body, three archives and `SHA256SUMS`, under [Releases](https://github.com/turtle-wiki/turtle/releases)
    - that a downloaded archive passes `sha256sum -c SHA256SUMS --ignore-missing` and its binary prints `turtle X.Y.Z` with `--version`
    - the image `ghcr.io/turtle-wiki/turtle:X.Y.Z`, built by the Image workflow

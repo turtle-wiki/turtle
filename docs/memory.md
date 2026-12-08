@@ -1,0 +1,90 @@
+# Memory
+
+How much memory Turtle holds, where it goes, and how to measure it again. Measure before each Release and add the run here when a number moved; a step that needs a fifth more than in the last run is a regression to find before the Release.
+
+## What a small installation needs
+
+For a team of a few dozen people with a few thousand Pages, **1 GB of memory is enough**, with one exception: a PDF Export of more than about 400 Pages at once, which can take more than that.
+
+| Turtle is | It holds about |
+| --- | --- |
+| started, empty | 30 MB |
+| started on 10,000 Pages, rebuilding its search index | 60 MB |
+| holding 2,000 Pages after importing them | 40 to 100 MB |
+| with 100 people editing at once | 165 MB |
+| taking in an Attachment | 4 times the file on top, while it arrives |
+| making a ZIP Export | 2.5 times the ZIP on top, while it is made |
+| making a PDF Export | 1.5 MB for each Page in the PDF on top, while it is made, and 0.5 to 0.7 MB for each Page of the largest PDF so far afterwards |
+
+Turtle holds no cache that grows with the number of Pages: an open Page is let go of once nobody edits it and it is saved, and the search index lives on disk. What it holds beyond the table is what a large Export or import took at its peak and the allocator kept.
+
+## How it is measured
+
+On Linux, with a release build:
+
+1. **One step after another**: `scripts/measure-memory.py` starts a Turtle of its own on a fresh data directory and samples its resident memory (`VmRSS` in `/proc/<pid>/status`) every 50 ms while it imports a Confluence space from `scripts/make-confluence-space.py` (2,000 Pages, 300 Attachments of 250 KB, a 75 MB ZIP), searches, exports the Area as a ZIP, exports a Subtree and the whole Area as PDFs, restarts, and restarts with the search index removed, so it is rebuilt. It prints the tables below. `--binary` measures another build, such as one for musl.
+2. **Many people editing, and over time**: `scripts/load-test.sh` (`docs/load-test.md`), with `TURTLE_LOAD_SECONDS=900` or longer for a soak. Beside it, sample the server's memory, open files and threads every 15 s:
+
+   ```bash
+   pid=$(pgrep -f 'release/turtle$'); while kill -0 "$pid"; do echo "$(date +%s) $(awk '/VmRSS/{print $2}' /proc/$pid/status) $(ls /proc/$pid/fd | wc -l) $(awk '/Threads/{print $2}' /proc/$pid/status)"; sleep 15; done
+   ```
+
+3. **An import of a real space**: `scripts/measure-import.sh` (`docs/confluence-import.md`).
+
+A number here is the resident memory of the whole process. Where it stays high after a step, `gdb -p <pid>` with `call (void)malloc_stats()` tells memory still in use (`in use bytes`) from memory the allocator keeps (`system bytes`), and `call (int)malloc_trim(0)` shows how much of it could be given back.
+
+The container image and a build from source use glibc's allocator; the Release archives for Linux use musl's, which gives freed memory back more readily and is slower at typesetting PDFs. Turtle limits glibc to two memory pools (`MALLOC_ARENA_MAX=2`, below) unless `MALLOC_ARENA_MAX` is set when it starts.
+
+No check in CI guards these numbers: they need a release build, which CI does not make, and memory under a debug build says little about a release one. `server/src/ops/search.rs` tests that a rebuild in batches still indexes every Page.
+
+## Run of 2026-12-08
+
+- Machine: a cloud container, 4 cores, 16 GB memory, Linux 6.18.
+- Software: Rust 1.100, release builds; glibc 2.39, and musl for the last column.
+- Before: `main` at 4516c3f. After: with the changes of #231 (below).
+
+| Step | Before: peak | after the step | After: peak | after the step | musl: peak | after the step |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| idle after starting, empty | 28 MB | 28 MB | 28 MB | 28 MB | 25 MB | 25 MB |
+| Confluence import, 2,000 Pages, 75 MB ZIP | 108 MB | 108 MB | 96 MB | 96 MB | 64 MB | 37 MB |
+| settled, search index caught up | 109 MB | 109 MB | 97 MB | 97 MB | 44 MB | 35 MB |
+| 20 searches | 110 MB | 110 MB | 99 MB | 99 MB | 38 MB | 38 MB |
+| Export of the Area as a ZIP (75 MB) | 327 MB | 127 MB | 290 MB | 106 MB | 215 MB | 39 MB |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,579 MB | 1,560 MB | 1,485 MB | 738 MB | 1,523 MB | 492 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 3,301 MB | 3,262 MB | 2,970 MB | 1,502 MB | 3,028 MB | 944 MB |
+| restarted, search index as it was | 29 MB | 29 MB | 29 MB | 29 MB | 26 MB | 26 MB |
+| restarted, search index rebuilt, 2,000 Pages | 59 MB | 55 MB | 42 MB | 36 MB | 37 MB | 29 MB |
+
+Rebuilding the search index of 10,000 Pages (`--pages 10000` and no Attachments), each build twice: before 152 and 147 MB at the peak, 139 and 145 MB afterwards; after 61 and 61 MB at the peak, 45 and 42 MB afterwards.
+
+An Attachment of 24 MB, sent in base64 as `attach_file` takes it: 119 MB at the peak, from 30 MB, and 63 MB afterwards.
+
+### Many people editing, and over time
+
+100 editors on 20 Pages, a keystroke every 500 ms each (200 changes a second), with `scripts/load-test.sh`:
+
+| Run | Memory after setting up | at most | once everyone left | p99 latency |
+| --- | ---: | ---: | ---: | ---: |
+| before, 15 minutes | 150 MB | 575 MB | 575 MB | 23 ms |
+| before, 4 minutes | 156 MB | 543 MB | 543 MB | 25 ms |
+| before, 4 minutes, `MALLOC_ARENA_MAX=2` | 165 MB | 165 MB | 164 MB | 26 ms |
+| after, 4 minutes | 165 MB | 165 MB | 164 MB | 25 ms |
+
+In the 15 minutes, 179,587 changes, every one delivered. Sampled every 15 s from shortly after editing began, memory went from 405 MB to 531 MB in the first minute and then rose by about 2 MB a minute to 575 MB, and did not come down when everyone had left. Open files stayed at 116 and threads at 112 throughout: no connections or file handles pile up.
+
+The growth was not the Pages: with the allocator limited to two pools, the same load stays at 165 MB from start to end.
+
+### The big spenders
+
+1. **The allocator's memory pools.** glibc keeps up to eight pools per core, one for each thread that finds the others busy, and holds on to what was freed in each. Turtle runs a thread per core for connections and up to hundreds for operations, so under editing load it held three times what it used. Fixed (below).
+2. **PDF Export.** Typesetting takes about 1.5 MB for each Page, in proportion: 835 MB for 500 Pages, 1.5 GB for 1,000, 3 GB for 2,000. The table of contents is about a quarter of it (633 MB without one for 500 Pages). Afterwards Typst's memoization (comemo) keeps the capacity of its caches, 0.5 to 0.7 MB for each Page of the largest PDF so far: `malloc_stats` shows 339 MB still in use after a PDF of 500 Pages. On a 1 GB machine an Export of more than about 400 Pages can get Turtle killed. Its own issue: #282.
+3. **ZIP Export.** The ZIP is built in memory, encoded in base64 into the answer, and serialized once more: about 2.5 times the ZIP at the peak. Its own issue: #283.
+4. **Rebuilding the search index** read every Page's text into memory before indexing any of it: 150 MB for 10,000 short Pages, more for long ones. Fixed (below).
+
+Smaller, and left as they are: an Attachment is sent in base64 inside JSON and decoded whole, so taking in the largest one (25 MB by default) takes about 90 MB for a moment; an import's ZIP sent in base64 is held whole the same way, which is why larger ones are uploaded to a file first (ADR-0014). An open Page holds its document and up to 1,024 frames for its connections, and is let go of once nobody edits it.
+
+### Fixed in #231
+
+- **glibc keeps two memory pools**, not eight per core (`server/src/memory.rs`): under editing load Turtle holds 165 MB instead of 543 MB, as fast as before. `MALLOC_ARENA_MAX` set by whoever runs Turtle takes precedence.
+- **The search index is rebuilt 100 Pages at a time**, each batch read from the database, indexed and dropped, in one commit as before. A rebuild of 10,000 Pages peaks at 61 MB instead of 150 MB, and the database is free for operations between batches.
+- **After typesetting a PDF, Turtle gives freed memory back** to the operating system (`malloc_trim`, glibc only), and **typesets one PDF at a time**, so two Exports at once need as much as the larger, not both. What stays after a 2,000-Page PDF went from 3.26 GB to 1.5 GB.
