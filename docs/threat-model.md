@@ -1,6 +1,6 @@
 # Threat model
 
-Who may try to get into a Turtle, what they are after, and what keeps each of them out. It was written for the security review of #258 against [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0) level 1, at commit `14f2a7d` on `main`, which differs from Release 0.6.0 only in search, find and replace and the PDF Export of a single Page. `SECURITY.md` says when this review was done.
+Who may try to get into a Turtle, what they are after, and what keeps each of them out. It was written for the security review of #258 against [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0) level 1, at commit `14f2a7d` on `main`, which differs from Release 0.6.0 only in the search syntax, find and replace and the PDF Export of a single Page. `SECURITY.md` says when this review was done.
 
 Line numbers point at that commit; follow the function names when the lines have moved.
 

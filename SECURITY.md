@@ -22,7 +22,7 @@ Turtle has not had an outside audit yet; one follows when it is funded (#144). U
 
 | When | At | Against | What |
 | --- | --- | --- | --- |
-| December 2026 | commit `14f2a7d` on `main`, which is Release 0.6.0 with search, find and replace and the PDF Export of a single Page added | [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0), level 1 | sign-in and sessions; Roles and Grants; Tokens, OAuth and MCP; signing in through an Identity Provider; Share Links and the Public Turtle; Attachments, uploads and imports; the PDF Export; the HTTP API's headers, request limits and protection from cross-site requests (#258) |
+| December 2026 | commit `14f2a7d` on `main`, which is Release 0.6.0 with the search syntax, find and replace and the PDF Export of a single Page added | [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0), level 1 | sign-in and sessions; Roles and Grants; Tokens, OAuth and MCP; signing in through an Identity Provider; Share Links and the Public Turtle; Attachments, uploads and imports; the PDF Export; the HTTP API's headers, request limits and protection from cross-site requests (#258) |
 
 The [threat model](docs/threat-model.md) says who may attack what, what keeps each of them out, and the result for each requirement. A finding that someone could use against the latest Release is fixed in private and published only with the Release that fixes it, as for a report from outside.
 
