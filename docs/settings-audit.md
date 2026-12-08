@@ -15,7 +15,7 @@ A setting here is something someone sets once and that keeps acting afterwards: 
 
 What we found, beyond what [#259](https://github.com/turtle-wiki/turtle/issues/259) names:
 
-1. The menu under a person's name mixes nine places to go, three groups of radio choices and a checkbox, with nothing saying which concern only the person and which the whole Workspace.
+1. The menu under a person's name mixes nine places to go, two groups of radio choices and a checkbox, with nothing saying which concern only the person and which the whole Workspace.
 2. **Connect AI**, **Connected apps** and **All connected apps** describe one thing from three sides, and **Agents** sits between them although it is something else: an account for an automation, not a connection of a person. The switch that turns connecting AI off for everyone is at the bottom of Connect AI, a page that reads as personal.
 3. **Signing in** (Identity Provider options) is a part of **Members**, shown only when an Identity Provider is set up. Someone looking for "SSO" or "Tokens need a recent sign-in" does not look under Members.
 4. The switch that turns **Share Links** off for the whole Workspace is on the Area screen, and only on an Area the Workspace Admin is Admin of. A Workspace Admin who is Admin of no Area cannot reach it at all.
