@@ -115,7 +115,7 @@
 
   function onwindowkeydown(event: KeyboardEvent) {
     const target = event.target instanceof Node ? event.target : null
-    const asked = asksForFind(event, mac)
+    const asked = asksForFind(event, mac, editable)
     if (asked) {
       // A second press in the bar is for the browser's own find.
       if (asked === 'find' && open && bar?.contains(target)) return

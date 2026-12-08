@@ -249,18 +249,46 @@ const key = (key: string, code: string, modifiers: Partial<Record<'metaKey' | 'c
 })
 
 test('Ctrl+F finds and Ctrl+H replaces off a Mac', () => {
-  expect(asksForFind(key('f', 'KeyF', { ctrlKey: true }), false)).toBe('find')
-  expect(asksForFind(key('h', 'KeyH', { ctrlKey: true }), false)).toBe('replace')
-  expect(asksForFind(key('f', 'KeyF', { metaKey: true }), false)).toBeNull()
-  expect(asksForFind(key('F', 'KeyF', { ctrlKey: true, shiftKey: true }), false)).toBeNull()
-  expect(asksForFind(key('f', 'KeyF'), false)).toBeNull()
-  expect(asksForFind(key('g', 'KeyG', { ctrlKey: true }), false)).toBeNull()
+  expect(asksForFind(key('f', 'KeyF', { ctrlKey: true }), false, true)).toBe('find')
+  expect(asksForFind(key('h', 'KeyH', { ctrlKey: true }), false, true)).toBe('replace')
+  expect(asksForFind(key('f', 'KeyF', { metaKey: true }), false, true)).toBeNull()
+  expect(asksForFind(key('F', 'KeyF', { ctrlKey: true, shiftKey: true }), false, true)).toBeNull()
+  expect(asksForFind(key('f', 'KeyF'), false, true)).toBeNull()
+  expect(asksForFind(key('g', 'KeyG', { ctrlKey: true }), false, true)).toBeNull()
 })
 
 test('⌘F finds and ⌘⌥F replaces on a Mac, whatever letter Alt makes of the key', () => {
-  expect(asksForFind(key('f', 'KeyF', { metaKey: true }), true)).toBe('find')
-  expect(asksForFind(key('ƒ', 'KeyF', { metaKey: true, altKey: true }), true)).toBe('replace')
-  expect(asksForFind(key('f', 'KeyF', { ctrlKey: true }), true)).toBeNull()
+  expect(asksForFind(key('f', 'KeyF', { metaKey: true }), true, true)).toBe('find')
+  expect(asksForFind(key('ƒ', 'KeyF', { metaKey: true, altKey: true }), true, true)).toBe('replace')
+  expect(asksForFind(key('f', 'KeyF', { ctrlKey: true }), true, true)).toBeNull()
   // Ctrl+H on a Mac deletes a character backwards in text.
-  expect(asksForFind(key('h', 'KeyH', { ctrlKey: true }), true)).toBeNull()
+  expect(asksForFind(key('h', 'KeyH', { ctrlKey: true }), true, true)).toBeNull()
+})
+
+test('someone who can only read the Page finds with the same keys, and the keys for replacing stay the browser’s', () => {
+  expect(asksForFind(key('f', 'KeyF', { ctrlKey: true }), false, false)).toBe('find')
+  expect(asksForFind(key('h', 'KeyH', { ctrlKey: true }), false, false)).toBeNull()
+  expect(asksForFind(key('f', 'KeyF', { metaKey: true }), true, false)).toBe('find')
+  expect(asksForFind(key('ƒ', 'KeyF', { metaKey: true, altKey: true }), true, false)).toBeNull()
+})
+
+test('finding, stepping through the matches and closing change nothing in the Page, so someone who can only read can do it', () => {
+  const state = stateOf(paragraph(text('Restart the service, then restart the queue.')))
+  const steps = [
+    (state: EditorState) => setSearch(state, plain('restart')),
+    (state: EditorState) => stepMatch(state, 1),
+    (state: EditorState) => stepMatch(state, -1),
+    (state: EditorState) => startAtSelection(state),
+    (state: EditorState) => closeSearch(state),
+  ]
+  let now = state
+  const counted: number[] = []
+  for (const step of steps) {
+    const tr = step(now)
+    expect(tr.docChanged).toBe(false)
+    now = now.apply(tr)
+    counted.push(found(now).matches.length)
+  }
+  expect(counted).toEqual([2, 2, 2, 2, 0])
+  expect(now.doc.eq(state.doc)).toBe(true)
 })

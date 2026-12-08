@@ -248,12 +248,20 @@ export function replaceAll(state: EditorState, replacement: string): Transaction
 
 /**
  * Whether a key press asks for the find bar, and with the replace row: ⌘F
- * and Ctrl+F off a Mac find, Ctrl+H, and ⌘⌥F on a Mac, replace.
+ * and Ctrl+F off a Mac find, Ctrl+H, and ⌘⌥F on a Mac, replace. Where the
+ * Page cannot be changed nothing is replaced, so the keys for replacing are
+ * left to the browser, such as Ctrl+H for its history.
  */
 export function asksForFind(
   event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
   mac: boolean,
+  editable: boolean,
 ): 'find' | 'replace' | null {
+  const asked = asksFor(event, mac)
+  return asked === 'replace' && !editable ? null : asked
+}
+
+function asksFor(event: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>, mac: boolean): 'find' | 'replace' | null {
   if (event.shiftKey) return null
   // With Alt, a Mac types another letter, so the key is told by where it is.
   const letter = event.code?.startsWith('Key') ? event.code.slice(3).toLowerCase() : event.key.toLowerCase()
