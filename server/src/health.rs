@@ -17,7 +17,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 
 /// How long the checks together may take before they count as failed.
@@ -174,12 +174,29 @@ pub fn call(host: IpAddr, port: u16) -> bool {
 
 /// The status and body `/healthz` answers with.
 fn ask(address: SocketAddr) -> std::io::Result<(u16, String)> {
-    let mut stream = TcpStream::connect_timeout(&address, CALL_TIMEOUT)?;
-    stream.set_read_timeout(Some(CALL_TIMEOUT))?;
-    stream.set_write_timeout(Some(CALL_TIMEOUT))?;
+    // One deadline for the whole call, so an answer that trickles in slowly
+    // cannot keep it going past `CALL_TIMEOUT`.
+    let deadline = Instant::now() + CALL_TIMEOUT;
+    let left = || {
+        deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::TimedOut, "no answer within 5 seconds"))
+    };
+    let mut stream = TcpStream::connect_timeout(&address, left()?)?;
+    stream.set_write_timeout(Some(left()?))?;
     write!(stream, "GET /healthz HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n")?;
     let mut response = Vec::new();
-    stream.take(64 * 1024).read_to_end(&mut response)?;
+    let mut chunk = [0; 4096];
+    while response.len() < 64 * 1024 {
+        stream.set_read_timeout(Some(left()?))?;
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => response.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
     let response = String::from_utf8_lossy(&response);
     let status = response
         .split_whitespace()
@@ -231,6 +248,25 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_millis(200), check(checked.clone())).await.is_err());
         drop(stuck);
         assert!(check(checked).await.ok());
+    }
+
+    #[test]
+    fn turtle_health_gives_up_on_an_answer_that_trickles_in_past_the_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // A byte every second: no single read waits long.
+            for _ in 0..10 {
+                if stream.write_all(b" ").is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        });
+        let started = Instant::now();
+        assert!(ask(address).is_err());
+        assert!(started.elapsed() < CALL_TIMEOUT + Duration::from_secs(1), "took {:?}", started.elapsed());
     }
 
     #[test]
