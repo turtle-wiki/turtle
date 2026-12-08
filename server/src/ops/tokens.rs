@@ -783,6 +783,13 @@ mod tests {
         assert_eq!(opened.role, Role::Read);
         assert_eq!(page_to_change(&core, &agent, &page.id).unwrap_err().kind(), "not_permitted");
         assert!(catalogue.call(&core, &agent, "list_members", json!({})).is_ok());
+        assert!(catalogue.call(&core, &agent, "search", json!({ "query": "Notes" })).is_ok());
+        assert!(catalogue.call(&core, &agent, "list_versions", json!({ "page_id": page.id })).is_ok());
+        let missing = json!({ "page_id": page.id, "number": 98, "from": 98, "to": 99 });
+        for reading in ["get_version", "compare_versions"] {
+            let answer = catalogue.call(&core, &agent, reading, missing.clone()).unwrap_err();
+            assert_ne!(answer.kind(), "not_permitted", "{reading}");
+        }
         for operation in catalogue.operations().iter().filter(|operation| operation.changes) {
             let refused = catalogue.call(&core, &agent, operation.name, json!({})).unwrap_err();
             assert_eq!(refused.kind(), "not_permitted", "{}", operation.name);

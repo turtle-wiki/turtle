@@ -14,17 +14,20 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "list_versions",
         "Lists the Versions of a Page, newest first, each with when it was recorded and who wrote the changes it holds: Members and Guests, Agents acting for a person, and standalone Agents, told apart. Needs the Read Role.",
         list_versions,
-    );
+    )
+    .changes = false;
     catalogue.add(
         "get_version",
         "Gets one Version of a Page with its content as Markdown. Needs the Read Role.",
         get_version,
-    );
+    )
+    .changes = false;
     catalogue.add(
         "compare_versions",
         "Compares two Versions of a Page line by line in Markdown, showing what was added and removed going from one to the other. Needs the Read Role.",
         compare_versions,
-    );
+    )
+    .changes = false;
     catalogue.add(
         "restore_version",
         "Makes a Page say what one of its Versions said, as a new Version; the Versions in between stay. Only what differs is changed, so people editing at that moment keep their work and their cursor. Needs the Write Role.",
