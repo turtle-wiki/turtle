@@ -140,7 +140,7 @@ pub(super) fn member_password_sign_in(core: &Core, db: &Connection) -> rusqlite:
     stored_member_password_sign_in(db)
 }
 
-fn stored_member_password_sign_in(db: &Connection) -> rusqlite::Result<bool> {
+pub(super) fn stored_member_password_sign_in(db: &Connection) -> rusqlite::Result<bool> {
     db.query_row("SELECT member_password_sign_in FROM workspace_settings", [], |row| row.get(0))
 }
 

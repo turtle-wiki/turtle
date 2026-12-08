@@ -6,10 +6,8 @@
    */
   import { t } from '../lib/i18n.svelte'
   import type { MessageKey } from '../lib/i18n.svelte'
+  import { SEARCH_DOCUMENTATION } from '../lib/documentation'
   import { place } from '../lib/menu'
-
-  /** Where the documentation says the rest. */
-  const DOCUMENTATION = 'https://docs.turtle-wiki.app'
 
   const ROWS: [MessageKey, MessageKey][] = [
     ['search_syntax.tag_example', 'search_syntax.tag'],
@@ -64,7 +62,7 @@
       {/each}
     </tbody>
   </table>
-  <a href={DOCUMENTATION} target="_blank" rel="noopener">{t('search_syntax.documentation')}</a>
+  <a href={SEARCH_DOCUMENTATION} target="_blank" rel="noopener">{t('search_syntax.documentation')}</a>
 </div>
 
 <style>

@@ -7,7 +7,7 @@ import { isAdminOfArea } from './entryMenu'
 import { locale, t } from './i18n.svelte'
 
 /** The fewest characters a Share Link's password has, as the server asks. */
-export const MIN_PASSWORD = 10
+export const MIN_PASSWORD = 12
 
 /** The address to give out. Without Turtle's public address the server gives a path, which goes after the address this page is open at. */
 export function fullAddress(link: Pick<ShareLink, 'address'>, origin: string = location.origin): string {

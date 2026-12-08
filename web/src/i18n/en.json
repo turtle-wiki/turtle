@@ -11,7 +11,7 @@
   "account.email": "Email address",
   "account.name": "Name",
   "account.password": "Password",
-  "account.password_hint": "At least 10 characters.",
+  "account.password_hint": "At least 12 characters.",
   "agents_screen.agent": "Agent",
   "agents_screen.agent_deactivated": "Agent · Deactivated",
   "agents_screen.create": "Create Agent",

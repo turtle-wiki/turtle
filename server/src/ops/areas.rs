@@ -302,7 +302,7 @@ pub fn public_announcement(core: &Core) -> Result<String, OpError> {
 pub fn signed_in(principal: &Principal) -> Result<(), OpError> {
     match principal {
         Principal::Member { .. } | Principal::Agent { .. } => Ok(()),
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 
@@ -323,7 +323,7 @@ pub fn signed_in_member<'a>(principal: &'a Principal, refusal: &str) -> Result<&
     match principal {
         Principal::Member { id, .. } => Ok(id),
         Principal::Agent { .. } => Err(OpError::NotPermitted(refusal.into())),
-        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } => Err(OpError::NotPermitted("Sign in first.".into())),
+        Principal::Anonymous | Principal::PublicReader | Principal::ShareReader { .. } | Principal::Operator => Err(OpError::NotPermitted("Sign in first.".into())),
     }
 }
 

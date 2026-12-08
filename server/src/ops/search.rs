@@ -17,7 +17,8 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "search",
         "Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; \"an exact phrase\" for words next to each other as written, without typos or other word forms; area:Handbook or area:\"Team notes\" for an Area by its name; -word, -tag:draft, -\"a phrase\" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear.",
         search,
-    );
+    )
+    .changes = false;
 }
 
 /// How many results a search returns when the caller names no limit.
