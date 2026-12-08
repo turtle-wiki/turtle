@@ -112,7 +112,7 @@ Attachments live beside the database ([ADR-0009](adr/0009-attachment-files-live-
 
 ## ASVS 4.0.3 level 1
 
-The requirements below apply to Turtle and were checked; the others were not, or concern the infrastructure around it. TLS (V9) is left to the reverse proxy in front of Turtle, which speaks plain HTTP. Requirements with a finding that is not yet public are left out, as the section below explains.
+The requirements below apply to Turtle and were checked; the others were not, or concern the infrastructure around it. TLS (V9) is left to the reverse proxy in front of Turtle, which speaks plain HTTP.
 
 | Requirement | Result | Evidence or reason |
 | --- | --- | --- |
