@@ -16,7 +16,8 @@ import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { ySyncPluginKey } from '@tiptap/y-tiptap'
+import { absolutePositionToRelativePosition, ySyncPluginKey } from '@tiptap/y-tiptap'
+import * as Y from 'yjs'
 
 /** How the text looked for is matched. */
 export type FindOptions = { matchCase: boolean; wholeWord: boolean }
@@ -200,50 +201,115 @@ export function closeSearch(state: EditorState): Transaction {
   return searchOnly(state.tr.setMeta(key, { close: true } satisfies Meta))
 }
 
+/** What a change can be made through: the editor's view, or anything that holds a state and takes its changes as it does. */
+export type Editing = { readonly state: EditorState; dispatch(tr: Transaction): void }
+
+/** One replacement as written: the characters from `from` to `to` give way to `text`, which takes the marks at `marksAt`. */
+type Edit = { from: number; to: number; text: string; marksAt: number }
+
 /**
- * Puts the replacement in place of a match, changing only the characters that
+ * The replacement in place of a match, changing only the characters that
  * differ, so that what stands around them, such as the edge of a commented
  * passage, stays where it is. The new characters take the marks of the
  * match's first character.
  */
-function replaceIn(tr: Transaction, match: Match, replacement: string) {
-  const old = tr.doc.textBetween(match.from, match.to)
+function editFor(doc: Node, match: Match, replacement: string): Edit {
+  const old = doc.textBetween(match.from, match.to)
   let same = 0
   while (same < old.length && same < replacement.length && old[same] === replacement[same]) same++
   let end = 0
   while (end < old.length - same && end < replacement.length - same && old[old.length - 1 - end] === replacement[replacement.length - 1 - end]) end++
-  const from = match.from + same
-  const to = match.to - end
-  const text = replacement.slice(same, replacement.length - end)
-  if (!text) {
-    if (from < to) tr.delete(from, to)
-    return
+  return { from: match.from + same, to: match.to - end, text: replacement.slice(same, replacement.length - end), marksAt: match.from }
+}
+
+/** Makes the edits, given from the last to the first, so each is still where it was found. */
+function editIn(tr: Transaction, edits: Edit[]) {
+  for (const { from, to, text, marksAt } of edits) {
+    if (!text) {
+      if (from < to) tr.delete(from, to)
+      continue
+    }
+    const marks = tr.doc.nodeAt(marksAt)?.marks ?? []
+    tr.replaceWith(from, to, tr.doc.type.schema.text(text, marks))
   }
-  const marks = tr.doc.nodeAt(match.from)?.marks ?? []
-  tr.replaceWith(from, to, tr.doc.type.schema.text(text, marks))
 }
 
 /**
- * Replaces the current match and makes the next one current. Null when there
- * is no current match.
+ * Writes the edits, given from the last to the first, into the Page's shared
+ * document, each where it is and no wider, before the editor's binding writes
+ * the change itself. The binding writes a change by comparing each run of text
+ * as a whole and replaces all from the first difference to the last, so with
+ * two matches in one run it would delete and insert anew the text between
+ * them, and a passage's edge on that text would lose its place. After this the
+ * binding finds nothing left to write. It is written as the binding writes,
+ * under its origin, so it is undone with the rest of the change and goes to
+ * the others' editors like any edit. Where one of the edits cannot be placed
+ * there, none is written, and the binding writes them as it would.
  */
-export function replaceCurrent(state: EditorState, replacement: string): Transaction | null {
-  const { matches, current } = found(state)
-  const match = matches[current]
-  if (!match) return null
-  const tr = state.tr
-  replaceIn(tr, match, replacement)
-  return tr.setMeta(key, { at: tr.mapping.map(match.to, 1) } satisfies Meta)
+function shareEdits(state: EditorState, edits: Edit[]) {
+  const sync = ySyncPluginKey.getState(state)
+  if (!sync?.binding || !sync.type) return
+  const { doc, type, binding } = sync
+  const places: { text: Y.Text; index: number; length: number; insert: string; attributes: Record<string, unknown> }[] = []
+  for (const edit of edits) {
+    const at = Y.createAbsolutePositionFromRelativePosition(absolutePositionToRelativePosition(edit.from, type, binding.mapping), doc)
+    if (!at || !(at.type instanceof Y.Text)) return
+    const length = edit.to - edit.from
+    // A match is text within one run, so its first character is in the same run.
+    const first = at.index - (edit.from - edit.marksAt)
+    if (first < 0 || at.index + length > at.type.length) return
+    places.push({ text: at.type, index: at.index, length, insert: edit.text, attributes: attributesAt(at.type, first) })
+  }
+  // While the binding's lock is held it does not read this back into the editor, where the change is about to be made anyway.
+  binding.mux(() => {
+    doc.transact(() => {
+      for (const place of places) {
+        if (place.length) place.text.delete(place.index, place.length)
+        if (place.insert) place.text.insert(place.index, place.insert, place.attributes)
+      }
+    }, ySyncPluginKey)
+  })
 }
 
-/** Replaces every match in one change. Null when there is none. */
-export function replaceAll(state: EditorState, replacement: string): Transaction | null {
-  const { matches } = found(state)
-  if (!matches.length) return null
-  const tr = state.tr
+/** The formatting of the character at an index of shared text. */
+function attributesAt(text: Y.Text, index: number): Record<string, unknown> {
+  let offset = 0
+  for (const run of text.toDelta() as { insert: unknown; attributes?: Record<string, unknown> }[]) {
+    const length = typeof run.insert === 'string' ? run.insert.length : 1
+    if (index < offset + length) return { ...run.attributes }
+    offset += length
+  }
+  return {}
+}
+
+/** Makes the edits as one change, in the shared document first, and moves the search on with `meta`. */
+function edit(editing: Editing, edits: Edit[], meta?: (tr: Transaction) => Meta) {
+  const tr = editing.state.tr
+  editIn(tr, edits)
+  if (meta) tr.setMeta(key, meta(tr))
+  shareEdits(editing.state, edits.filter(({ from, to, text }) => from < to || text))
+  editing.dispatch(tr)
+}
+
+/**
+ * Replaces the current match and makes the next one current. False when
+ * there is no current match.
+ */
+export function replaceCurrent(editing: Editing, replacement: string): boolean {
+  const { matches, current } = found(editing.state)
+  const match = matches[current]
+  if (!match) return false
+  edit(editing, [editFor(editing.state.doc, match, replacement)], tr => ({ at: tr.mapping.map(match.to, 1) }))
+  return true
+}
+
+/** Replaces every match in one change. False when there is none. */
+export function replaceAll(editing: Editing, replacement: string): boolean {
+  const { matches } = found(editing.state)
+  if (!matches.length) return false
   // From the last to the first, so each match is still where it was found.
-  for (const match of [...matches].reverse()) replaceIn(tr, match, replacement)
-  return tr
+  edit(editing, [...matches].reverse().map(match => editFor(editing.state.doc, match, replacement)))
+  return true
 }
 
 /**

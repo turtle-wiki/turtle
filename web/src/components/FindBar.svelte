@@ -102,15 +102,13 @@
   }
 
   function replaceOne() {
-    const tr = replaceCurrent(editor.state, replacement)
-    if (!tr) return
-    asOneStep(() => editor.view.dispatch(tr))
-    void showCurrent()
+    let replaced = false
+    asOneStep(() => (replaced = replaceCurrent(editor.view, replacement)))
+    if (replaced) void showCurrent()
   }
 
   function replaceEvery() {
-    const tr = replaceAll(editor.state, replacement)
-    if (tr) asOneStep(() => editor.view.dispatch(tr))
+    asOneStep(() => replaceAll(editor.view, replacement))
   }
 
   function onwindowkeydown(event: KeyboardEvent) {
