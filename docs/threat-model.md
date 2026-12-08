@@ -185,14 +185,14 @@ Findings that someone could use against the latest Release are kept out of this 
 
 Each in its own pull request, referring to #258:
 
-- **Security headers on every response** (14.4.4, 14.4.6, 14.4.7): `nosniff`, a `Referrer-Policy` and refusing to be framed, beside the share reader's own stricter policy.
-- **Passwords of at least 12 characters** (2.1.1).
-- **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong.
+- **Security headers on every response** (14.4.4, 14.4.6, 14.4.7): `nosniff`, a `Referrer-Policy` and refusing to be framed, beside the share reader's own stricter policy (#277).
+- **Passwords of at least 12 characters** (2.1.1, #278).
+- **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong (#276).
 
 ### Open, with the reason
 
-- **A Content Security Policy for the web app** (14.4.3). It needs the inline script in `web/index.html` moved or hashed and a check of every screen; it is worth doing after the headers above.
-- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3). A password reset ends every session but leaves the Member's Tokens and connected apps working; it should end them too or say which are left.
+- **A Content Security Policy for the web app** (14.4.3). It needs the inline script in `web/index.html` moved or hashed and a check of every screen; it is worth doing after the headers above (#280).
+- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3). A password reset ends every session but leaves the Member's Tokens and connected apps working; it should end them too or say which are left (#279).
 - **Multi-factor authentication** (4.3.1) stays with the Identity Provider: Turtle's answer to it is signing in through one.
 - **No malware scan** (12.4.2), for the reason in the table.
 - **HSTS** (14.4.5) belongs to whatever terminates TLS. The documentation should tell operators to send it.
