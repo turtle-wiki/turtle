@@ -135,7 +135,7 @@ One page at `/a/<id>/<name>/settings`, **Area settings**, for Admins of the Area
 1. **Name**, with Rename.
 2. **Template for new Pages**.
 3. **Who has access**: its Grants, Groups and Guests, as the section on the Area screen today.
-4. **Share Links**: every Share Link of the Area, and creating one. When Share Links are off for the Workspace it says so, and a Workspace Admin gets a link to Settings → Share Links.
+4. **Share Links**: every Share Link of the Area, and creating one. When Share Links are off for the Workspace it says so, and a Workspace Admin gets a link to Settings → Share Links. In a Demo, which has no Share Links, the section is left out.
 5. **Imports**, with their reports and undo.
 6. Set apart at the end: **Delete Area**.
 
