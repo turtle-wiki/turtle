@@ -109,8 +109,7 @@
   }
 
   function replaceEvery() {
-    const tr = replaceAll(editor.state, replacement)
-    if (tr) asOneStep(() => editor.view.dispatch(tr))
+    asOneStep(() => replaceAll(editor.view, replacement))
   }
 
   function onwindowkeydown(event: KeyboardEvent) {

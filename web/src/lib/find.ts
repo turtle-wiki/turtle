@@ -15,8 +15,10 @@
 import { Extension } from '@tiptap/core'
 import type { Node } from '@tiptap/pm/model'
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { Mapping, StepMap } from '@tiptap/pm/transform'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { ySyncPluginKey } from '@tiptap/y-tiptap'
+import type * as Y from 'yjs'
 
 /** How the text looked for is matched. */
 export type FindOptions = { matchCase: boolean; wholeWord: boolean }
@@ -94,6 +96,16 @@ function currentFrom(matches: Match[], at: number): number {
   return index < 0 ? 0 : index
 }
 
+/** How positions move from one content to another that differs from it in one stretch. */
+function diffMap(old: Node, doc: Node): StepMap {
+  const start = old.content.findDiffStart(doc.content)
+  const end = old.content.findDiffEnd(doc.content)
+  if (start === null || !end) return StepMap.empty
+  // Where the change repeats what stands before it, both ends are found too early.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b))
+  return new StepMap([start, end.a + overlap - start, end.b + overlap - start])
+}
+
 /**
  * Where a position stands after a change. A change from the shared document,
  * someone else's or an undo, replaces the whole content at once, which would
@@ -102,14 +114,7 @@ function currentFrom(matches: Match[], at: number): number {
  */
 function mapped(tr: Transaction, old: Node, at: number): number {
   const shared = (tr.getMeta(ySyncPluginKey) as { isChangeOrigin?: boolean } | undefined)?.isChangeOrigin
-  if (!shared) return tr.mapping.map(at, -1)
-  const start = old.content.findDiffStart(tr.doc.content)
-  if (start === null || at <= start) return at
-  const end = old.content.findDiffEnd(tr.doc.content)
-  if (!end) return at
-  // Where the change repeats what stands before it, both ends are found too early.
-  const overlap = Math.max(0, start - Math.min(end.a, end.b))
-  return at >= end.a + overlap ? at + end.b - end.a : start
+  return shared ? diffMap(old, tr.doc).map(at, -1) : tr.mapping.map(at, -1)
 }
 
 export function findPlugin(): Plugin<State> {
@@ -236,14 +241,48 @@ export function replaceCurrent(state: EditorState, replacement: string): Transac
   return tr.setMeta(key, { at: tr.mapping.map(match.to, 1) } satisfies Meta)
 }
 
-/** Replaces every match in one change. Null when there is none. */
-export function replaceAll(state: EditorState, replacement: string): Transaction | null {
-  const { matches } = found(state)
-  if (!matches.length) return null
-  const tr = state.tr
-  // From the last to the first, so each match is still where it was found.
-  for (const match of [...matches].reverse()) replaceIn(tr, match, replacement)
-  return tr
+/** Where changes to the Page go: the editor's view. */
+export type View = { readonly state: EditorState; dispatch(tr: Transaction): void }
+
+/**
+ * Replaces every match. False when there is none.
+ *
+ * The shared document learns of a change by comparing each block's text
+ * before and after it, and takes all between the first and the last
+ * character that differ as deleted and written anew. Two replacements in one
+ * block would so take what stands between them, and a Comment's passage there
+ * would lose its place. So each round of changes replaces at most one match a
+ * block, and all rounds are one transaction of the shared document: one change
+ * to others and one step to undo.
+ */
+export function replaceAll(view: View, replacement: string): boolean {
+  const { matches } = found(view.state)
+  if (!matches.length) return false
+  const rounds: Match[][] = []
+  let block = -1
+  let nth = 0
+  for (const match of matches) {
+    const start = view.state.doc.resolve(match.from).start()
+    nth = start === block ? nth + 1 : 0
+    block = start
+    ;(rounds[nth] ??= []).push(match)
+  }
+  const replace = () => {
+    const moved = new Mapping()
+    for (const round of rounds) {
+      const tr = view.state.tr
+      // From the last to the first, so each match is still where it was found.
+      for (const match of [...round].reverse()) replaceIn(tr, { from: moved.map(match.from, 1), to: moved.map(match.to, -1) }, replacement)
+      view.dispatch(tr)
+      moved.appendMapping(tr.mapping)
+      // A change another plugin added on is followed by what differs.
+      if (!view.state.doc.eq(tr.doc)) moved.appendMap(diffMap(tr.doc, view.state.doc))
+    }
+  }
+  const shared = ySyncPluginKey.getState(view.state) as { doc?: Y.Doc } | undefined
+  if (shared?.doc) shared.doc.transact(replace, ySyncPluginKey)
+  else replace()
+  return true
 }
 
 /**
