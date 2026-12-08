@@ -1,6 +1,6 @@
 # Threat model
 
-Who may try to get into a Turtle, what they are after, and what keeps each of them out. It was written for the security review of #258 against [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0) level 1, at commit `14f2a7d` on `main`, which differs from Release 0.6.0 only in the search syntax, find and replace and the PDF Export of a single Page. `SECURITY.md` says when this review was done.
+Who may try to get into a Turtle, what they are after, and what keeps each of them out. It was written for the security review of #258 against [OWASP ASVS 4.0.3](https://github.com/OWASP/ASVS/tree/v4.0.3/4.0) level 1, at commit `14f2a7d` on `main`, which differs from Release 0.6.0 only in the search syntax, find and replace and the PDF Export of a single Page. `SECURITY.md` says when this review was done. `GET /healthz` (#256) and the `turtle` commands for whoever runs the server (#257) came after that commit and were added when they were merged.
 
 Line numbers point at that commit; follow the function names when the lines have moved.
 
@@ -28,6 +28,7 @@ One operation layer is the only place that decides who may do what ([ADR-0005](a
 - **Guessing a password.** Five failures per email address and twenty per client (an IPv6 /64 counts as one) in 15 minutes, counted before the password is hashed and whether or not an account has the address (`ops/attempts.rs:16-42`, `ops/accounts.rs:338-342`). The answer is the same for a wrong password, an unknown address and an account that cannot sign in with a password, and a dummy hash keeps the time the same (`accounts.rs:335-367, 513-519`). Passwords are hashed with Argon2id (`accounts.rs:491-511`).
 - **Guessing a link.** Sessions, invitation and reset links are 256-bit random secrets kept only as SHA-256 digests (`accounts.rs:470-489, 521-525`; `ops/members.rs:603-623`). Invitation links last 7 days and reset links 24 hours, and using one deletes all of the Member's reset links (`members.rs:74-77, 507-522`). Their attempts are counted like sign-ins (`members.rs:627-647`). A mailed link is built from `TURTLE_PUBLIC_URL`, never from the request's Host (`members.rs:557-563`).
 - **Making a signed-in Member act for them (CSRF).** The session cookie is `HttpOnly; SameSite=Strict` (`http_api.rs:376-381`). Operations take only `application/json` (`http_api.rs:205-215`), so a form on another site cannot send one. Uploads take only a ZIP or `application/octet-stream` (`http_api.rs:124-130`). Turtle sends CORS headers only on the OAuth endpoints, which do not read the cookie (`oauth.rs:86-104`).
+- **Asking whether Turtle is healthy.** `GET /healthz` answers anyone, in every Turtle, with `ok` or `fail` for the database and the data directory and nothing else: no Release, path or count, and the reason only in the server log (`health.rs`). Checks take turns and give up after 2 seconds, so calling it in a loop cannot use up the threads imports and exports need. A Public Turtle's `robots.txt` keeps crawlers off it.
 - **Learning about Turtle from errors.** An internal failure is logged on the server and answered with "Something went wrong inside Turtle." (`ops/mod.rs:528-535`, `http_api.rs:393-402`).
 
 ### An anonymous visitor to a Public Turtle
@@ -110,6 +111,13 @@ Attachments live beside the database ([ADR-0009](adr/0009-attachment-files-live-
 - **PDF Export.** Typst sees only files in memory and reads nothing from disk or the network ([ADR-0012](adr/0012-pdfs-are-typeset-with-embedded-typst.md), `pdf/mod.rs:465-488`). Page content reaches it as JSON data, never as Typst markup, and only `https`, `http` and `mailto` links are kept (`pdf/mod.rs:384-391`, `pdf_export.rs:403-408`). Only images the caller can read are embedded (`pdf_export.rs:187-197`).
 - **No fetching.** Neither an import nor the PDF Export fetches anything over the network; the server makes outbound requests only to the operator's Identity Provider (`oidc.rs`).
 
+### Whoever can run commands on the server
+
+- They can read and change the data directory, so Turtle does not try to keep them out. `turtle reset-password`, `turtle allow-password-sign-in` and `turtle make-admin` (`operator_commands.rs`) let them back in when no Workspace Admin can sign in, without editing the database by hand, and do nothing more.
+- The commands act as `Principal::Operator`, which only `ops/operator.rs` builds; no request, MCP call, session or Token gives it. It counts as Workspace Admin only for the three operations it calls, whose rules still hold, and every other operation treats it as not signed in (`ops/mod.rs`, `ops/areas.rs`, `ops/permissions.rs`).
+- A password is never an argument, so none ends up in the shell history or the process list. The reset link is printed, never mailed, and not logged. Each use is noted in `operator.log` in the data directory. A Demo refuses all three.
+- They refuse a database whose schema is not the one their binary knows and migrate nothing, so a `turtle` binary of another Release cannot change the schema under a running Turtle (`store.rs`).
+
 ## ASVS 4.0.3 level 1
 
 The result for each level 1 requirement is added here with the Release that fixes the findings not yet public. TLS (V9) is left to the reverse proxy in front of Turtle, which speaks plain HTTP.
@@ -120,7 +128,7 @@ The result for each level 1 requirement is added here with the Release that fixe
 
 Findings that someone could use against the latest Release are kept out of this document until a Release fixes them, as `SECURITY.md` asks of everyone. They are then added here.
 
-### Fixed or to be fixed in the open
+### Fixed in the open
 
 Each in its own pull request, referring to #258:
 
@@ -141,5 +149,4 @@ Each in its own pull request, referring to #258:
 
 ## Not reviewed
 
-- `GET /healthz` (#256) and the new `turtle` commands (#257) were not merged when this review was done. Whoever builds them adds them to this document.
 - The web app's own code beyond how it shows content, the reverse proxy, the container image and the hosting of a Turtle.
