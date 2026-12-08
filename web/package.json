@@ -12,25 +12,25 @@
     "generate": "node scripts/generate-operations.ts"
   },
   "dependencies": {
-    "@tiptap/core": "^3.35.0",
-    "@tiptap/extension-collaboration": "^3.35.0",
-    "@tiptap/extension-collaboration-caret": "^3.35.0",
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-collaboration": "^3.35.1",
+    "@tiptap/extension-collaboration-caret": "^3.35.1",
     "@tiptap/extension-list": "^3.35.0",
-    "@tiptap/extension-table": "^3.35.0",
+    "@tiptap/extension-table": "^3.35.1",
     "@tiptap/extensions": "^3.35.0",
-    "@tiptap/pm": "^3.35.0",
-    "@tiptap/starter-kit": "^3.35.0",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
     "@tiptap/y-tiptap": "^3.3.1",
-    "svelte": "^5.59.1",
+    "svelte": "^5.59.2",
     "svelte-sonner": "^1.2.3",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "svelte-check": "^4.7.8",
+    "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "svelte-check": "^4.7.9",
     "typescript": "^6.0.3",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }
