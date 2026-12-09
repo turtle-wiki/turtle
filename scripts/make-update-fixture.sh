@@ -78,9 +78,15 @@ done
 # Calls an operation as whoever $who says and prints its answer; stops with the operation's message if it failed.
 op() {
   local answer
-  answer=$(curl --silent --show-error "${who[@]}" --header 'content-type: application/json' --data-binary @- "$base/api/$1" <<<"$2")
-  if [ "$(jq 'has("error")' <<<"$answer")" = true ]; then
-    echo "$1 failed: $(jq -r '.error.message' <<<"$answer")" >&2
+  # An operation the tag does not have answers 404 with no JSON, so the status
+  # is checked as well as the answer's error.
+  answer=$(curl --silent --show-error --fail-with-body "${who[@]}" --header 'content-type: application/json' \
+    --data-binary @- "$base/api/$1" <<<"$2") || {
+    echo "$1 failed: $answer" >&2
+    exit 1
+  }
+  if [ "$(jq 'type == "object" and (has("error") | not)' <<<"$answer" 2>/dev/null)" != true ]; then
+    echo "$1 failed: $answer" >&2
     exit 1
   fi
   printf '%s' "$answer"
