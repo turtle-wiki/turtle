@@ -6,8 +6,9 @@
 #
 # The source is Passwords/Common-Credentials/Pwdb_top-1000000.txt of
 # SecLists (https://github.com/danielmiessler/SecLists, MIT licence,
-# copyright Daniel Miessler), the million most frequent passwords of public
-# breaches, at the commit below, so running it again makes the same file.
+# copyright Daniel Miessler, notice in server/src/ops/common_passwords.LICENSE),
+# the million most frequent passwords of public breaches, at the commit
+# below, so running it again makes the same file.
 # Only passwords of 12 characters or more are kept, since shorter ones are
 # refused already, and not those holding U+FFFD, the replacement character,
 # which stands for bytes of the source that are not UTF-8 and so for no

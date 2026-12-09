@@ -195,8 +195,9 @@ const MAX_PASSWORD_LENGTH: usize = 1024;
 /// Held in Turtle, so checking a password asks nothing of the network. They
 /// are those of `Passwords/Common-Credentials/Pwdb_top-1000000.txt` in
 /// SecLists (https://github.com/danielmiessler/SecLists, MIT licence,
-/// copyright Daniel Miessler); `scripts/make-common-passwords.sh` makes the
-/// file again from the commit it names.
+/// copyright Daniel Miessler, whose notice is `common_passwords.LICENSE`
+/// beside the list); `scripts/make-common-passwords.sh` makes the file again
+/// from the commit it names.
 const COMMON_PASSWORDS: &str = include_str!("common_passwords.txt");
 
 /// How long a session lasts without signing in again.
