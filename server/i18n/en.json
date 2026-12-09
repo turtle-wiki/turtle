@@ -153,6 +153,7 @@
   "error.page_folder_takes_grants_from_above": "This Page or Folder takes its Grants from above it. Break its Inheritance first to give it Grants of its own.",
   "error.page_personal_area_can_template_that": "A Page in a Personal Area can be a Template for that Area only.",
   "error.page_says_quote_times": "The Page says {quoted} {count} times. Give the Section it is in, or quote more of the text around it.",
+  "error.password_changed_meanwhile": "Your password was changed meanwhile. Sign in again with the new one.",
   "error.password_not_right_try_again": "This password is not right. Try again.",
   "error.pdf_style_has_no_logo": "This PDF Style has no logo.",
   "error.pdf_style_uses_choose_another_font": "The PDF Style {last} uses {family}. Choose another font for it first.",

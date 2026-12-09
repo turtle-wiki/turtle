@@ -153,6 +153,7 @@
   "error.page_folder_takes_grants_from_above": "Diese Seite oder dieser Ordner übernimmt die Zugriffsrechte von darüber. Zuerst die Vererbung unterbrechen, um eigene Zugriffsrechte zu vergeben.",
   "error.page_personal_area_can_template_that": "Eine Seite im Persönlichen Bereich kann nur eine Vorlage für diesen Bereich sein.",
   "error.page_says_quote_times": "Die Seite enthält {quoted} {count}-mal. Den Abschnitt angeben, in dem es steht, oder mehr vom Text darum herum zitieren.",
+  "error.password_changed_meanwhile": "Ihr Passwort wurde inzwischen geändert. Melden Sie sich mit dem neuen erneut an.",
   "error.password_not_right_try_again": "Dieses Passwort ist nicht richtig. Erneut versuchen.",
   "error.pdf_style_has_no_logo": "Dieser PDF-Stil hat kein Logo.",
   "error.pdf_style_uses_choose_another_font": "Der PDF-Stil {last} verwendet {family}. Zuerst eine andere Schrift dafür wählen.",

@@ -429,7 +429,15 @@ pub fn change_password(core: &Core, principal: &Principal, client: Client, input
     };
     let mut db = core.db();
     let transaction = db.transaction()?;
-    transaction.execute("UPDATE members SET password_hash = ?1 WHERE id = ?2", rusqlite::params![password_hash, id])?;
+    // Only over the password just checked: one set meanwhile, by a reset
+    // link or another change, is not overwritten with this one.
+    let changed = transaction.execute(
+        "UPDATE members SET password_hash = ?1 WHERE id = ?2 AND password_hash = ?3",
+        rusqlite::params![password_hash, id, stored_hash],
+    )?;
+    if changed == 0 {
+        return Err(OpError::Conflict("Your password was changed meanwhile. Sign in again with the new one.".into()));
+    }
     // Whoever is signed in elsewhere, perhaps with the old password, is
     // signed out. Tokens and connected apps stay: the caller proved they
     // know the password, unlike someone holding a reset link.
