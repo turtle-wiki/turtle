@@ -59,7 +59,7 @@ When no Workspace Admin can sign in, because the only one forgot their password 
 
 | Command | What it does |
 | --- | --- |
-| `turtle reset-password <email address>` | Prints a single-use password reset link for the active Member or Guest with that address, working for 24 hours, and mails nothing. With `TURTLE_PUBLIC_URL` set it is the whole address; otherwise put it after the address Turtle is reached at. The new password is set through the link, never on the command line. While password sign-in for Members is off, a Member gets no link: run `turtle allow-password-sign-in` first. |
+| `turtle reset-password <email address>` | Prints a single-use password reset link for the active Member or Guest with that address, working for 24 hours, and mails nothing. With `TURTLE_PUBLIC_URL` set it is the whole address; otherwise put it after the address Turtle is reached at. The new password is set through the link, never on the command line; setting it signs the person out everywhere and revokes their Tokens and connected apps. While password sign-in for Members is off, a Member gets no link: run `turtle allow-password-sign-in` first. |
 | `turtle allow-password-sign-in` | Turns password sign-in for Members back on. |
 | `turtle make-admin <email address>` | Makes the active Member with that address Workspace Admin. A Guest has to be made a Member first. |
 

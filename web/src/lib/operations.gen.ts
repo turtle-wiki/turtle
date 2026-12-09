@@ -1431,7 +1431,7 @@ export type Operations = {
     }
     output: null
   }
-  /** Sets a new password through a reset link, ends the Member's other sessions and signs them in. */
+  /** Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in. */
   reset_password: {
     input: {
       password: string

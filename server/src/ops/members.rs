@@ -64,7 +64,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add_from_client(
             "reset_password",
-            "Sets a new password through a reset link, ends the Member's other sessions and signs them in.",
+            "Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in.",
             reset_password,
         )
         .browser_only = true;
@@ -534,8 +534,11 @@ pub fn reset_password(core: &Core, _: &Principal, client: Client, input: NewPass
         "UPDATE members SET password_hash = ?1 WHERE id = ?2",
         rusqlite::params![password_hash, member.id],
     )?;
-    // Whoever is signed in with the old password is signed out.
+    // Whoever is signed in with the old password is signed out, and what
+    // they may have left behind to get back in, a Token or a connected app,
+    // stops working with it.
     transaction.execute("DELETE FROM sessions WHERE member_id = ?1", [&member.id])?;
+    super::tokens::revoke_tokens_of(&transaction, &member.id)?;
     let secret = start_session(core, &transaction, &member.id)?;
     transaction.commit()?;
     core.access_changed();
@@ -969,6 +972,73 @@ mod tests {
         assert_eq!(expired.kind(), "not_permitted");
     }
 
+    /// A Token `owner` makes by hand, as its value.
+    fn token_of(core: &Core, owner: &Principal) -> String {
+        use crate::ops::tokens::{create_token, NewToken};
+        let token = NewToken { name: "Backup script".into(), read_only: false, area_ids: None, expires_at: None, agent_id: None };
+        create_token(core, owner, token).unwrap().output.value
+    }
+
+    fn acts(core: &Core, token: &str) -> bool {
+        crate::ops::tokens::principal_for_token(core, token).unwrap().is_some()
+    }
+
+    #[test]
+    fn a_reset_link_that_cannot_be_used_revokes_no_token() {
+        let core = fresh();
+        let admin = member(&core, "Ada", true);
+        let ken = member(&core, "Ken", false);
+        let kens_token = token_of(&core, &ken);
+        let reset_link = || create_password_reset(&core, &admin, MemberId { id: "member-ken".into() }).unwrap().output;
+        let refused = |link: &SingleUseLink| {
+            let refused = reset_password(&core, &Principal::Anonymous, None, new_password(link)).unwrap_err();
+            assert_eq!(refused.message(), unusable_link().message());
+        };
+
+        refused(&made_up(RESET_PATH, 1));
+        refused(&invite_member(&core, &admin, Invite { email: "grace@example.org".into() }).unwrap().output);
+        let late = reset_link();
+        core.advance(PASSWORD_RESET_LIFETIME + 1);
+        refused(&late);
+        assert!(acts(&core, &kens_token));
+
+        let for_someone_deactivated = reset_link();
+        deactivate_member(&core, &admin, MemberId { id: "member-ken".into() }).unwrap();
+        refused(&for_someone_deactivated);
+        // Nothing reactivates a Member yet; done by hand, their Token is still theirs.
+        core.db().execute("UPDATE members SET deactivated_at = NULL WHERE id = 'member-ken'", []).unwrap();
+        assert!(acts(&core, &kens_token));
+    }
+
+    #[test]
+    fn a_used_reset_link_tried_again_revokes_no_token_made_since() {
+        let core = fresh();
+        let admin = member(&core, "Ada", true);
+        let ken = member(&core, "Ken", false);
+        let link = create_password_reset(&core, &admin, MemberId { id: "member-ken".into() }).unwrap().output;
+        reset_password(&core, &Principal::Anonymous, None, new_password(&link)).unwrap();
+        let made_since = token_of(&core, &ken);
+
+        reset_password(&core, &Principal::Anonymous, None, new_password(&link)).unwrap_err();
+
+        assert!(acts(&core, &made_since));
+    }
+
+    #[test]
+    fn a_reset_link_asked_for_by_mail_revokes_the_tokens_of_whoever_sets_the_password_and_nobody_elses() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let ken = member(&core, "Ken", false);
+        let gus = crate::ops::testing::guest(&core, "Gus");
+        let (kens_token, guss_token) = (token_of(&core, &ken), token_of(&core, &gus));
+
+        asks_for_reset(&core, "guest-gus@example.org").unwrap();
+        let sent = mailer.wait_for(1);
+        reset_password(&core, &Principal::Anonymous, None, new_password(&link_in(&sent[0]))).unwrap();
+
+        assert!(!acts(&core, &guss_token));
+        assert!(acts(&core, &kens_token));
+    }
+
     fn from(address: &str) -> Option<std::net::IpAddr> {
         Some(address.parse().unwrap())
     }
@@ -1211,6 +1281,42 @@ mod tests {
         // Someone who follows their browser is written to in English.
         assert_eq!(subject_to("member-mo@example.org"), "Set a new password for Turtle");
         assert_eq!(subject_to("member-lin@example.org"), "Neues Passwort für Turtle festlegen");
+    }
+
+    #[test]
+    fn a_password_reset_mail_says_that_tokens_and_connected_apps_stop_working() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let ada = member(&core, "Ada", true);
+        member(&core, "Ken", false);
+        let lin = member(&core, "Lin", false);
+        speaks(&core, &lin, InterfaceLanguage::De);
+
+        create_password_reset(&core, &ada, MemberId { id: "member-ken".into() }).unwrap();
+        create_password_reset(&core, &ada, MemberId { id: "member-lin".into() }).unwrap();
+
+        let sent = mailer.sent();
+        assert_eq!(
+            sent[0].body,
+            format!(
+                "A new password was requested for your account on Turtle.\n\n\
+                 Choose it here:\nhttps://turtle.example.org{}\n\n\
+                 The link works once, within 24 hours. \
+                 With the new password your Tokens and connected apps stop working and have to be created or connected again. \
+                 If you did not ask for it, ignore this mail: your password stays as it is.\n",
+                link_in(&sent[0]).address.unwrap()
+            )
+        );
+        assert_eq!(
+            sent[1].body,
+            format!(
+                "Für Ihr Konto auf Turtle wurde ein neues Passwort angefordert.\n\n\
+                 Hier wählen:\nhttps://turtle.example.org{}\n\n\
+                 Der Link funktioniert einmal, innerhalb von 24 Stunden. \
+                 Mit dem neuen Passwort funktionieren Ihre Tokens und verbundenen Apps nicht mehr und müssen neu erstellt oder verbunden werden. \
+                 Wenn Sie es nicht angefordert haben, diese E-Mail ignorieren: Ihr Passwort bleibt, wie es ist.\n",
+                link_in(&sent[1]).address.unwrap()
+            )
+        );
     }
 
     fn asks_for_reset(core: &Core, email: &str) -> Result<Reply<()>, OpError> {
