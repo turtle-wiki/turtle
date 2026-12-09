@@ -56,7 +56,18 @@
 
   /** A Grant changed, and with it perhaps the caller's Role here and which Areas they can read. */
   async function rolesChanged() {
-    await Promise.all([load(), navigation.refreshAreas()])
+    await Promise.all([reload(), navigation.refreshAreas()])
+  }
+
+  /** Loads the Area again after a change; a failure keeps the screen and says so. */
+  async function reload() {
+    try {
+      area = (await navigation.loadTree(id)).area
+    } catch (caught) {
+      // Access may have been lost in the meantime; that looks like any other missing Area.
+      if (caught instanceof OperationError && caught.kind === 'not_found') missing = true
+      else toast.error(t('common.tree_not_reloaded'))
+    }
   }
 
   $effect(() => {
