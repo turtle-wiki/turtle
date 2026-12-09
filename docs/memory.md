@@ -120,7 +120,7 @@ The download takes nothing a sample every 50 ms would see; the browser, which he
 
 ## Run of 2026-12-09: Release 0.8.0
 
-Before tagging 0.8.0, on another machine than the runs before: a Podman VM on an Apple M5 Pro, 4 cores, 6 GB memory, Linux 7.1 for aarch64; Rust 1.100, release build, glibc 2.36. Before: the latest number for each step in the runs above. After: 0.8.0 as prepared for its tag (b521eee), which holds all their changes.
+Before tagging 0.8.0, on another machine than the runs before: a Podman VM on an Apple M5 Pro, 4 cores, 6 GB memory, Linux 7.1 for aarch64; Rust 1.100, release build, glibc 2.36. Before: the latest number for each step in the runs above. After: 0.8.0 as prepared for its tag in #295, which holds all their changes.
 
 | Step | Before: peak | after the step | After: peak | after the step |
 | --- | ---: | ---: | ---: | ---: |
