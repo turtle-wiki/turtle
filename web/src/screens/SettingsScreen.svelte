@@ -75,7 +75,9 @@
   })
 
   $effect(() => {
+    // A page shown sets its own title; the list and a refused page have none of their own.
     if (page === null) document.title = t('document.title', { screen: t('settings.heading') })
+    else if (refused && shown) document.title = t('document.title', { screen: t(shown.name) })
   })
 </script>
 
