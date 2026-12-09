@@ -51,9 +51,12 @@
     '#for-developers': 'tokens-for-developers',
   }
 
-  // Once the parts are there, the one the address names is scrolled to.
+  // Once, when both lists have answered and nothing more comes in above it,
+  // the part the address names is scrolled to. Disconnecting or a new Token
+  // later leaves the page where the reader is.
+  const loaded = $derived((apps !== null || loadFailed) && (connecting !== null || connectingFailed))
   $effect(() => {
-    if (apps === null) return
+    if (!loaded) return
     const part = PARTS[location.hash]
     if (part) document.getElementById(part)?.scrollIntoView({ block: 'start' })
   })
