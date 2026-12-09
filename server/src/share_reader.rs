@@ -4,9 +4,10 @@
 //! Page's Markdown file, all as plain HTML that needs no account. Only the
 //! two copy entries of a Page's "Copy page" menu and the button that shows
 //! a typed password need a script, which the page loads from its own
-//! address. A password, if the link has one, is entered once per browser. Search engines are told to keep
-//! out of all of it, also in a Public Turtle. What the link shows is decided
-//! in `ops::share_links` and the read operations; this only writes it.
+//! address. A password, if the link has one, is entered once per browser.
+//! Search engines are told to keep out of all of it, also in a Public
+//! Turtle. What the link shows is decided in `ops::share_links` and the read
+//! operations; this only writes it.
 
 use crate::ops::public::{self, encoded, Addresses};
 use crate::ops::share_links::{self, Opened, SharedSite};
