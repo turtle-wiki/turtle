@@ -337,8 +337,10 @@ fn listening_host() -> anyhow::Result<IpAddr> {
 /// among them. Scripts run from Turtle's own files alone, so nothing
 /// written into a page runs, whether inline or from another site; no plugin
 /// loads, no `<base>` redirects the app's addresses, and no other page
-/// frames Turtle. Styles, images, fonts and connections are left open: the
-/// web app sets inline styles and shows the images a Page's Markdown names.
+/// frames Turtle. Everything else is left open, as there is no
+/// `default-src`: styles, images, fonts, connections, media and frames among
+/// them, as the web app sets inline styles and shows the images a Page's
+/// Markdown names.
 /// No `form-action`: a browser would hold the consent screen's way on to
 /// the connected app's address against it.
 const CONTENT_SECURITY_POLICY: &str = "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";

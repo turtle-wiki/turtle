@@ -134,7 +134,7 @@ Findings that someone could use against the latest Release are kept out of this 
 Each in its own pull request, referring to #258:
 
 - **Security headers on every response** (14.4.4, 14.4.6, 14.4.7): `nosniff`, a `Referrer-Policy` and refusing to be framed, beside the share reader's own stricter policy (#277).
-- **A Content Security Policy on every response** (14.4.3): `script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` wherever a route sets no policy of its own, so the web app, a Public Turtle's Pages and the consent screen run no script but Turtle's own files; the share reader and Attachments keep their stricter ones. The script that applies the chosen appearance before the first paint moved from `web/index.html` into a file for it. Styles, images, fonts and connections are not limited (#280).
+- **A Content Security Policy on every response** (14.4.3): `script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` wherever a route sets no policy of its own, so the web app, a Public Turtle's Pages and the consent screen run no script but Turtle's own files; the share reader and Attachments keep their stricter ones. The script that applies the chosen appearance before the first paint moved from `web/index.html` into a file for it. Nothing else is limited: with no `default-src`, styles, images, fonts, connections, media, frames shown inside Turtle and forms load from anywhere (#280).
 - **Passwords of at least 12 characters** (2.1.1, #278).
 - **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong (#276).
 
