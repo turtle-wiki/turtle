@@ -1,8 +1,8 @@
 //! The HTTP API: every operation of the catalogue under its own name, with
 //! JSON input and output (ADR-0005). It adds nothing of its own beyond
 //! turning cookies and Tokens into principals and errors into status codes,
-//! and taking a ZIP that is uploaded ahead of the import reading it
-//! (ADR-0014).
+//! taking a ZIP that is uploaded ahead of the import reading it (ADR-0014),
+//! and sending a file an operation made as a download.
 
 use crate::i18n;
 use crate::ops::accounts::InterfaceLanguage;
@@ -12,7 +12,7 @@ use axum::extract::rejection::StringRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use futures_util::StreamExt;
 use serde_json::{json, Value};
@@ -87,6 +87,7 @@ pub fn router(core: Arc<Core>, client_address_header: Option<HeaderName>) -> Rou
     router
         // The upload counts what arrives itself, against the import limit.
         .route("/api/uploads", post(upload).layer(DefaultBodyLimit::disable()))
+        .route("/api/downloads/{id}", get(download))
         .route("/api/{operation}", post(call))
         .layer(limit)
         .with_state(api)
@@ -174,6 +175,49 @@ async fn upload(State(api): State<Arc<Api>>, headers: HeaderMap, body: axum::bod
         Ok(Err(refused)) => error_response(refused),
         Err(error) => error_response(OpError::Internal(error.into())),
     }
+}
+
+/// Sends a file an operation made for its caller, such as an Export with
+/// `as_download`, a piece at a time from where it was written, and never
+/// whole in memory. Only to that caller, and once.
+async fn download(State(api): State<Arc<Api>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    let core = api.core.clone();
+    let taken = tokio::task::spawn_blocking(move || {
+        let principal = principal(&core, &headers);
+        let language = refusal_language(&core, principal.as_ref().ok(), &headers);
+        let taken = principal.and_then(|principal| ops::downloads::take(&core, &principal, &id).map_err(Refusal::Op));
+        (taken, language)
+    })
+    .await;
+    let taken = match taken {
+        Ok((Ok(taken), _)) => taken,
+        Ok((Err(refused), language)) => return refused.into_response_in(language),
+        Err(error) => return error_response_in(OpError::Internal(error.into()), InterfaceLanguage::En),
+    };
+    let pieces = futures_util::stream::unfold(tokio::fs::File::from_std(taken.file), |mut file| async move {
+        use tokio::io::AsyncReadExt;
+        let mut piece = vec![0; 64 * 1024];
+        match file.read(&mut piece).await {
+            Ok(0) => None,
+            Ok(read) => {
+                piece.truncate(read);
+                Some((Ok(axum::body::Bytes::from(piece)), file))
+            }
+            Err(error) => Some((Err(error), file)),
+        }
+    });
+    (
+        [
+            (header::CONTENT_TYPE, taken.content_type.to_string()),
+            (header::CONTENT_LENGTH, taken.bytes.to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename*=UTF-8''{}", crate::percent_encoded(&taken.file_name))),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            // It is sent once, to whoever made it.
+            (header::CACHE_CONTROL, "private, no-store".to_string()),
+        ],
+        axum::body::Body::from_stream(pieces),
+    )
+        .into_response()
 }
 
 async fn call_operation(

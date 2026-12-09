@@ -35,6 +35,8 @@ mod running;
 pub(super) mod uploads;
 
 pub use running::Imports;
+pub(crate) use record::new_id;
+pub(crate) use running::owner_of;
 pub use uploads::{forget_old as forget_old_uploads, receive as receive_upload, remove_left_behind as remove_uploads_left_behind, Uploads};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
@@ -807,7 +809,7 @@ mod tests {
             let page_id = crate::ops::tree::create_page(core, admin, entry.into()).unwrap().output.id;
             set_template(core, admin, TemplateMark { page_id, template }).unwrap();
         }
-        export(core, admin, ToExport { area_id, entry_id: None, comments: false }).unwrap().output.content
+        export(core, admin, ToExport { area_id, entry_id: None, comments: false, as_download: false }).unwrap().output.content.unwrap()
     }
 
     fn import_zip(core: &Core, by: &Principal, area_id: &str, zip: &str) -> Imported {
@@ -1144,7 +1146,7 @@ mod tests {
         );
         crate::ops::content::replace_page(&core, &grace, crate::ops::content::NewContent { page_id: runbook.clone(), markdown }).unwrap();
         crate::ops::tags::add_tag(&core, &grace, crate::ops::tags::PageTag { page_id: runbook, tag: "Ops".into() }).unwrap();
-        let exported = |area_id: &str| export(&core, &grace, ToExport { area_id: area_id.into(), entry_id: None, comments: false }).unwrap().output.content;
+        let exported = |area_id: &str| export(&core, &grace, ToExport { area_id: area_id.into(), entry_id: None, comments: false, as_download: false }).unwrap().output.content.unwrap();
         let copy = area(&core, &grace, "Copy");
 
         let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported(&original)) }).unwrap().output;
@@ -1167,7 +1169,7 @@ mod tests {
         let markdown = "# Meeting on :placeholder[Today's date]{fill=date}\n\n| By |\n| --- |\n| :placeholder[Your name]{fill=creator} |\n\nDue :placeholder[Later]{fill=tomorrow}\n";
         let entry = NewEntry { area_id: original.clone(), parent_id: None, title: "Meeting".into() };
         tree::create_page(&core, &grace, tree::NewPage::with_markdown(entry, Some(markdown.into()))).unwrap();
-        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None, comments: false }).unwrap().output.content;
+        let exported = export(&core, &grace, ToExport { area_id: original, entry_id: None, comments: false, as_download: false }).unwrap().output.content.unwrap();
         let copy = area(&core, &grace, "Copy");
 
         let imported = import(&core, &grace, ToImport { area_id: copy.clone(), parent_id: None, zip: ZipGiven::sent(exported) }).unwrap().output;

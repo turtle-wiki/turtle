@@ -180,7 +180,7 @@ pub(super) fn progress(core: &Core, principal: &Principal, import_id: &str) -> O
 /// Whose an import or an upload is: the Member or standalone Agent who
 /// started or sent it, whichever session or Token they use. Only they
 /// follow the import, or import the upload.
-pub(super) fn owner_of(principal: &Principal) -> Result<String, OpError> {
+pub(crate) fn owner_of(principal: &Principal) -> Result<String, OpError> {
     crate::ops::areas::signed_in(principal)?;
     Ok(match principal {
         Principal::Member { id, .. } => format!("member:{id}"),

@@ -254,15 +254,20 @@ async fn run() -> anyhow::Result<()> {
         }
     });
 
-    // An upload no import has read goes after an hour.
+    // An upload no import has read, and a download nobody fetched, go
+    // after an hour.
     let uploads = core.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(UPLOADS_INTERVAL);
         loop {
             tick.tick().await;
             let core = uploads.clone();
-            if let Err(error) = tokio::task::spawn_blocking(move || ops::import::forget_old_uploads(&core)).await {
-                eprintln!("removing old uploads panicked: {error}");
+            let forgotten = tokio::task::spawn_blocking(move || {
+                ops::import::forget_old_uploads(&core);
+                ops::downloads::forget_old(&core);
+            });
+            if let Err(error) = forgotten.await {
+                eprintln!("removing old uploads and downloads panicked: {error}");
             }
         }
     });

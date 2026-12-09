@@ -14,6 +14,7 @@ pub mod comments;
 mod comment_file;
 pub mod connections;
 pub mod content;
+pub mod downloads;
 pub mod export;
 pub mod fonts;
 #[cfg(test)]
@@ -116,6 +117,10 @@ pub struct Core {
     imports: import::Imports,
     /// The ZIPs uploaded for an import and not imported yet.
     uploads: Arc<import::Uploads>,
+    /// Where a file made for its caller to fetch, such as an Export, lies
+    /// until it is fetched.
+    downloads_dir: std::path::PathBuf,
+    downloads: downloads::Downloads,
     /// The core itself, once it is shared, for work that goes on after an
     /// operation has answered.
     me: OnceLock<Weak<Core>>,
@@ -146,6 +151,7 @@ impl Core {
     fn open_with_clock(db_path: &Path, clock: Clock) -> anyhow::Result<Core> {
         // An upload does not outlast Turtle stopping.
         import::remove_uploads_left_behind(&db_path.with_file_name("uploads"));
+        downloads::remove_left_behind(&db_path.with_file_name("downloads"));
         Core::with_search(db_path, clock, crate::search::Index::open(&db_path.with_file_name("search"))?)
     }
 
@@ -176,6 +182,8 @@ impl Core {
             attempts: attempts::Attempts::default(),
             imports: import::Imports::default(),
             uploads: Arc::default(),
+            downloads_dir: db_path.with_file_name("downloads"),
+            downloads: downloads::Downloads::default(),
             me: OnceLock::new(),
             clock,
             access: tokio::sync::watch::Sender::new(0),
@@ -426,6 +434,14 @@ impl Core {
     }
 
     /// The ZIPs uploaded for an import and not imported yet.
+    pub(crate) fn downloads_dir(&self) -> &Path {
+        &self.downloads_dir
+    }
+
+    pub(crate) fn downloads(&self) -> &downloads::Downloads {
+        &self.downloads
+    }
+
     pub(crate) fn uploads(&self) -> &import::Uploads {
         &self.uploads
     }

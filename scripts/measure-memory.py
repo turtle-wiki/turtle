@@ -9,7 +9,7 @@ the last run.
 
 Steps: idle after starting; a Confluence import of a space from
 scripts/make-confluence-space.py; a few searches; an Export of the Area as a
-ZIP; a PDF Export of a part of it and of all of it; restarting with the search
+ZIP, as a download as the browser gets it and in base64 as an Agent gets it; a PDF Export of a part of it and of all of it; restarting with the search
 index as it was, and restarting with it rebuilt. Many people editing at once
 is measured by scripts/load-test.sh instead.
 
@@ -92,7 +92,12 @@ def main():
             export = api.call("export", {"area_id": area})
             return f"{len(base64.b64decode(export['content'])) // (1024 * 1024)} MB ZIP"
 
-        rows.append(turtle.measure("Export of the Area as a ZIP", exporting))
+        def exporting_as_download():
+            export = api.call("export", {"area_id": area, "as_download": True})
+            return f"{api.fetched_bytes(export['download_url']) // (1024 * 1024)} MB ZIP"
+
+        rows.append(turtle.measure("Export of the Area as a ZIP, as a download", exporting_as_download))
+        rows.append(turtle.measure("Export of the Area as a ZIP, in base64", exporting))
         tree = api.call("get_tree", {"area_id": area})
         first = tree["entries"][0]
         sub = first["children"][0] if first.get("children") else first
@@ -243,6 +248,15 @@ class Api:
         if isinstance(answer, dict) and "error" in answer:
             raise RuntimeError(f"{path}: {answer['error'].get('message')}")
         return answer
+
+    def fetched_bytes(self, path):
+        """Fetches what `path` gives a piece at a time, as a browser saving it
+        would, and says how many bytes it was."""
+        with self.opener.open(self.base + path, timeout=3600) as response:
+            size = 0
+            while piece := response.read(1 << 20):
+                size += len(piece)
+            return size
 
     def call(self, operation, input):
         return self.post(f"/api/{operation}", json.dumps(input).encode(), "application/json")

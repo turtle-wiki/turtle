@@ -261,8 +261,12 @@ not one and for a Folder. */
 }
 
 export type Export = {
-  /** The ZIP, in base64. */
-  content: string
+  /** The ZIP, in base64; absent with `as_download`. */
+  content?: string | null
+  /** With `as_download`: where to fetch the ZIP, with a GET request as
+the same caller. It is sent once, and kept for an hour at most; each
+caller has one download at a time, so a newer Export takes its place. */
+  download_url?: string | null
   /** A name to save it under, after the Area or the top of the Subtree,
 such as "Engineering.zip". */
   file_name: string
@@ -2073,10 +2077,14 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
   export: {
     input: {
       area_id: string
+      /** Whether to make the ZIP a download instead of returning it in
+base64: the answer then gives `download_url` in place of `content`.
+A large ZIP in base64 takes Turtle several times its size in memory. */
+      as_download?: boolean
       /** Whether to include the Comments on the Pages: the Threads with their
 replies, who wrote them and when. An Export is often handed to
 others, and Comments are what a team said among itself, so they are
