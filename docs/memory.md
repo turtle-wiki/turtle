@@ -13,7 +13,7 @@ For a team of a few dozen people with a few thousand Pages, **1 GB of memory is 
 | holding 2,000 Pages after importing them | 40 to 100 MB |
 | with 100 people editing at once | 165 MB |
 | taking in an Attachment | 4 times the file on top, while it arrives |
-| making a ZIP Export | 2.5 times the ZIP on top, while it is made |
+| making a ZIP Export | nothing to speak of as a download, as the web app makes it; 2.5 times the ZIP on top in base64, as an Agent gets it |
 | making a PDF Export | 1.5 MB for each Page in the PDF on top, while it is made, and 0.5 to 0.7 MB for each Page of the largest PDF so far afterwards |
 
 Turtle holds no cache that grows with the number of Pages: an open Page is let go of once nobody edits it and it is saved, and the search index lives on disk. What it holds beyond the table is what a large Export or import took at its peak and the allocator kept.
@@ -22,7 +22,7 @@ Turtle holds no cache that grows with the number of Pages: an open Page is let g
 
 On Linux, with a release build:
 
-1. **One step after another**: `scripts/measure-memory.py` starts a Turtle of its own on a fresh data directory and samples its resident memory (`VmRSS` in `/proc/<pid>/status`) every 50 ms while it imports a Confluence space from `scripts/make-confluence-space.py` (2,000 Pages, 300 Attachments of 250 KB, a 75 MB ZIP), searches, exports the Area as a ZIP, exports a Subtree and the whole Area as PDFs, restarts, and restarts with the search index removed, so it is rebuilt. It prints the tables below. `--binary` measures another build, such as one for musl.
+1. **One step after another**: `scripts/measure-memory.py` starts a Turtle of its own on a fresh data directory and samples its resident memory (`VmRSS` in `/proc/<pid>/status`) every 50 ms while it imports a Confluence space from `scripts/make-confluence-space.py` (2,000 Pages, 300 Attachments of 250 KB, a 75 MB ZIP), searches, exports the Area as a ZIP as a download and in base64, exports a Subtree and the whole Area as PDFs, restarts, and restarts with the search index removed, so it is rebuilt. It prints the tables below. `--binary` measures another build, such as one for musl.
 2. **Many people editing, and over time**: `scripts/load-test.sh` (`docs/load-test.md`), with `TURTLE_LOAD_SECONDS=900` or longer for a soak. Beside it, sample the server's memory, open files and threads every 15 s:
 
    ```bash
@@ -78,7 +78,7 @@ The growth was not the Pages: with the allocator limited to two pools, the same 
 
 1. **The allocator's memory pools.** glibc keeps up to eight pools per core, one for each thread that finds the others busy, and holds on to what was freed in each. Turtle runs a thread per core for connections and up to hundreds for operations, so under editing load it held three times what it used. Fixed (below).
 2. **PDF Export.** Typesetting takes about 1.5 MB for each Page, in proportion: 835 MB for 500 Pages, 1.5 GB for 1,000, 3 GB for 2,000. The table of contents is about a quarter of it (633 MB without one for 500 Pages). Afterwards Typst's memoization (comemo) keeps the capacity of its caches, 0.5 to 0.7 MB for each Page of the largest PDF so far: `malloc_stats` shows 339 MB still in use after a PDF of 500 Pages. On a 1 GB machine an Export of more than about 400 Pages can get Turtle killed. Its own issue: #282.
-3. **ZIP Export.** The ZIP is built in memory, encoded in base64 into the answer, and serialized once more: about 2.5 times the ZIP at the peak. Its own issue: #283.
+3. **ZIP Export.** The ZIP is built in memory, encoded in base64 into the answer, and serialized once more: about 2.5 times the ZIP at the peak. Fixed in #283 for the web app (below); in base64, as an Agent gets it, it is as it was.
 4. **Rebuilding the search index** read every Page's text into memory before indexing any of it: 150 MB for 10,000 short Pages, more for long ones. Fixed (below).
 
 Smaller, and left as they are: an Attachment is sent in base64 inside JSON and decoded whole, so taking in the largest one (25 MB by default) takes about 90 MB for a moment; an import's ZIP sent in base64 is held whole the same way, which is why larger ones are uploaded to a file first (ADR-0014). An open Page holds its document and up to 1,024 frames for its connections, and is let go of once nobody edits it.
@@ -88,3 +88,15 @@ Smaller, and left as they are: an Attachment is sent in base64 inside JSON and d
 - **glibc keeps two memory pools**, not eight per core (`server/src/memory.rs`): under editing load Turtle holds 165 MB instead of 543 MB, as fast as before. `MALLOC_ARENA_MAX` set by whoever runs Turtle takes precedence.
 - **The search index is rebuilt 100 Pages at a time**, each batch read from the database, indexed and dropped, in one commit as before. A rebuild of 10,000 Pages peaks at 61 MB instead of 150 MB, and the database is free for operations between batches.
 - **After typesetting a PDF, Turtle gives freed memory back** to the operating system (`malloc_trim`, glibc only), and **typesets one PDF at a time**, so two Exports at once need as much as the larger, not both. What stays after a 2,000-Page PDF went from 3.26 GB to 1.5 GB.
+
+### Fixed in #283
+
+**A ZIP Export is made as a download** (ADR-0019): with `as_download`, `export` writes the ZIP to a file in `downloads/` as it is made, one Page and one Attachment at a time, and `GET /api/downloads/{id}` sends it a piece at a time. The web app always asks for one and lets the browser save it. Run of 2026-12-09, on the machine of the run of 2026-12-08, glibc, with the changes of #231:
+
+| Step | Peak | after the step |
+| --- | ---: | ---: |
+| 20 searches, before either Export | 96 MB | 96 MB |
+| Export of the Area as a ZIP (75 MB), as a download | 96 MB | 96 MB |
+| the same Export in base64 | 273 MB | 100 MB |
+
+The download takes nothing a sample every 50 ms would see; the browser, which held the base64, the ZIP and the file it saved besides, now holds none of it.

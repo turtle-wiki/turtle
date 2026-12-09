@@ -81,7 +81,7 @@ pub struct Undone {
 }
 
 /// A new import's ID.
-pub(super) fn new_id() -> Result<String, OpError> {
+pub(crate) fn new_id() -> Result<String, OpError> {
     crate::ops::accounts::random_hex(16)
 }
 

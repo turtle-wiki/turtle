@@ -189,6 +189,7 @@
   "error.there_no_such_agent": "There is no such Agent.",
   "error.there_no_such_area": "There is no such Area.",
   "error.there_no_such_attachment": "There is no such Attachment.",
+  "error.there_no_such_download": "There is no such download. A download is sent once, gives way to a newer one of yours and is kept for an hour at most. Export again.",
   "error.there_no_such_folder": "There is no such Folder.",
   "error.there_no_such_font": "There is no such font.",
   "error.there_no_such_grant_area": "There is no such Grant on this Area.",

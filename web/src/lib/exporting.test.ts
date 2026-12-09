@@ -9,18 +9,14 @@ vi.mock('svelte-sonner', () => ({ toast }))
 
 beforeEach(() => vi.clearAllMocks())
 
-test('an export is saved as a ZIP under the name Turtle gives it', async () => {
-  // "PK" and two more bytes, as a ZIP starts, in base64.
-  call.mockResolvedValue({ file_name: 'Runbook.zip', content: 'UEsDBA==' })
-  const save = vi.fn()
+test('an export is asked for as a download, which the browser fetches under the name Turtle gives it', async () => {
+  call.mockResolvedValue({ file_name: 'Runbook.zip', download_url: '/api/downloads/d1' })
+  const fetchFile = vi.fn()
 
-  await exportToFile({ area_id: 'a1', entry_id: 'p1' }, 'Runbook', save)
+  await exportToFile({ area_id: 'a1', entry_id: 'p1' }, 'Runbook', fetchFile)
 
-  expect(call).toHaveBeenCalledWith('export', { area_id: 'a1', entry_id: 'p1' })
-  const [name, file] = save.mock.calls[0] as [string, Blob]
-  expect(name).toBe('Runbook.zip')
-  expect(file.type).toBe('application/zip')
-  expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([0x50, 0x4b, 0x03, 0x04])
+  expect(call).toHaveBeenCalledWith('export', { area_id: 'a1', entry_id: 'p1', as_download: true })
+  expect(fetchFile).toHaveBeenCalledWith('Runbook.zip', '/api/downloads/d1')
 })
 
 test('when the export fails, nothing is saved and a toast says why', async () => {

@@ -17,7 +17,7 @@ One operation layer is the only place that decides who may do what ([ADR-0005](a
 
 - `Catalogue::call_from` (`server/src/ops/mod.rs:640-659`) refuses browser-only operations to any Token and changing operations to a read-only Token. An operation counts as changing unless it says otherwise (`ops/mod.rs:693`).
 - `permissions::role_on` (`server/src/ops/permissions.rs:120-206`) gives the caller's Role on a node. A node that is missing, in the Trash, or not granted gives no Role, and the caller is told it is not found.
-- A route that is not an operation, such as `GET /api/attachments/{id}`, `POST /api/uploads` and `/ws/{page}`, calls the same functions in `ops` (`server/src/main.rs:369-458`, `ops/import/uploads.rs:67-69`).
+- A route that is not an operation, such as `GET /api/attachments/{id}`, `POST /api/uploads`, `GET /api/downloads/{id}` and `/ws/{page}`, calls the same functions in `ops` (`server/src/main.rs:369-458`, `ops/import/uploads.rs:67-69`, `ops/downloads.rs`).
 
 ## Attackers and what keeps them out
 
@@ -107,6 +107,7 @@ Attachments live beside the database ([ADR-0009](adr/0009-attachment-files-live-
 - **Paths.** A name in a ZIP never becomes a path on disk: it is only a key and a title. Files are stored under the SHA-256 of their content or a random ID, written to a temporary file and renamed (`attachments.rs:321-331`, `uploads.rs:77-78`). Attachment names are cut to their last part and stripped of control characters (`attachments.rs:354-363`), and names in an export are made safe (`export.rs:363-390`).
 - **XML.** The Confluence export is read with `quick-xml`, which reads no DTD and fetches no external entity; an unknown entity stays text (`confluence/dom.rs:79-88`).
 - **Serving.** Only PNG, JPEG, GIF and WebP are shown in the browser; every other type, SVG and HTML included, is a download. Every Attachment is sent with `nosniff`, `Content-Security-Policy: sandbox`, `Cache-Control: private` and an RFC 8187 file name (`attachments.rs:366-381`, `main.rs:436-458`, `share_reader.rs:291-311`).
+- **Downloads.** A ZIP Export asked for as a download is written to a file in `downloads/` under a random ID, and belongs to whoever asked for it: to anyone else it answers as not found. It is sent once, gives way to the same person's next one and is removed after an hour unfetched, and `downloads/` is emptied at each start. It is sent as an attachment with `nosniff` and `Cache-Control: private, no-store` (`ops/downloads.rs`, `http_api.rs`).
 - **Profile pictures** are held to 10 MB and 12,000 pixels a side and re-encoded as a 256-pixel PNG, so nothing uploaded is sent back as it came (`profiles.rs:288-301, 373-403`).
 - **PDF Export.** Typst sees only files in memory and reads nothing from disk or the network ([ADR-0012](adr/0012-pdfs-are-typeset-with-embedded-typst.md), `pdf/mod.rs:465-488`). Page content reaches it as JSON data, never as Typst markup, and only `https`, `http` and `mailto` links are kept (`pdf/mod.rs:384-391`, `pdf_export.rs:403-408`). Only images the caller can read are embedded (`pdf_export.rs:187-197`).
 - **No fetching.** Neither an import nor the PDF Export fetches anything over the network; the server makes outbound requests only to the operator's Identity Provider (`oidc.rs`).

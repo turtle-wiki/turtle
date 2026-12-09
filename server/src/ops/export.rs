@@ -18,7 +18,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "export",
-            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
+            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
             export,
         )
         .changes = false;
@@ -36,6 +36,11 @@ pub struct ToExport {
     /// left out when this is.
     #[serde(default)]
     pub comments: bool,
+    /// Whether to make the ZIP a download instead of returning it in
+    /// base64: the answer then gives `download_url` in place of `content`.
+    /// A large ZIP in base64 takes Turtle several times its size in memory.
+    #[serde(default)]
+    pub as_download: bool,
 }
 
 /// A ZIP of Markdown files.
@@ -44,8 +49,14 @@ pub struct Export {
     /// A name to save it under, after the Area or the top of the Subtree,
     /// such as "Engineering.zip".
     pub file_name: String,
-    /// The ZIP, in base64.
-    pub content: String,
+    /// The ZIP, in base64; absent with `as_download`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// With `as_download`: where to fetch the ZIP, with a GET request as
+    /// the same caller. It is sent once, and kept for an hour at most; each
+    /// caller has one download at a time, so a newer Export takes its place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_url: Option<String>,
 }
 
 pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<Export> {
@@ -60,12 +71,30 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
         (name, placed)
     };
     let addresses = Addresses::of(&placed);
+    let file_name = format!("{}.zip", file_name_of(&name));
+    if input.as_download {
+        let mut download = super::downloads::make(core, principal)?;
+        write_zip(core, principal, &placed, &addresses, download.file())?;
+        let download_url = download.keep(core, file_name.clone(), "application/zip")?;
+        return Ok(Export { file_name, content: None, download_url: Some(download_url) }.into());
+    }
+    let zip = write_zip(core, principal, &placed, &addresses, std::io::Cursor::new(Vec::new()))?.into_inner();
+    Ok(Export { file_name, content: Some(base64::engine::general_purpose::STANDARD.encode(zip)), download_url: None }.into())
+}
 
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+/// Writes the ZIP of what is placed to `to`, and hands `to` back.
+fn write_zip<W: Write + std::io::Seek>(
+    core: &Core,
+    principal: &Principal,
+    placed: &[Placed],
+    addresses: &Addresses,
+    to: W,
+) -> Result<W, OpError> {
+    let mut zip = zip::ZipWriter::new(to);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    for entry in &placed {
+    for entry in placed {
         zip.start_file(entry.file(), options).context("adding a file")?;
-        zip.write_all(entry_file(core, principal, entry, &addresses)?.as_bytes()).context("writing a file")?;
+        zip.write_all(entry_file(core, principal, entry, addresses)?.as_bytes()).context("writing a file")?;
         if entry.has_directory {
             zip.add_directory(entry.directory(), options).context("adding a directory")?;
         }
@@ -89,7 +118,7 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
             // Seen from the Page's directory, where the file is.
             let mut from = entry.within.clone();
             from.push(entry.name.clone());
-            let point = |blocks: &mut [Block]| point_into_export(blocks, &from, &addresses);
+            let point = |blocks: &mut [Block]| point_into_export(blocks, &from, addresses);
             // None when its last Thread went since the tree was read.
             if let Some(comments) = comment_file::exported(core, principal, &entry.id, &point)? {
                 zip.start_file(format!("{}{}", entry.directory(), comment_file::FILE_NAME), options).context("adding a file")?;
@@ -97,12 +126,7 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
             }
         }
     }
-    let zip = zip.finish().context("finishing the ZIP")?.into_inner();
-    Ok(Export {
-        file_name: format!("{}.zip", file_name_of(&name)),
-        content: base64::engine::general_purpose::STANDARD.encode(zip),
-    }
-    .into())
+    Ok(zip.finish().context("finishing the ZIP")?)
 }
 
 /// What an Export of the Area, or of the Subtree of `entry_id` in it, holds:
@@ -452,7 +476,10 @@ mod tests {
     /// What the ZIP holds: each file's path with its text, and each
     /// directory's path, ending in `/`, with nothing.
     fn unzip(export: &Export) -> BTreeMap<String, String> {
-        let bytes = base64::engine::general_purpose::STANDARD.decode(&export.content).unwrap();
+        files_of(base64::engine::general_purpose::STANDARD.decode(export.content.as_ref().unwrap()).unwrap())
+    }
+
+    fn files_of(bytes: Vec<u8>) -> BTreeMap<String, String> {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
         let mut files = BTreeMap::new();
         for index in 0..archive.len() {
@@ -465,7 +492,64 @@ mod tests {
     }
 
     fn export_area(core: &Core, reader: &Principal, area_id: &str) -> BTreeMap<String, String> {
-        unzip(&export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments: false }).unwrap().output)
+        unzip(&export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments: false, as_download: false }).unwrap().output)
+    }
+
+    fn as_download(core: &Core, reader: &Principal, area_id: &str) -> Export {
+        export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments: false, as_download: true }).unwrap().output
+    }
+
+    /// The ID of the download at `url`, as `GET /api/downloads/{id}` takes it.
+    fn download_id(url: &str) -> &str {
+        url.strip_prefix("/api/downloads/").expect("a download's address")
+    }
+
+    fn fetched(core: &Core, by: &Principal, url: &str) -> Result<Vec<u8>, String> {
+        let mut taken = super::super::downloads::take(core, by, download_id(url)).map_err(|refused| refused.message().to_string())?;
+        let mut bytes = Vec::new();
+        taken.file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(taken.bytes, bytes.len() as u64);
+        assert_eq!((taken.file_name.as_str(), taken.content_type), ("Engineering.zip", "application/zip"));
+        Ok(bytes)
+    }
+
+    const NO_DOWNLOAD: &str =
+        "There is no such download. A download is sent once, gives way to a newer one of yours and is kept for an hour at most. Export again.";
+
+    #[test]
+    fn an_export_as_a_download_holds_what_one_in_base64_holds_and_is_fetched_once_by_whoever_made_it() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let area_id = area(&core, &grace, "Engineering");
+        give_role(&core, &area_id, &ken, Role::Read);
+        page(&core, &grace, &area_id, None, "Runbook", "Restart the *server*.");
+
+        let download = as_download(&core, &grace, &area_id);
+
+        assert_eq!(download.file_name, "Engineering.zip");
+        assert_eq!(download.content, None);
+        let url = download.download_url.unwrap();
+        assert_eq!(fetched(&core, &ken, &url), Err(NO_DOWNLOAD.to_string()), "someone else's download");
+        assert_eq!(files_of(fetched(&core, &grace, &url).unwrap()), export_area(&core, &grace, &area_id));
+        assert_eq!(fetched(&core, &grace, &url), Err(NO_DOWNLOAD.to_string()), "a download fetched before");
+    }
+
+    #[test]
+    fn a_download_gives_way_to_a_newer_one_and_is_kept_for_an_hour_at_most() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+
+        let first = as_download(&core, &grace, &area_id).download_url.unwrap();
+        let second = as_download(&core, &grace, &area_id).download_url.unwrap();
+        assert_eq!(fetched(&core, &grace, &first), Err(NO_DOWNLOAD.to_string()));
+        assert!(fetched(&core, &grace, &second).is_ok());
+
+        let third = as_download(&core, &grace, &area_id).download_url.unwrap();
+        core.advance(60 * 60);
+        assert_eq!(fetched(&core, &grace, &third), Err(NO_DOWNLOAD.to_string()));
+        assert_eq!(std::fs::read_dir(core.downloads_dir()).unwrap().count(), 0, "files left behind");
     }
 
     #[test]
@@ -681,7 +765,7 @@ mod tests {
         let markdown = format!("See [](turtle:{overview}), [](turtle:{salaries}) and [](turtle:{deploy}).");
         write(&core, &grace, &runbook, &markdown);
 
-        let exported = export(&core, &grace, ToExport { area_id: area_id.clone(), entry_id: Some(runbook), comments: false }).unwrap().output;
+        let exported = export(&core, &grace, ToExport { area_id: area_id.clone(), entry_id: Some(runbook), comments: false, as_download: false }).unwrap().output;
         let files = unzip(&exported);
 
         assert_eq!(exported.file_name, "Runbook.zip");
@@ -717,8 +801,8 @@ mod tests {
 
         assert_eq!(files.keys().collect::<Vec<_>>(), ["Runbook.md", "Runbook/", "Runbook/Rotation.md"]);
         assert!(files["Runbook.md"].ends_with(&format!("\nKeep [No access](turtle:{secrets}) safe.\n")));
-        let hidden = export(&core, &ken, ToExport { area_id: area_id.clone(), entry_id: Some(secrets), comments: false }).unwrap_err();
-        let made_up = export(&core, &ken, ToExport { area_id, entry_id: Some("made-up".into()), comments: false }).unwrap_err();
+        let hidden = export(&core, &ken, ToExport { area_id: area_id.clone(), entry_id: Some(secrets), comments: false, as_download: false }).unwrap_err();
+        let made_up = export(&core, &ken, ToExport { area_id, entry_id: Some("made-up".into()), comments: false, as_download: false }).unwrap_err();
         assert_eq!((hidden.kind(), hidden.message()), (made_up.kind(), made_up.message()));
         assert_eq!(hidden.kind(), "not_found");
     }

@@ -189,6 +189,7 @@
   "error.there_no_such_agent": "Diesen Agenten gibt es nicht.",
   "error.there_no_such_area": "Diesen Bereich gibt es nicht.",
   "error.there_no_such_attachment": "Diesen Anhang gibt es nicht.",
+  "error.there_no_such_download": "Diesen Download gibt es nicht. Ein Download wird einmal gesendet, weicht einem neueren von Ihnen und wird höchstens eine Stunde aufbewahrt. Erneut exportieren.",
   "error.there_no_such_folder": "Diesen Ordner gibt es nicht.",
   "error.there_no_such_font": "Diese Schrift gibt es nicht.",
   "error.there_no_such_grant_area": "Dieses Zugriffsrecht gibt es auf diesem Bereich nicht.",

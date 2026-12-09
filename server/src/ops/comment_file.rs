@@ -430,7 +430,7 @@ mod tests {
     }
 
     fn exported(core: &Core, reader: &Principal, area_id: &str, comments: bool) -> String {
-        export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments }).unwrap().output.content
+        export(core, reader, ToExport { area_id: area_id.into(), entry_id: None, comments, as_download: false }).unwrap().output.content.unwrap()
     }
 
     /// The files of a ZIP in base64, by path, each with its text; a directory with none.
