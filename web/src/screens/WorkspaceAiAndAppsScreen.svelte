@@ -101,7 +101,7 @@
   <section class="section stack">
     <h2 class="section-title">{t('workspace_ai_and_apps.connecting_heading')}</h2>
     {#if connectingFailed}
-      <p class="error" role="alert">{t('connect_ai_screen.load_failed')}</p>
+      <p class="error" role="alert">{t('workspace_ai_and_apps.connecting_load_failed')}</p>
     {:else if connecting?.turned_off}
       <p class="muted">{t('connect_ai_screen.off_text')}</p>
       <div class="controls">

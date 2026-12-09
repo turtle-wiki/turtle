@@ -1017,5 +1017,6 @@
   "waiting_threads.not_loaded": "The Threads waiting for you could not be loaded.",
   "workspace_ai_and_apps.agents_where": "Agents are not listed here; they and their Tokens are under {link}.",
   "workspace_ai_and_apps.connecting_heading": "Connecting AI",
+  "workspace_ai_and_apps.connecting_load_failed": "Whether connecting AI is on could not be loaded. Reload the page to try again.",
   "workspace_ai_and_apps.lede": "Whether people may connect AI clients such as Claude to Turtle, and what acts as each Member."
 }

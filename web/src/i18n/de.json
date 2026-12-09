@@ -1017,5 +1017,6 @@
   "waiting_threads.not_loaded": "Die Unterhaltungen, die auf Sie warten, konnten nicht geladen werden.",
   "workspace_ai_and_apps.agents_where": "Agenten stehen nicht hier; sie und ihre Tokens finden sich unter {link}.",
   "workspace_ai_and_apps.connecting_heading": "Verbinden von KI",
+  "workspace_ai_and_apps.connecting_load_failed": "Ob das Verbinden von KI eingeschaltet ist, konnte nicht geladen werden. Seite neu laden, um es erneut zu versuchen.",
   "workspace_ai_and_apps.lede": "Ob KI-Clients wie Claude mit Turtle verbunden werden dürfen, und was im Namen der einzelnen Mitglieder handelt."
 }
