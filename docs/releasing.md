@@ -22,6 +22,20 @@ The number comes from one place, `version` in `server/Cargo.toml`. Turtle shows 
    - that a downloaded archive passes `sha256sum -c SHA256SUMS --ignore-missing` and its binary prints `turtle X.Y.Z` with `--version`
    - the image `ghcr.io/turtle-wiki/turtle:X.Y.Z`, built by the Image workflow
 
+8. Add the fixture of this Release for the update test, and merge it through a pull request:
+
+   ```bash
+   scripts/make-update-fixture.sh vX.Y.Z
+   ```
+
+   It builds the server from the tag, fills a fresh data directory through the operations and keeps it in `server/tests/fixtures/updates/vX.Y.Z`. Add a line for it to the table in the `README.md` there.
+
+## Updates are tested on real data directories
+
+`server/tests/updates.rs` starts the current build on a copy of the data directory of every Release from 0.6.0 on, kept in `server/tests/fixtures/updates`, and checks that the Pages, Versions, Attachments, Tags, Grants, Tokens, Comments and the Trash in it are still there, that Search finds a Page and that a Page can be edited. It runs with the server's tests, so `scripts/check.sh` and CI run it. Do not tag a Release while it fails on `main`: that Release would not update someone's Turtle.
+
+The same test fails once a Release that is out has no fixture, which is noticed at the latest when the version is bumped for the next one.
+
 `.github/workflows/release.yml` stops before building anything when the tag does not match the version in `server/Cargo.toml` and `web/package.json`, or when `docs/releases/vX.Y.Z.md` is missing. `scripts/check-release-tag.sh vX.Y.Z` runs the same check locally.
 
 ## The binaries

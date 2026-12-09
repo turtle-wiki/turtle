@@ -180,8 +180,18 @@ impl TestServer {
         String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
+    /// Starts a server on a data directory that already holds something,
+    /// such as a copy of one an earlier Release wrote.
+    pub async fn start_on(data_dir: TempDir) -> TestServer {
+        TestServer::start_in(data_dir, None, Settings::default()).await
+    }
+
     async fn start_with(saves: Option<Arc<Mutex<Vec<Save>>>>, settings: Settings) -> TestServer {
         let data_dir = tempfile::tempdir().expect("creating a temporary data directory");
+        TestServer::start_in(data_dir, saves, settings).await
+    }
+
+    async fn start_in(data_dir: TempDir, saves: Option<Arc<Mutex<Vec<Save>>>>, settings: Settings) -> TestServer {
         let logged = Arc::new(Mutex::new(Vec::new()));
         let (process, addr) = launch(data_dir.path(), saves.clone(), &settings, logged.clone()).await;
         TestServer {
@@ -275,12 +285,17 @@ impl TestServer {
 
     /// Signs the Member from `sign_up` in once more, in a session of its own.
     pub async fn sign_in(&self) -> Member {
+        self.sign_in_as(EMAIL, PASSWORD).await
+    }
+
+    /// Signs in someone the data directory already knows, with their password.
+    pub async fn sign_in_as(&self, email: &str, password: &str) -> Member {
         let response = http::request(
             self.addr,
             "POST",
             "/api/sign_in",
             &[("Content-Type", "application/json")],
-            &serde_json::json!({ "email": EMAIL, "password": PASSWORD }).to_string(),
+            &serde_json::json!({ "email": email, "password": password }).to_string(),
         )
         .await;
         assert_eq!(response.status, 200, "signing in: {}", response.body);
