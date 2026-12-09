@@ -152,6 +152,11 @@ fn fill(data_dir: &Path, db_path: &Path, target: &Path, after_database: &mut dyn
             Err(error) if error.kind() != ErrorKind::NotFound => return Err(cannot_write(&error)),
             _ => {}
         }
+        // Files are stored by their content, so one found gone in the try
+        // before may have been written again and removed again since:
+        // only one that is still gone now, before this copy of the
+        // database is made, can have been lost by the data directory.
+        missing_before.retain(|(directory, hash)| !data_dir.join(directory).join(hash).exists());
         store::write_copy(db_path, &partial).map_err(|error| cannot_write(&format!("{error:#}")))?;
         let named = named_in(&partial).map_err(|error| cannot_write(&error))?;
         after_database();
