@@ -41,6 +41,7 @@
   "error.default_pdf_style_make_another_one": "This is the default PDF Style. Make another one the default first.",
   "error.demo_has_no_share_links": "A Demo has no Share Links.",
   "error.demo_members_sign_in_not_changed_from_server": "This Turtle is a Demo, so its Members and how they sign in are not changed from the server.",
+  "error.demo_passwords_not_changed": "This Turtle is a Demo, so its passwords are not changed.",
   "error.do_not_sign_in_password_here": "You do not sign in with a password here, so there is none to change.",
   "error.editor_state_could_not_read_reload": "The editor state could not be read. Reload the page and try again.",
   "error.email_address_belongs_guest_make_them": "This email address belongs to a Guest. Make them a Member instead.",

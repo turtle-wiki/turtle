@@ -41,6 +41,7 @@
   "error.default_pdf_style_make_another_one": "Dies ist der Standard-PDF-Stil. Zuerst einen anderen zum Standard machen.",
   "error.demo_has_no_share_links": "Eine Demo hat keine Freigabelinks.",
   "error.demo_members_sign_in_not_changed_from_server": "Dieses Turtle ist eine Demo, darum werden seine Mitglieder und wie sie sich anmelden nicht vom Server aus geändert.",
+  "error.demo_passwords_not_changed": "Dieses Turtle ist eine Demo, darum werden seine Passwörter nicht geändert.",
   "error.do_not_sign_in_password_here": "Sie melden sich hier nicht mit einem Passwort an, es gibt also keines zu ändern.",
   "error.editor_state_could_not_read_reload": "Der Zustand des Editors konnte nicht gelesen werden. Seite neu laden und erneut versuchen.",
   "error.email_address_belongs_guest_make_them": "Diese E-Mail-Adresse gehört einem Gast. Ihn stattdessen zum Mitglied machen.",

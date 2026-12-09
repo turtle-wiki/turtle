@@ -245,7 +245,8 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         _ => None,
     };
     let password_sign_in = match principal {
-        Principal::Member { id, .. } => Some(own_password(core, &db, id)?.is_some()),
+        // A Demo's password is changed by nobody but its hosting.
+        Principal::Member { id, .. } => Some(core.demo().is_none() && own_password(core, &db, id)?.is_some()),
         _ => None,
     };
     Ok(Session {
@@ -398,6 +399,11 @@ pub fn sign_in(core: &Core, _: &Principal, client: Client, input: Credentials) -
 
 pub fn change_password(core: &Core, principal: &Principal, client: Client, input: PasswordChange) -> OpResult<()> {
     let id = super::areas::signed_in_member(principal, "An Agent has no password to change.")?;
+    // Everyone signs in to a Demo with the password it shows; changing it
+    // would lock every other visitor out until the hosting resets it.
+    if core.demo().is_some() {
+        return Err(OpError::NotPermitted("This Turtle is a Demo, so its passwords are not changed.".into()));
+    }
     check_password(&input.new_password)?;
     let db = core.db();
     let email: String = db.query_row("SELECT email FROM members WHERE id = ?1", [id], |row| row.get(0))?;
@@ -1315,5 +1321,16 @@ mod tests {
 
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert!(mailer.sent().is_empty());
+    }
+
+    #[test]
+    fn nobody_changes_a_password_on_a_demo() {
+        let core = demo_of("ada@example.org", None);
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.password_sign_in, Some(false));
+        let refused = change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).is_ok());
     }
 }
