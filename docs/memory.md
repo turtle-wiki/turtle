@@ -4,7 +4,7 @@ How much memory Turtle holds, where it goes, and how to measure it again. Measur
 
 ## What a small installation needs
 
-For a team of a few dozen people with a few thousand Pages, **1 GB of memory is enough**, with one exception: a PDF Export of more than about 400 Pages at once, which can take more than that.
+For a team of a few dozen people with a few thousand Pages, **1 GB of memory is enough**, with one exception: a PDF Export of more than about 400 Pages at once takes more than that. Turtle typesets each PDF in a process of its own, so such an Export is refused with a message saying to export a part of the Area, and Turtle carries on.
 
 | Turtle is | It holds about |
 | --- | --- |
@@ -14,7 +14,7 @@ For a team of a few dozen people with a few thousand Pages, **1 GB of memory is 
 | with 100 people editing at once | 165 MB |
 | taking in an Attachment | 4 times the file on top, while it arrives |
 | making a ZIP Export | 2.5 times the ZIP on top, while it is made |
-| making a PDF Export | 1.5 MB for each Page in the PDF on top, while it is made, and 0.5 to 0.7 MB for each Page of the largest PDF so far afterwards |
+| making a PDF Export | 1.5 MB for each Page in the PDF on top, in the process typesetting it, all of which goes back when it ends |
 
 Turtle holds no cache that grows with the number of Pages: an open Page is let go of once nobody edits it and it is saved, and the search index lives on disk. What it holds beyond the table is what a large Export or import took at its peak and the allocator kept.
 
@@ -22,7 +22,7 @@ Turtle holds no cache that grows with the number of Pages: an open Page is let g
 
 On Linux, with a release build:
 
-1. **One step after another**: `scripts/measure-memory.py` starts a Turtle of its own on a fresh data directory and samples its resident memory (`VmRSS` in `/proc/<pid>/status`) every 50 ms while it imports a Confluence space from `scripts/make-confluence-space.py` (2,000 Pages, 300 Attachments of 250 KB, a 75 MB ZIP), searches, exports the Area as a ZIP, exports a Subtree and the whole Area as PDFs, restarts, and restarts with the search index removed, so it is rebuilt. It prints the tables below. `--binary` measures another build, such as one for musl.
+1. **One step after another**: `scripts/measure-memory.py` starts a Turtle of its own on a fresh data directory and samples the resident memory (`VmRSS` in `/proc/<pid>/status`) of Turtle and the processes it started every 50 ms while it imports a Confluence space from `scripts/make-confluence-space.py` (2,000 Pages, 300 Attachments of 250 KB, a 75 MB ZIP), searches, exports the Area as a ZIP, exports a Subtree and the whole Area as PDFs, restarts, and restarts with the search index removed, so it is rebuilt. It prints the tables below. `--binary` measures another build, such as one for musl.
 2. **Many people editing, and over time**: `scripts/load-test.sh` (`docs/load-test.md`), with `TURTLE_LOAD_SECONDS=900` or longer for a soak. Beside it, sample the server's memory, open files and threads every 15 s:
 
    ```bash
@@ -31,7 +31,7 @@ On Linux, with a release build:
 
 3. **An import of a real space**: `scripts/measure-import.sh` (`docs/confluence-import.md`).
 
-A number here is the resident memory of the whole process. Where it stays high after a step, `gdb -p <pid>` with `call (void)malloc_stats()` tells memory still in use (`in use bytes`) from memory the allocator keeps (`system bytes`), and `call (int)malloc_trim(0)` shows how much of it could be given back.
+A number here is the resident memory of Turtle and the processes it started, such as the one typesetting a PDF, together. Where it stays high after a step, `gdb -p <pid>` with `call (void)malloc_stats()` tells memory still in use (`in use bytes`) from memory the allocator keeps (`system bytes`), and `call (int)malloc_trim(0)` shows how much of it could be given back.
 
 The container image and a build from source use glibc's allocator; the Release archives for Linux use musl's, which gives freed memory back more readily and is slower at typesetting PDFs. Turtle limits glibc to two memory pools (`MALLOC_ARENA_MAX=2`, below) unless `MALLOC_ARENA_MAX` is set when it starts.
 
@@ -77,7 +77,7 @@ The growth was not the Pages: with the allocator limited to two pools, the same 
 ### The big spenders
 
 1. **The allocator's memory pools.** glibc keeps up to eight pools per core, one for each thread that finds the others busy, and holds on to what was freed in each. Turtle runs a thread per core for connections and up to hundreds for operations, so under editing load it held three times what it used. Fixed (below).
-2. **PDF Export.** Typesetting takes about 1.5 MB for each Page, in proportion: 835 MB for 500 Pages, 1.5 GB for 1,000, 3 GB for 2,000. The table of contents is about a quarter of it (633 MB without one for 500 Pages). Afterwards Typst's memoization (comemo) keeps the capacity of its caches, 0.5 to 0.7 MB for each Page of the largest PDF so far: `malloc_stats` shows 339 MB still in use after a PDF of 500 Pages. On a 1 GB machine an Export of more than about 400 Pages can get Turtle killed. Its own issue: #282.
+2. **PDF Export.** Typesetting takes about 1.5 MB for each Page, in proportion: 835 MB for 500 Pages, 1.5 GB for 1,000, 3 GB for 2,000. The table of contents is about a quarter of it (633 MB without one for 500 Pages). Afterwards Typst's memoization (comemo) keeps the capacity of its caches, 0.5 to 0.7 MB for each Page of the largest PDF so far: `malloc_stats` shows 339 MB still in use after a PDF of 500 Pages. On a 1 GB machine an Export of more than about 400 Pages got Turtle killed. Since #282 the PDF is typeset in a process of its own (below).
 3. **ZIP Export.** The ZIP is built in memory, encoded in base64 into the answer, and serialized once more: about 2.5 times the ZIP at the peak. Its own issue: #283.
 4. **Rebuilding the search index** read every Page's text into memory before indexing any of it: 150 MB for 10,000 short Pages, more for long ones. Fixed (below).
 
@@ -88,3 +88,20 @@ Smaller, and left as they are: an Attachment is sent in base64 inside JSON and d
 - **glibc keeps two memory pools**, not eight per core (`server/src/memory.rs`): under editing load Turtle holds 165 MB instead of 543 MB, as fast as before. `MALLOC_ARENA_MAX` set by whoever runs Turtle takes precedence.
 - **The search index is rebuilt 100 Pages at a time**, each batch read from the database, indexed and dropped, in one commit as before. A rebuild of 10,000 Pages peaks at 61 MB instead of 150 MB, and the database is free for operations between batches.
 - **After typesetting a PDF, Turtle gives freed memory back** to the operating system (`malloc_trim`, glibc only), and **typesets one PDF at a time**, so two Exports at once need as much as the larger, not both. What stays after a 2,000-Page PDF went from 3.26 GB to 1.5 GB.
+
+## Run of 2026-12-09: PDFs typeset in a process of their own
+
+Turtle starts itself as `turtle typeset` for each PDF, hands it what to typeset on standard input and reads the PDF from standard output (#282). Same machine as the run before; `scripts/measure-memory.py` now counts the typesetting process too. Before: #284. After: with #282.
+
+| Step | Before: peak | after the step | After: peak | after the step |
+| --- | ---: | ---: | ---: | ---: |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,485 MB | 738 MB | 1,546 MB | 141 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 2,970 MB | 1,502 MB | 3,007 MB | 184 MB |
+| idle after all of it | 1,502 MB | 1,502 MB | 184 MB | 184 MB |
+
+The other steps are as in the run before. Typesetting needs as much as ever while it runs; afterwards Turtle holds what it held before it.
+
+Under a limit of 1 GB (a cgroup's `memory.limit_in_bytes`, as a container or a small VPS has), an Export of an Area of 1,500 Pages:
+
+- before: the system killed Turtle, every connection with it;
+- after: the system killed the typesetting process; the Export was refused with "This PDF would take more memory than this Turtle has. Export a part of the Area instead, such as one Folder.", and Turtle went on answering, holding 124 MB.

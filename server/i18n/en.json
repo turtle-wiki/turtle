@@ -153,6 +153,7 @@
   "error.pdf_style_has_no_logo": "This PDF Style has no logo.",
   "error.pdf_style_uses_choose_another_font": "The PDF Style {last} uses {family}. Choose another font for it first.",
   "error.pdf_styles_use_choose_other_fonts": "The PDF Styles {others} and {last} use {family}. Choose other fonts for them first.",
+  "error.pdf_would_take_more_memory_than": "This PDF would take more memory than this Turtle has. Export a part of the Area instead, such as one Folder.",
   "error.person_already_member": "This person already is a Member.",
   "error.personal_area_cannot_shared_share_pages": "A Personal Area cannot be shared. To share Pages, move them to another Area.",
   "error.personal_area_only_handed_over_area": "A Personal Area can only be handed over to an Area others can be given Roles on. Choose another Area.",

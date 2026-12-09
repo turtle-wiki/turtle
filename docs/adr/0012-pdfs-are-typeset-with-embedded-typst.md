@@ -13,4 +13,4 @@ The Typst document is written straight from the document model (`Block` and `Inl
 
 ## Consequences
 
-The binary grows by Typst and by the bundled fonts. Fonts a Workspace Admin uploads must be TTF or OTF, since Typst reads no WOFF or WOFF2. The prototype's look is carried over by hand into Turtle's Typst layout, not reused as code. Exports run synchronously like the Markdown Export; if large ones become too slow, they move to background jobs.
+The binary grows by Typst and by the bundled fonts. Fonts a Workspace Admin uploads must be TTF or OTF, since Typst reads no WOFF or WOFF2. The prototype's look is carried over by hand into Turtle's Typst layout, not reused as code. Exports run synchronously like the Markdown Export; if large ones become too slow, they move to background jobs. Since ADR-0018 the typesetting runs in a process of its own, so a large PDF cannot take the server's memory.

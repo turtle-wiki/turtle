@@ -28,6 +28,7 @@ mod store;
 mod web_app;
 mod ydoc;
 
+use anyhow::Context as _;
 use axum::body::Bytes;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -77,6 +78,10 @@ struct App {
 
 fn main() -> anyhow::Result<()> {
     memory::limit_pools();
+    // Turtle typesets each PDF by starting itself this way.
+    if std::env::args().nth(1).as_deref() == Some(pdf::TYPESET_COMMAND) {
+        return pdf::typeset_standard_input();
+    }
     tokio::runtime::Runtime::new()?.block_on(run())
 }
 
@@ -156,6 +161,8 @@ async fn run() -> anyhow::Result<()> {
     let db_path = store::database_in(&data_dir)?;
     let mut core = ops::Core::open(&db_path)?;
     core.set_attachment_limit(attachment_limit);
+    let program = std::env::current_exe().context("finding Turtle's own program, to typeset PDFs with")?;
+    core.set_typesetter(pdf::Typesetter::Child(program));
     core.set_import_limit(import_limit);
     core.set_identity_provider(oidc.as_ref().map(oidc::OidcSettings::for_ops));
     core.set_public_url(public_url);

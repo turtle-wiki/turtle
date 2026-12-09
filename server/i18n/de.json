@@ -153,6 +153,7 @@
   "error.pdf_style_has_no_logo": "Dieser PDF-Stil hat kein Logo.",
   "error.pdf_style_uses_choose_another_font": "Der PDF-Stil {last} verwendet {family}. Zuerst eine andere Schrift dafür wählen.",
   "error.pdf_styles_use_choose_other_fonts": "Die PDF-Stile {others} und {last} verwenden {family}. Zuerst andere Schriften dafür wählen.",
+  "error.pdf_would_take_more_memory_than": "Dieses PDF bräuchte mehr Arbeitsspeicher, als dieser Turtle hat. Stattdessen einen Teil des Bereichs exportieren, etwa einen Ordner.",
   "error.person_already_member": "Diese Person ist bereits Mitglied.",
   "error.personal_area_cannot_shared_share_pages": "Ein Persönlicher Bereich kann nicht geteilt werden. Um Seiten zu teilen, sie in einen anderen Bereich verschieben.",
   "error.personal_area_only_handed_over_area": "Ein Persönlicher Bereich kann nur an einen Bereich übergeben werden, in dem andere Rollen bekommen können. Einen anderen Bereich wählen.",
