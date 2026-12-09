@@ -29,7 +29,8 @@ fn releases_with_a_fixture() -> Vec<String> {
         .filter(|entry| entry.path().is_dir())
         .map(|entry| entry.file_name().into_string().unwrap())
         .collect();
-    releases.sort();
+    // In the order of the Releases, so v0.10.0 comes after v0.9.0.
+    releases.sort_by_key(|release| (number(release), release.clone()));
     releases
 }
 
