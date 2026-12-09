@@ -437,7 +437,7 @@ export function commandPalette(field: { readonly value: string; set(value: strin
       // The Settings pages come last: opening one runs no operation, so they are no commands.
       const member = session.member
       const pages = (member ? settingsPagesFor(member) : [])
-        .map(page => ({ key: `settings:${page.id}`, name: t('settings.palette_entry', { page: t(page.name) }), choose: () => openSettings(page) }))
+        .map(page => ({ key: `settings:${page.id}`, name: t('settings.palette_entry', { page: t(page.paletteName ?? page.name) }), choose: () => openSettings(page) }))
         .filter(page => matches(page.name, filter))
       if (pages.length) groups.push({ key: 'settings', label: t('settings.heading'), items: pages })
     }

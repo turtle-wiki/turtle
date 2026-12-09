@@ -49,12 +49,11 @@ test('the palette lists every Settings page a Workspace Admin has, by "Settings"
     'Settings: Profile',
     'Settings: Language and appearance',
     'Settings: Notifications',
-    'Settings: Connect AI',
-    'Settings: Connected apps',
+    'Settings: AI and apps',
     'Settings: Members',
     'Settings: Signing in',
     'Settings: Groups',
-    'Settings: All connected apps',
+    'Settings: AI and apps of the Workspace',
     'Settings: Agents',
     'Settings: Share Links',
     'Settings: PDF Styles',
@@ -68,6 +67,17 @@ test('a Member finds no Workspace page in the palette', () => {
   expect(field.options()).toEqual([])
   field.type('>notifications')
   expect(field.options()).toEqual(['Settings: Notifications'])
+})
+
+test('a Member finds their own AI and apps, and only a Workspace Admin that of the Workspace', () => {
+  const field = searching(member)
+  field.type('>ai and apps')
+  expect(field.options()).toEqual(['Settings: AI and apps'])
+  field.palette.keydown({ key: 'Enter', preventDefault() {} } as KeyboardEvent)
+  expect(pushState).toHaveBeenCalledWith(null, '', '/settings/you/ai-and-apps')
+  const admins = searching(admin)
+  admins.type('>ai and apps')
+  expect(admins.options()).toEqual(['Settings: AI and apps', 'Settings: AI and apps of the Workspace'])
 })
 
 test('a Settings page is found by its name alone, and choosing it opens it', () => {
@@ -91,4 +101,6 @@ test('in German the pages are listed as "Einstellungen" and the page', () => {
   field.type('>einstellungen')
   expect(field.options()).toContain('Einstellungen: Mitglieder')
   expect(field.options()).toContain('Einstellungen: Sprache und Darstellung')
+  expect(field.options()).toContain('Einstellungen: KI und Apps')
+  expect(field.options()).toContain('Einstellungen: KI und Apps des Workspace')
 })

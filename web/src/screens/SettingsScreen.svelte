@@ -13,9 +13,7 @@
   import { groupsCreated } from '../lib/palette.svelte'
   import { FIRST_SETTINGS_PAGE, SETTINGS_PAGES, settingsPagesFor, type SettingsPage, type SettingsPageId, type SettingsSection } from '../lib/settings'
   import AgentsScreen from './AgentsScreen.svelte'
-  import AllConnectedAppsScreen from './AllConnectedAppsScreen.svelte'
-  import ConnectAiScreen from './ConnectAiScreen.svelte'
-  import ConnectedAppsScreen from './ConnectedAppsScreen.svelte'
+  import AiAndAppsScreen from './AiAndAppsScreen.svelte'
   import DeletedAreasScreen from './DeletedAreasScreen.svelte'
   import GroupsScreen from './GroupsScreen.svelte'
   import LanguageScreen from './LanguageScreen.svelte'
@@ -24,6 +22,7 @@
   import PdfStylesScreen from './PdfStylesScreen.svelte'
   import ShareLinksScreen from './ShareLinksScreen.svelte'
   import SigningInScreen from './SigningInScreen.svelte'
+  import WorkspaceAiAndAppsScreen from './WorkspaceAiAndAppsScreen.svelte'
 
   const { page }: { page: SettingsPageId | null } = $props()
 
@@ -31,12 +30,11 @@
   const SCREENS: Record<Exclude<SettingsPageId, 'profile'>, Component> = {
     language: LanguageScreen,
     notifications: NotificationsScreen,
-    'connect-ai': ConnectAiScreen,
-    'connected-apps': ConnectedAppsScreen,
+    'ai-and-apps': AiAndAppsScreen,
     members: MembersScreen,
     'signing-in': SigningInScreen,
     groups: GroupsScreen,
-    'all-connected-apps': AllConnectedAppsScreen,
+    'workspace-ai-and-apps': WorkspaceAiAndAppsScreen,
     agents: AgentsScreen,
     'share-links': ShareLinksScreen,
     'pdf-styles': PdfStylesScreen,

@@ -64,7 +64,7 @@ Tokens and connected apps belong to the account, however its owner signs in. The
 Under **Settings › Signing in**, a Workspace Admin can set after how many days without a sign-in through the provider a Member's Tokens and connected apps stop, from 1 to 3650. Nothing is set at first, and then they never stop.
 
 - A stopped Token or connected app is refused, through the HTTP API and MCP, with a sentence that says why and what to do. A connected app cannot renew its access meanwhile. Nothing is revoked: everything works again as soon as the Member signs in to Turtle through the provider, and signing in with a password does not bring it back. A connected app that stays stopped, and so unused, for 90 days ends like any connected app unused that long, and has to be connected again.
-- The Member sees it on their **Connected apps** page, with a button to sign in; a Workspace Admin sees it under **All connected apps**.
+- The Member sees it under **Settings › AI and apps**, with a button to sign in; a Workspace Admin sees it under **AI and apps** in the Workspace section of Settings.
 - It holds for Members who have signed in through the provider. Guests, Members who never signed in through it and standalone Agents are not affected.
 - Setting it stops at once the Tokens of every Member whose last sign-in through the provider is older than the days set. For someone who signed in through the provider before Turtle counted this, the time counts from the newest session they started through it that Turtle still knows, else from when their account was linked.
 - Choose the days with absences in mind: the Agents of someone on a long holiday stop too, until that person signs in again.

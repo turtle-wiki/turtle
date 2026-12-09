@@ -79,7 +79,8 @@ test('the settings screens, Grants, Versions and the account screens keep no sty
   const shared = [
     'screens/MembersScreen.svelte',
     'screens/AgentsScreen.svelte',
-    'screens/ConnectedAppsScreen.svelte',
+    'screens/AiAndAppsScreen.svelte',
+    'screens/WorkspaceAiAndAppsScreen.svelte',
     'components/TokenManager.svelte',
     'components/TokenForm.svelte',
     'components/Grants.svelte',
