@@ -48,7 +48,8 @@
     { section: 'workspace', heading: 'settings.workspace' },
   ]
 
-  const WIDE = '(min-width: 801px)'
+  // The opposite of the narrow layout's media query below, so no width falls between the two.
+  const WIDE = 'not all and (max-width: 800px)'
 
   const listed = $derived(session.member ? settingsPagesFor(session.member) : [])
   const shown = $derived(SETTINGS_PAGES.find(known => known.id === page) ?? null)
