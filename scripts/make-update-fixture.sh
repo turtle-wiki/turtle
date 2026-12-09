@@ -173,6 +173,12 @@ if ! wait "$turtle"; then
   exit 1
 fi
 turtle=""
+# Git leaves out *.db-wal (.gitignore), so a write still in it would be
+# missing from the fixture committed.
+if [ -s "$data/turtle.db-wal" ]; then
+  echo "Turtle $tag left writes in turtle.db-wal that the fixture would lose." >&2
+  exit 1
+fi
 
 mkdir -p "$fixture"
 mv "$data" "$fixture/data"
