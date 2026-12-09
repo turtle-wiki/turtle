@@ -1,8 +1,9 @@
 /*
  * Light, dark, or as the system: the person's choice of appearance. It is
  * kept in this browser, not in the Workspace, and shows as data-appearance
- * on <html>, where tokens.css sets color-scheme from it. index.html applies
- * the kept choice before the first paint with the same key and attribute.
+ * on <html>, where tokens.css sets color-scheme from it. public/appearance.js,
+ * which index.html loads in its head, applies the kept choice before the
+ * first paint with the same key and attribute.
  */
 
 import type { MessageKey } from './i18n.svelte'
