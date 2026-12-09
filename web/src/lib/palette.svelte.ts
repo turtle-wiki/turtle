@@ -1,6 +1,7 @@
 /*
  * The command palette a search field becomes once its text starts with `>`
- * (commands.ts decides what it lists). Choosing a command runs it, or first
+ * (commands.ts decides what it lists, and settings.ts which Settings pages,
+ * which it opens). Choosing a command runs it, or first
  * asks in the same field for what it needs: a text such as a title, or a
  * choice from a list typed to filter, and one answer can lead to the next
  * question. What follows a command is what follows
@@ -23,9 +24,10 @@ import { call, OperationError } from './ops'
 import { hasSubpages, pdfExportInput } from './pdfExport'
 import type { Area, Entry, Place, SearchResult } from './operations.gen'
 import { router } from './router.svelte'
-import { areaAddress, pageAddress } from './routes'
+import { areaAddress, pageAddress, profileAddress } from './routes'
 import { moveMark, place } from './search'
 import { session } from './session.svelte'
+import { settingsPagesFor, type SettingsPage } from './settings'
 import { reportFailure } from './toasts'
 import { above, findEntry } from './tree'
 import { authorName } from './versions'
@@ -203,7 +205,7 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
       return text(t('groups_screen.new_name_label'), async name => {
         await call('create_group', { name: name.trim() })
         groupsCreated.count++
-        if (router.route.screen !== 'groups') router.navigate('/settings/groups')
+        if (router.route.screen !== 'settings' || router.route.page !== 'groups') router.navigate('/settings/workspace/groups')
       })
   }
   // The command was listed for a Page or Area that is no longer on the screen.
@@ -432,6 +434,12 @@ export function commandPalette(field: { readonly value: string; set(value: strin
         const inScope = rest.filter(command => command.scope === scope)
         if (inScope.length) groups.push({ key: scope, label: headings[scope], items: inScope.map(item) })
       }
+      // The Settings pages come last: opening one runs no operation, so they are no commands.
+      const member = session.member
+      const pages = (member ? settingsPagesFor(member) : [])
+        .map(page => ({ key: `settings:${page.id}`, name: t('settings.palette_entry', { page: t(page.name) }), choose: () => openSettings(page) }))
+        .filter(page => matches(page.name, filter))
+      if (pages.length) groups.push({ key: 'settings', label: t('settings.heading'), items: pages })
     }
     let index = 0
     return groups.map(group => ({
@@ -441,6 +449,15 @@ export function commandPalette(field: { readonly value: string; set(value: strin
     }))
   })
   const options = $derived(listed.flatMap(group => group.options))
+
+  function openSettings(page: SettingsPage) {
+    const member = session.member
+    if (!member) return
+    reset()
+    field.set('')
+    finished()
+    router.navigate(page.address ?? profileAddress(member.id, member.name))
+  }
 
   function reset() {
     step = null
