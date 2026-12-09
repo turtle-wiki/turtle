@@ -70,6 +70,46 @@ async fn the_web_app_and_the_api_are_not_sniffed_referred_or_framed_and_run_only
 }
 
 #[tokio::test]
+async fn a_file_of_the_web_app_the_browser_holds_is_checked_and_not_sent_again() {
+    let server = TestServer::start().await;
+    let shell = get(&server, "/").await;
+    if shell.status == 404 {
+        // CI tests a server built without the web app, which holds no file
+        // to check; the web app module's own tests cover it there.
+        assert!(shell.body.contains("built without the web app"), "{shell:?}");
+        eprintln!("skipped: this Turtle was built without the web app");
+        return;
+    }
+
+    let mut tags = Vec::new();
+    // appearance.js and the web app stand before the first paint; a Page's
+    // address is answered with the web app.
+    for path in ["/appearance.js", "/", "/p/0123"] {
+        let first = get(&server, path).await;
+        assert_eq!(first.status, 200, "{path}: {first:?}");
+        assert_eq!(first.header("Cache-Control"), Some("no-cache"), "{path}: {first:?}");
+        let etag = first.header("ETag").unwrap_or_else(|| panic!("{path} has no ETag: {first:?}")).to_string();
+
+        let held = http::request(server.addr(), "GET", path, &[("If-None-Match", &etag)], "").await;
+        assert_eq!(held.status, 304, "{path}: {held:?}");
+        assert_eq!(held.body, "", "{path}: {held:?}");
+        assert_eq!(held.header("ETag"), Some(etag.as_str()), "{path}: {held:?}");
+        assert_eq!(held.header("Cache-Control"), Some("no-cache"), "{path}: {held:?}");
+        assert_hardened(&held, path);
+
+        let earlier = "\"from-an-earlier-release\"";
+        let replaced = http::request(server.addr(), "GET", path, &[("If-None-Match", earlier)], "").await;
+        assert_eq!(replaced.status, 200, "{path}: {replaced:?}");
+        assert_eq!(replaced.body, first.body, "{path}");
+        assert_eq!(replaced.header("ETag"), Some(etag.as_str()), "{path}: {replaced:?}");
+        assert_hardened(&replaced, path);
+        tags.push(etag);
+    }
+    assert_ne!(tags[0], tags[1], "appearance.js and the web app are different files");
+    assert_eq!(tags[1], tags[2], "a Page's address is answered with the web app");
+}
+
+#[tokio::test]
 async fn a_public_turtles_pages_run_only_turtles_scripts() {
     let server = TestServer::start_public(Some("https://docs.example.org")).await;
     let ada = server.sign_up().await;
