@@ -1,7 +1,8 @@
 //! Embeds the built web app (`web/dist`) into the binary, so a release needs
 //! no files beside it. Writes the list of files that `src/web_app.rs` includes,
-//! and tells `src/release.rs` how this build is named.
+//! each with its entity tag, and tells `src/release.rs` how this build is named.
 
+use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -32,13 +33,28 @@ fn main() -> io::Result<()> {
 
     let mut list = String::from("&[\n");
     for (name, path) in &files {
-        writeln!(list, "    ({name:?}, include_bytes!({path:?})),").unwrap();
+        let etag = entity_tag(&fs::read(path)?);
+        writeln!(
+            list,
+            "    File {{ name: {name:?}, content: include_bytes!({path:?}), etag: {etag:?} }},"
+        )
+        .unwrap();
     }
     list.push(']');
     fs::write(
         Path::new(&env::var("OUT_DIR").unwrap()).join("web_app_files.rs"),
         list,
     )
+}
+
+/// A strong entity tag from the file's content: the same file keeps it
+/// from one build to the next, a changed one gets another.
+fn entity_tag(content: &[u8]) -> String {
+    let hash: String = Sha256::digest(content)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("\"{hash}\"")
 }
 
 /// A build is a release build when `TURTLE_RELEASE_BUILD` is `true`, as the
