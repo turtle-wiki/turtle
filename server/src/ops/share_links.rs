@@ -205,7 +205,7 @@ pub fn create_share_link(core: &Core, principal: &Principal, input: NewShareLink
     let label = valid_label(input.label.as_deref())?;
     let password_hash = match input.password {
         Some(password) => {
-            accounts::check_password(&password)?;
+            accounts::check_password_length(&password)?;
             Some(accounts::hash_password(&password)?)
         }
         None => None,
@@ -258,7 +258,7 @@ pub fn change_share_link(core: &Core, principal: &Principal, input: ChangedShare
             db.execute("UPDATE share_links SET password_hash = NULL WHERE id = ?1", [&input.id])?;
         }
         PasswordChange::Set(password) => {
-            accounts::check_password(&password)?;
+            accounts::check_password_length(&password)?;
             let hash = accounts::hash_password(&password)?;
             db.execute("UPDATE share_links SET password_hash = ?1 WHERE id = ?2", [&hash, &input.id])?;
         }
@@ -943,6 +943,17 @@ mod tests {
         assert_eq!(open(&core, &secret, kept).unwrap(), Opened::Locked);
         change_share_link(&core, &h.grace, changed(&link.id, None, PasswordChange::Remove)).unwrap();
         assert!(matches!(open(&core, &secret, |_| None).unwrap(), Opened::Reading(_)));
+    }
+
+    #[test]
+    fn a_share_link_may_have_a_common_password_since_it_protects_no_account() {
+        let core = fresh();
+        let h = handbook(&core);
+        let common = "q1w2e3r4t5y6";
+        let input = NewShareLink { area_id: h.area.clone(), entry_id: None, label: None, password: Some(common.into()), expires_at: None };
+        let link = create_share_link(&core, &h.grace, input).unwrap().output;
+        change_share_link(&core, &h.grace, changed(&link.id, None, PasswordChange::Set(common.into()))).unwrap();
+        unlock(&core, client(1), &secret_of(&link), common).unwrap();
     }
 
     #[test]

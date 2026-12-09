@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
@@ -189,6 +189,15 @@ pub struct Credentials {
 const MIN_PASSWORD_LENGTH: usize = 12;
 /// Hashing is slow on purpose, so an endless password would tie up the server.
 const MAX_PASSWORD_LENGTH: usize = 1024;
+
+/// The common and breached passwords of 12 characters or more, lower-cased,
+/// one to a line and sorted, which no account may have (ASVS 4.0.3 2.1.7).
+/// Held in Turtle, so checking a password asks nothing of the network. They
+/// are those of `Passwords/Common-Credentials/Pwdb_top-1000000.txt` in
+/// SecLists (https://github.com/danielmiessler/SecLists, MIT licence,
+/// copyright Daniel Miessler); `scripts/make-common-passwords.sh` makes the
+/// file again from the commit it names.
+const COMMON_PASSWORDS: &str = include_str!("common_passwords.txt");
 
 /// How long a session lasts without signing in again.
 pub const SESSION_LIFETIME: i64 = 30 * 24 * 60 * 60;
@@ -432,7 +441,23 @@ pub(super) fn valid_email(email: &str) -> Result<String, OpError> {
     Ok(email)
 }
 
+/// Whether a password may be an account's: long enough, not too long, and
+/// not one of the common or breached passwords. Every operation that sets
+/// an account's password calls this.
 pub(super) fn check_password(password: &str) -> Result<(), OpError> {
+    check_password_length(password)?;
+    if is_common_password(password) {
+        // The password is not repeated: the refusal may be logged or shown.
+        return Err(OpError::InvalidInput(
+            "This password is one of the most common or breached ones. Choose another.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a password is long enough and not too long. A Share Link's
+/// password is checked only for this: it protects one link, not an account.
+pub(super) fn check_password_length(password: &str) -> Result<(), OpError> {
     let length = password.chars().count();
     if !(MIN_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&length) {
         return Err(OpError::InvalidInput(format!(
@@ -440,6 +465,11 @@ pub(super) fn check_password(password: &str) -> Result<(), OpError> {
         )));
     }
     Ok(())
+}
+
+fn is_common_password(password: &str) -> bool {
+    static LIST: LazyLock<Vec<&'static str>> = LazyLock::new(|| COMMON_PASSWORDS.lines().collect());
+    LIST.binary_search(&password.to_lowercase().as_str()).is_ok()
 }
 
 pub(super) fn read_member(row: &rusqlite::Row) -> rusqlite::Result<Member> {
@@ -920,6 +950,33 @@ mod tests {
 
         let twelve = NewAccount { password: "twelve chars".into(), ..ada() };
         create_first_account(&core, &Principal::Anonymous, twelve).unwrap();
+    }
+
+    #[test]
+    fn a_common_or_breached_password_is_refused_whatever_its_case_without_repeating_it() {
+        let core = fresh();
+        // ASVS 4.0.3 2.1.7: on lists of breached passwords.
+        for password in ["q1w2e3r4t5y6", "Q1W2E3R4T5Y6", "PasswordPassword"] {
+            let input = NewAccount { password: password.into(), ..ada() };
+            let refused = create_first_account(&core, &Principal::Anonymous, input).unwrap_err();
+            assert_eq!(refused.kind(), "invalid_input", "{password:?}");
+            assert_eq!(refused.message(), "This password is one of the most common or breached ones. Choose another.");
+        }
+        assert!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.setup_required);
+
+        let uncommon = NewAccount { password: "lighthouse kettle saffron".into(), ..ada() };
+        create_first_account(&core, &Principal::Anonymous, uncommon).unwrap();
+    }
+
+    #[test]
+    fn the_list_of_common_passwords_is_lower_case_sorted_and_long_enough_to_matter() {
+        let list: Vec<&str> = COMMON_PASSWORDS.lines().collect();
+        assert!(list.len() > 10_000, "{}", list.len());
+        assert!(list.windows(2).all(|pair| pair[0] < pair[1]), "run scripts/make-common-passwords.sh");
+        for password in list {
+            assert_eq!(password, password.to_lowercase());
+            assert!(password.chars().count() >= MIN_PASSWORD_LENGTH, "{password:?}");
+        }
     }
 
     #[test]
