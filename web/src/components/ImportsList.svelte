@@ -48,8 +48,9 @@
   }
 
   function openReport(event: MouseEvent, address: string) {
-    props.onleave?.()
     router.follow(event, address)
+    // A report opened in a new tab leaves the dialog open in this one.
+    if (event.defaultPrevented) props.onleave?.()
   }
 
   /** When an import was started, by whom, and what is left of it. */
