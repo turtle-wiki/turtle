@@ -68,7 +68,7 @@
       aria-describedby={hint || meter ? `${id}-about` : undefined}
       bind:value
     />
-    <button type="button" class="reveal" aria-pressed={shown} aria-controls="{id}-input" aria-label={t('password_field.show')} title={t('password_field.show')} onclick={() => (shown = !shown)}>
+    <button type="button" class="reveal" aria-pressed={shown} aria-controls="{id}-input" aria-label={t('password_field.show')} title={t(shown ? 'password_field.hide' : 'password_field.show')} onclick={() => (shown = !shown)}>
       <Icon name={shown ? 'eye-off' : 'eye'} />
     </button>
   </div>

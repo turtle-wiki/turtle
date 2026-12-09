@@ -583,6 +583,7 @@
   "page_view.unknown_person": "Unknown",
   "page_view.versions": "Versions",
   "password_field.fair": "Fair password",
+  "password_field.hide": "Hide password",
   "password_field.show": "Show password",
   "password_field.strong": "Strong password",
   "password_field.too_short": "Too short",
