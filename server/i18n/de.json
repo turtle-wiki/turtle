@@ -249,7 +249,7 @@
   "mail.invitation.body": "{inviter} lädt Sie ein, dem Workspace auf Turtle beizutreten.\n\nHier Ihren Namen und Ihr Passwort wählen:\n{link}\n\nDer Link funktioniert einmal, innerhalb von sieben Tagen.\n",
   "mail.invitation.body_provider": "{inviter} lädt Sie ein, dem Workspace auf Turtle beizutreten.\n\nHier mit {provider} anmelden:\n{link}\n\nDer Link funktioniert einmal, innerhalb von sieben Tagen.\n",
   "mail.invitation.subject": "{inviter} lädt Sie zu Turtle ein",
-  "mail.password_reset.body": "Für Ihr Konto auf Turtle wurde ein neues Passwort angefordert.\n\nHier wählen:\n{link}\n\nDer Link funktioniert einmal, innerhalb von 24 Stunden. Wenn Sie es nicht angefordert haben, diese E-Mail ignorieren: Ihr Passwort bleibt, wie es ist.\n",
+  "mail.password_reset.body": "Für Ihr Konto auf Turtle wurde ein neues Passwort angefordert.\n\nHier wählen:\n{link}\n\nDer Link funktioniert einmal, innerhalb von 24 Stunden. Mit dem neuen Passwort funktionieren Ihre Tokens und verbundenen Apps nicht mehr und müssen neu erstellt oder verbunden werden. Wenn Sie es nicht angefordert haben, diese E-Mail ignorieren: Ihr Passwort bleibt, wie es ist.\n",
   "mail.password_reset.subject": "Neues Passwort für Turtle festlegen",
   "mail.place.area": "Bereich {area}",
   "mail.place.entry": "{title} im Bereich {area}"

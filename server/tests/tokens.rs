@@ -196,6 +196,54 @@ async fn deactivating_a_member_disables_their_tokens() {
     assert_eq!(mcp(&server, Some(&kens_token), list).await.status, 401);
 }
 
+/// Sets a new password with a password reset link's secret, as the screen
+/// the link opens does.
+async fn set_new_password(server: &TestServer, secret: &str) -> http::Response {
+    http::request(
+        server.addr(),
+        "POST",
+        "/api/reset_password",
+        &[("Content-Type", "application/json")],
+        &json!({ "secret": secret, "password": "a brand new password" }).to_string(),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn setting_a_new_password_revokes_the_persons_tokens_and_nobody_elses() {
+    let server = TestServer::start().await;
+    let ada = server.sign_up().await;
+    let ken = server.invite(&ada, "Ken").await;
+    let reviewer = ada.call("create_agent", json!({ "name": "Reviewer" })).await;
+    let kens_token = token(&ken, json!({ "name": "Agent" })).await;
+    let adas_token = token(&ada, json!({ "name": "Agent" })).await;
+    let reviewers_token = token(&ada, json!({ "name": "CI", "agent_id": reviewer["id"] })).await;
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+
+    // A link nobody was given sets no password and ends nothing.
+    let made_up = set_new_password(&server, &"0".repeat(64)).await;
+    assert_eq!(made_up.status, 403, "{}", made_up.body);
+    assert_eq!(api(&server, &kens_token, "list_areas", json!({})).await.status, 200);
+
+    let link = ada.call("create_password_reset", json!({ "id": ken.id().await })).await;
+    let secret = link["address"].as_str().unwrap().rsplit('/').next().unwrap();
+    let reset = set_new_password(&server, secret).await;
+    assert_eq!(reset.status, 200, "resetting the password: {}", reset.body);
+
+    // Whoever made a Token with the old password no longer acts as Ken.
+    assert_eq!(api(&server, &kens_token, "list_areas", json!({})).await.status, 401);
+    assert_eq!(mcp(&server, Some(&kens_token), list.clone()).await.status, 401);
+    let cookie = reset.header("set-cookie").and_then(|value| value.split(';').next()).unwrap();
+    let kens_tokens = server.member_with_cookie(cookie).call("list_tokens", json!({})).await;
+    assert_eq!(kens_tokens["tokens"], json!([]));
+
+    // Another Member's Token and a standalone Agent's are not Ken's.
+    for others in [&adas_token, &reviewers_token] {
+        assert_eq!(api(&server, others, "list_areas", json!({})).await.status, 200);
+        assert_eq!(mcp(&server, Some(others), list.clone()).await.status, 200);
+    }
+}
+
 #[tokio::test]
 async fn an_agent_writes_markdown_through_mcp_and_people_with_the_page_open_see_it_and_its_name() {
     let mut server = TestServer::start().await;

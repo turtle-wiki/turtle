@@ -1,5 +1,6 @@
 //! Turtle server: one binary with the web app inside and one data directory.
 
+mod backup;
 mod demo;
 mod diff;
 mod directive;
@@ -103,6 +104,15 @@ async fn run() -> anyhow::Result<()> {
         Some("health") => {
             let healthy = health::call(listening_host()?, listening_port());
             std::process::exit(if healthy { 0 } else { 1 });
+        }
+        // A backup of the data directory, also while Turtle runs on it.
+        Some(backup::COMMAND) => {
+            let args: Vec<String> = std::env::args().skip(1).collect();
+            if let Err(refusal) = backup::run(&args) {
+                eprintln!("{refusal}");
+                std::process::exit(1);
+            }
+            return Ok(());
         }
         // A way back in for whoever runs the server, without starting it.
         Some(command) if operator_commands::is_command(command) => {

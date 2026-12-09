@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::Path;
 
 /// The log beside the database that keeps what was done from the command line.
-const LOG_FILE: &str = "operator.log";
+pub const LOG_FILE: &str = "operator.log";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq, Eq)]

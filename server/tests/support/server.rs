@@ -180,8 +180,18 @@ impl TestServer {
         String::from_utf8_lossy(&output.stderr).into_owned()
     }
 
+    /// Starts a server on a data directory that already holds something,
+    /// such as a copy of one an earlier Release wrote.
+    pub async fn start_on(data_dir: TempDir) -> TestServer {
+        TestServer::start_in(data_dir, None, Settings::default()).await
+    }
+
     async fn start_with(saves: Option<Arc<Mutex<Vec<Save>>>>, settings: Settings) -> TestServer {
         let data_dir = tempfile::tempdir().expect("creating a temporary data directory");
+        TestServer::start_in(data_dir, saves, settings).await
+    }
+
+    async fn start_in(data_dir: TempDir, saves: Option<Arc<Mutex<Vec<Save>>>>, settings: Settings) -> TestServer {
         let logged = Arc::new(Mutex::new(Vec::new()));
         let (process, addr) = launch(data_dir.path(), saves.clone(), &settings, logged.clone()).await;
         TestServer {
@@ -192,6 +202,17 @@ impl TestServer {
             settings,
             logged,
         }
+    }
+
+    /// Starts a server on a copy of `data_dir`, as someone does who restores
+    /// a backup into a fresh installation. What it is a copy of stays as it is.
+    pub async fn start_on_copy_of(data_dir: &Path) -> TestServer {
+        let copy = tempfile::tempdir().expect("creating a temporary data directory");
+        copy_directory(data_dir, copy.path());
+        let settings = Settings::default();
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let (process, addr) = launch(copy.path(), None, &settings, logged.clone()).await;
+        TestServer { process: Some(process), addr, data_dir: copy, saves: None, settings, logged }
     }
 
     /// Every line the server has written to its standard error so far.
@@ -275,12 +296,17 @@ impl TestServer {
 
     /// Signs the Member from `sign_up` in once more, in a session of its own.
     pub async fn sign_in(&self) -> Member {
+        self.sign_in_as(EMAIL, PASSWORD).await
+    }
+
+    /// Signs in someone the data directory already knows, with their password.
+    pub async fn sign_in_as(&self, email: &str, password: &str) -> Member {
         let response = http::request(
             self.addr,
             "POST",
             "/api/sign_in",
             &[("Content-Type", "application/json")],
-            &serde_json::json!({ "email": EMAIL, "password": PASSWORD }).to_string(),
+            &serde_json::json!({ "email": email, "password": password }).to_string(),
         )
         .await;
         assert_eq!(response.status, 200, "signing in: {}", response.body);
@@ -431,6 +457,20 @@ async fn launch(
     });
 
     (process, addr)
+}
+
+/// Copies everything in `from` into `to`, which exists.
+fn copy_directory(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).expect("reading a directory to copy") {
+        let entry = entry.expect("reading a directory to copy");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("telling a file from a directory").is_dir() {
+            std::fs::create_dir(&target).expect("creating a directory of the copy");
+            copy_directory(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copying a file");
+        }
+    }
 }
 
 const OIDC_SETTINGS: [&str; 7] = [

@@ -110,7 +110,7 @@ _German_: Anhang
 
 **Export**:
 An Area or Subtree as a ZIP of Markdown files that is readable without Turtle: directories mirror the tree, every Page and Folder is a file named after its title with what an import needs as frontmatter, a Page's Attachments sit in its directory apart from its Pages, and Page links between its files are relative paths.
-_Avoid_: Backup, download, dump
+_Avoid_: Download, dump
 _German_: Export
 
 **Import**:
@@ -147,6 +147,11 @@ _German_: Version
 A numbered, published state of Turtle itself, such as 0.2.0, with its release notes.
 _Avoid_: Version (that is a Page's), build
 _German_: Release
+
+**Backup**:
+Everything an installation keeps, as of one moment, written by `turtle backup` as a data directory of its own; starting Turtle on a copy of it restores it. An Export is not one: it holds only what the person exporting may read, without Versions, Members or Tokens.
+_Avoid_: Snapshot, dump
+_German_: Backup
 
 **Trash**:
 Where deleted Pages, Folders and Areas are kept for 30 days so they can be brought back. Every Area has its own Trash for its Pages and Folders; a deleted Area is out of reach of its own Admins, so only a Workspace Admin brings it back.
@@ -231,7 +236,7 @@ _Avoid_: Personal agent, delegate
 _German_: Agent im Auftrag einer Person
 
 **Token**:
-A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
+A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. Setting a new password through a password reset link revokes every Token its owner has, of both kinds, since whoever knew the old password may have made them. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
 _German_: Token
 

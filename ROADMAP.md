@@ -16,27 +16,31 @@ The MVP is complete: Areas, Pages and Folders, live editing, Versions and the Tr
 
 ## Next: one milestone per Release
 
-Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts. After 0.7, two Releases bring no new features: one makes Turtle steady and easy to run, one puts its settings in order, so that 1.0 promises what has been tried.
+Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts. After 0.7, three Releases bring no new features: 0.8 makes Turtle steady and easy to run, 0.9 puts its settings in order, and 1.0 promises what has been tried. Features return with 1.1.
 
-- **[0.7](https://github.com/turtle-wiki/turtle/milestone/7): Power users.** Finding and changing things at scale: search with `tag:`, `title:`, `area:`, exact phrases, exclusions and `OR` ([#227](https://github.com/turtle-wiki/turtle/issues/227)), and find and replace in the Page being edited ([#228](https://github.com/turtle-wiki/turtle/issues/228)).
-- **[0.8](https://github.com/turtle-wiki/turtle/milestone/8): Stable and operable.** No new features.
-  - How much memory Turtle needs and where it goes, with fixes ([#231](https://github.com/turtle-wiki/turtle/issues/231))
+- **[0.8](https://github.com/turtle-wiki/turtle/milestone/8): Stable and operable.** No new features. Turtle is measured, watched and recoverable.
+  - How much memory Turtle needs and where it goes, with fixes: a PDF Export and a ZIP Export no longer hold on to memory ([#231](https://github.com/turtle-wiki/turtle/issues/231), [#282](https://github.com/turtle-wiki/turtle/issues/282), [#283](https://github.com/turtle-wiki/turtle/issues/283))
   - A health check for monitoring ([#256](https://github.com/turtle-wiki/turtle/issues/256))
   - A way back in from the server when no Admin can sign in ([#257](https://github.com/turtle-wiki/turtle/issues/257))
+  - A Content Security Policy for the web app, so a flaw in some content cannot run scripts of its own ([#280](https://github.com/turtle-wiki/turtle/issues/280))
+  - A password reset also ends the person's Tokens and connected apps ([#287](https://github.com/turtle-wiki/turtle/issues/287))
   - Every update from 0.6 on is tested against real data directories ([#142](https://github.com/turtle-wiki/turtle/issues/142))
   - Backup, restore and updating are documented and tested ([#143](https://github.com/turtle-wiki/turtle/issues/143))
-- **[0.9](https://github.com/turtle-wiki/turtle/milestone/9): Settings in order.** No new features: every setting audited and sorted, so it is found where it is looked for ([#259](https://github.com/turtle-wiki/turtle/issues/259)).
+- **[0.9](https://github.com/turtle-wiki/turtle/milestone/9): Settings in order.** No new features: every setting audited and sorted, so it is found where it is looked for and explains what it is for ([#259](https://github.com/turtle-wiki/turtle/issues/259)). This is the last chance to rename operations and fields before 1.0 keeps the API stable.
   - One Settings screen with sections for You and for the Workspace ([#260](https://github.com/turtle-wiki/turtle/issues/260))
   - Connecting AI as one place that explains itself ([#261](https://github.com/turtle-wiki/turtle/issues/261))
   - One place for an Area's settings ([#262](https://github.com/turtle-wiki/turtle/issues/262))
+  - The password gaps the security review found are closed ([#279](https://github.com/turtle-wiki/turtle/issues/279))
 - **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises.
   - The data format and the API stay compatible within 1.x ([#141](https://github.com/turtle-wiki/turtle/issues/141))
-  - A security review of our own ([#258](https://github.com/turtle-wiki/turtle/issues/258)); an outside review ([#144](https://github.com/turtle-wiki/turtle/issues/144)) follows once it is funded
-- **[1.1](https://github.com/turtle-wiki/turtle/milestone/10): Making it yours.** The data and the look of a Workspace, and what 0.7 left for later.
+  - A security review of our own, checked against OWASP ASVS level 1, is done ([#258](https://github.com/turtle-wiki/turtle/issues/258))
+- **[1.1](https://github.com/turtle-wiki/turtle/milestone/10): Making it yours.** The first features after 1.0: the data and the look of a Workspace, and what the search and replace of 0.7 left for later.
   - Back up to a Git repository ([#229](https://github.com/turtle-wiki/turtle/issues/229))
   - Choose an Area's icon and colour ([#230](https://github.com/turtle-wiki/turtle/issues/230))
   - More search filters: `path:`, `status:`, `by:`, dates, `has:`, `is:`, `linksto:` ([#238](https://github.com/turtle-wiki/turtle/issues/238))
   - Replace across Pages, with a preview ([#239](https://github.com/turtle-wiki/turtle/issues/239))
+
+An outside security review ([#144](https://github.com/turtle-wiki/turtle/issues/144)) follows once it is funded. It blocks no Release.
 
 ## Help wanted
 
