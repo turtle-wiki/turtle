@@ -10,6 +10,7 @@ mod live;
 mod mail;
 mod markdown;
 mod mcp;
+mod memory;
 mod model;
 mod oauth;
 mod oidc;
@@ -74,8 +75,12 @@ struct App {
     next_connection: AtomicU64,
 }
 
-#[tokio::main]
-async fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<()> {
+    memory::limit_pools();
+    tokio::runtime::Runtime::new()?.block_on(run())
+}
+
+async fn run() -> anyhow::Result<()> {
     // `turtle catalogue` prints every operation with its schemas; the web
     // app's types are generated from it.
     match std::env::args().nth(1).as_deref() {

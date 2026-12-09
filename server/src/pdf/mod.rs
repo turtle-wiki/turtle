@@ -371,7 +371,6 @@ pub fn logo_format(content: &[u8]) -> Option<LogoFormat> {
     let files = HashMap::from([(file_id(format.path()), Bytes::new(content.to_vec()))]);
     let world = PdfWorld::new(&format!("#image({:?}, width: 40mm)", format.path()), files, Vec::new());
     let shown = typeset_world(&world).is_ok();
-    typst::comemo::evict(0);
     shown.then_some(format)
 }
 
@@ -404,13 +403,29 @@ pub fn typeset(document: Document, look: &Look) -> anyhow::Result<Vec<u8>> {
     }
     files.insert(file_id("/data.json"), Bytes::new(serde_json::to_vec(&data)?));
     let world = PdfWorld::new(LAYOUT, files, document.fonts);
+    // A typesetting that panicked leaves nothing behind that the next needs.
+    let _typesetting = TYPESETTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let result = typeset_world(&world);
+    // Typesetting frees hundreds of megabytes in small pieces.
+    crate::memory::give_back();
+    result
+}
+
+/// Held while a PDF is typeset. Typesetting takes memory in proportion to
+/// the PDF, about 1.5 MB for each Page in it (docs/memory.md), so two at
+/// once would take as much as both; one after the other, Turtle needs only
+/// as much as the larger. Checking a logo takes little and does not wait for
+/// it: behind a PDF of thousands of Pages it would wait for minutes.
+static TYPESETTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn typeset_world(world: &PdfWorld) -> anyhow::Result<Vec<u8>> {
+    let result = typeset_world_now(world);
     // Typst keeps what it worked out for reuse; a server would only gather it.
     typst::comemo::evict(0);
     result
 }
 
-fn typeset_world(world: &PdfWorld) -> anyhow::Result<Vec<u8>> {
+fn typeset_world_now(world: &PdfWorld) -> anyhow::Result<Vec<u8>> {
     let messages = |errors: &[typst::diag::SourceDiagnostic]| {
         errors.iter().map(|error| error.message.to_string()).collect::<Vec<_>>().join("; ")
     };

@@ -358,7 +358,7 @@ impl Core {
         if pending.is_empty() {
             return Ok(());
         }
-        let changes = search::changes(&self.db(), &pending);
+        let changes = search::changes(self, &pending);
         let applied = changes.and_then(|changes| self.search.apply(changes));
         if applied.is_err() {
             self.search.restore_pending(pending);
