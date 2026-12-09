@@ -146,17 +146,17 @@
     {/if}
   </section>
 
-  {#if apps !== null}
-    <section class="section" id="tokens-for-developers">
-      <h2 class="section-title">{t('connected_apps_screen.for_developers')}</h2>
-      <p class="muted">
-        {#each pieces('connected_apps_screen.for_developers_text', { address: mcpAddress }) as piece, index (index)}{#if piece.name}<code
-              >{piece.text}</code
-            >{:else}{piece.text}{/if}{/each}
-      </p>
-      <div class="section">
-        <TokenForm placeholder={t('connected_apps_screen.name_placeholder')} oncreated={token => (apps = [token, ...(apps ?? [])])} />
-      </div>
-    </section>
-  {/if}
+  <!-- Always there, so the links from the connecting steps find it while the
+       list is still loading or could not be loaded. -->
+  <section class="section" id="tokens-for-developers">
+    <h2 class="section-title">{t('connected_apps_screen.for_developers')}</h2>
+    <p class="muted">
+      {#each pieces('connected_apps_screen.for_developers_text', { address: mcpAddress }) as piece, index (index)}{#if piece.name}<code
+            >{piece.text}</code
+          >{:else}{piece.text}{/if}{/each}
+    </p>
+    <div class="section">
+      <TokenForm placeholder={t('connected_apps_screen.name_placeholder')} oncreated={token => (apps = [token, ...(apps ?? [])])} />
+    </div>
+  </section>
 </main>
