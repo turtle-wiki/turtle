@@ -42,7 +42,7 @@
   <h1>{t('settings.password')}</h1>
   {#if session.passwordSignIn}
     <p class="lede">{t(session.sendsMail ? 'password_screen.lede_mail' : 'password_screen.lede')}</p>
-    <!-- #297 brings a password field with a show button and a strength meter. -->
+    <!-- Once #297 (PasswordField, with a show button and a strength meter) is in, it replaces Field here, with `meter` on the new password. -->
     <form class="stack" onsubmit={change}>
       <Field label={t('password_screen.current')} type="password" autocomplete="current-password" bind:value={current} />
       <Field label={t('password_screen.new')} type="password" autocomplete="new-password" hint={t('account.password_hint')} bind:value={next} />
