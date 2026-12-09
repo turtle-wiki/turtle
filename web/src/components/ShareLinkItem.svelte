@@ -12,6 +12,7 @@
   import { sharing } from '../lib/sharing.svelte'
   import { exactTime } from '../lib/time'
   import { authorName } from '../lib/versions'
+  import PasswordField from './PasswordField.svelte'
 
   const { link, showRoot = false }: { link: ShareLink; /** Whether to say what it shows, as the Area's list does. */ showRoot?: boolean } = $props()
 
@@ -114,11 +115,13 @@
         {/if}
       </fieldset>
       {#if password === 'set'}
-        <label class="field">
-          <span>{t('share_link_item.new_password')}</span>
-          <input class="input" type="password" autocomplete="new-password" minlength={MIN_PASSWORD} required bind:value={newPassword} />
-          <small class="hint">{t('share_link_item.new_password_hint', { min: MIN_PASSWORD })}</small>
-        </label>
+        <PasswordField
+          label={t('share_link_item.new_password')}
+          autocomplete="new-password"
+          minlength={MIN_PASSWORD}
+          hint={t('share_link_item.new_password_hint', { min: MIN_PASSWORD })}
+          bind:value={newPassword}
+        />
       {/if}
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="controls">

@@ -10,6 +10,7 @@
   import type { Area, Entry, Sharing } from '../lib/operations.gen'
   import { expiryFromDate, MIN_PASSWORD } from '../lib/shareLinks'
   import { sharing } from '../lib/sharing.svelte'
+  import PasswordField from './PasswordField.svelte'
   import ShareLinkItem from './ShareLinkItem.svelte'
 
   let dialog: HTMLDialogElement
@@ -113,11 +114,13 @@
             {t('share_dialog.ask_password')}
           </label>
           {#if withPassword}
-            <label class="field">
-              <span>{t('account.password')}</span>
-              <input class="input" type="password" autocomplete="new-password" minlength={MIN_PASSWORD} required bind:value={password} />
-              <small class="hint">{t('share_dialog.password_hint', { min: MIN_PASSWORD })}</small>
-            </label>
+            <PasswordField
+              label={t('account.password')}
+              autocomplete="new-password"
+              minlength={MIN_PASSWORD}
+              hint={t('share_dialog.password_hint', { min: MIN_PASSWORD })}
+              bind:value={password}
+            />
           {/if}
           <label class="field">
             <span>{t('share_links.last_day')}</span>
