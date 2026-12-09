@@ -969,13 +969,19 @@ mod tests {
     }
 
     #[test]
-    fn the_list_of_common_passwords_is_lower_case_sorted_and_long_enough_to_matter() {
-        let list: Vec<&str> = COMMON_PASSWORDS.lines().collect();
-        assert!(list.len() > 10_000, "{}", list.len());
-        assert!(list.windows(2).all(|pair| pair[0] < pair[1]), "run scripts/make-common-passwords.sh");
-        for password in list {
-            assert_eq!(password, password.to_lowercase());
-            assert!(password.chars().count() >= MIN_PASSWORD_LENGTH, "{password:?}");
+    fn every_password_on_the_list_is_refused_as_common_in_capitals_too() {
+        // The file is searched by halves, so an entry out of order, not in
+        // lower case or shorter than allowed would slip through or be
+        // refused for its length instead: run scripts/make-common-passwords.sh.
+        let list = include_str!("common_passwords.txt");
+        assert!(list.lines().count() > 10_000);
+        for password in list.lines().flat_map(|p| [p.to_string(), p.to_ascii_uppercase()]) {
+            let refused = check_password(&password).unwrap_err();
+            assert_eq!(
+                refused.message(),
+                "This password is one of the most common or breached ones. Choose another.",
+                "{password:?}"
+            );
         }
     }
 
