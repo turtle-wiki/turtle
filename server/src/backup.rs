@@ -11,7 +11,7 @@ use crate::settings::Settings;
 use crate::store;
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const COMMAND: &str = "backup";
 
@@ -89,34 +89,37 @@ fn write(data_dir: &Path, target: &Path, after_database: &mut dyn FnMut()) -> Re
     let created = take(target)?;
     let written = fill(data_dir, &db_path, target, after_database);
     if written.is_err() {
-        empty(target, created);
+        empty(target, created.as_deref());
     }
     written
 }
 
-/// Makes sure the backup gets a directory of its own, creating it if it is
-/// not there, and says whether it did.
-fn take(target: &Path) -> Result<bool, String> {
+/// Makes sure the backup gets a directory of its own, creating it and the
+/// directories above it that are not there, and returns the outermost one it
+/// created, if any.
+fn take(target: &Path) -> Result<Option<PathBuf>, String> {
     match std::fs::read_dir(target) {
         Ok(mut entries) => match entries.next() {
-            None => Ok(false),
+            None => Ok(None),
             Some(_) => Err(format!(
                 "{} holds files already. Give a directory that does not exist yet or is empty, so that a backup is never mixed with anything else.",
                 target.display()
             )),
         },
         Err(error) if error.kind() == ErrorKind::NotFound => {
+            let outermost = target.ancestors().take_while(|directory| !directory.as_os_str().is_empty() && !directory.exists()).last();
+            let outermost = outermost.unwrap_or(target).to_path_buf();
             std::fs::create_dir_all(target).map_err(|error| format!("Cannot create {}: {error}", target.display()))?;
-            Ok(true)
+            Ok(Some(outermost))
         }
         Err(error) => Err(format!("Cannot write a backup to {}: {error}", target.display())),
     }
 }
 
 /// Takes away what a backup that was refused has written.
-fn empty(target: &Path, created: bool) {
-    let emptied = if created {
-        std::fs::remove_dir_all(target)
+fn empty(target: &Path, created: Option<&Path>) {
+    let emptied = if let Some(outermost) = created {
+        std::fs::remove_dir_all(outermost)
     } else {
         std::fs::read_dir(target).and_then(|entries| {
             for entry in entries {
@@ -352,7 +355,7 @@ mod tests {
     fn a_backup_that_files_are_removed_under_again_and_again_is_refused_and_leaves_nothing() {
         let turtle = running();
         let parent = tempfile::tempdir().unwrap();
-        let created = parent.path().join("backup");
+        let created = parent.path().join("2026").join("backup");
         let there = tempfile::tempdir().unwrap();
         for target in [created.as_path(), there.path()] {
             let mut last = turtle.attach("first");
@@ -368,7 +371,7 @@ mod tests {
             assert!(refused.contains("Nothing was written") && refused.contains("Run the command again."), "{refused}");
             turtle.remove(&last);
         }
-        assert!(!created.exists(), "a directory made for the backup goes with it");
+        assert_eq!(entries(parent.path()), Vec::<String>::new(), "the directories made for the backup go with it");
         assert_eq!(entries(there.path()), Vec::<String>::new(), "one that was there is empty again");
     }
 
