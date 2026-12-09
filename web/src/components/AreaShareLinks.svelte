@@ -2,20 +2,27 @@
   /*
    * Every Share Link of an Area, for its Admins: what each shows, its label,
    * whether it has a password, its expiry, who made it, and copying,
-   * changing and revoking it. A Workspace Admin turns Share Links off or on
-   * for the whole Workspace here.
+   * changing and revoking it, and making a new one, in Area settings. A
+   * Workspace Admin turns Share Links off or on for the whole Workspace here.
    */
   import { untrack } from 'svelte'
   import { ask } from '../lib/confirm.svelte'
   import { t } from '../lib/i18n.svelte'
   import { call, OperationError } from '../lib/ops'
   import type { ShareLinks } from '../lib/operations.gen'
+  import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
   import { sharing } from '../lib/sharing.svelte'
   import ShareLinkItem from './ShareLinkItem.svelte'
 
-  const props: { areaId: string } = $props()
+  const props: {
+    areaId: string
+    /** Asks for a new Share Link of the Area. */
+    onshare: () => void
+  } = $props()
   const area_id = untrack(() => props.areaId)
+
+  const WORKSPACE_SHARE_LINKS = '/settings/workspace/share-links'
 
   let list = $state.raw<ShareLinks | null>(null)
   let loadFailed = $state(false)
@@ -59,6 +66,12 @@
   {:else if list}
     {#if list.turned_off}
       <p class="notice" role="status">{t('share_links.turned_off')}</p>
+      {#if session.member?.workspace_admin}
+        <!-- The Workspace's settings for Share Links, at the address #260 gives them. -->
+        <p class="notice">
+          <a href={WORKSPACE_SHARE_LINKS} onclick={event => router.follow(event, WORKSPACE_SHARE_LINKS)}>{t('area_share_links.workspace_settings')}</a>
+        </p>
+      {/if}
     {/if}
     {#if list.links.length === 0}
       <p class="muted">{t('area_share_links.empty')}</p>
@@ -69,6 +82,7 @@
         {/each}
       </ul>
     {/if}
+    <button type="button" class="btn" onclick={props.onshare}>{t('area_share_links.new')}</button>
     {#if session.member?.workspace_admin}
       <div class="controls">
         {#if list.turned_off}

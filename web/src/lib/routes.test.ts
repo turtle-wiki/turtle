@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import {
   areaAddress,
+  areaSettingsAddress,
   inShell,
   pageAddress,
   parseAddress,
@@ -172,6 +173,18 @@ test('the Trash of an Area has an address of its own, after the Area’s', () =>
   expect(trashAddress('abc123', 'Engineering')).toBe('/a/abc123/engineering/trash')
   expect(parseAddress('/a/abc123/engineering/trash')).toEqual({ screen: 'trash', areaId: 'abc123' })
   expect(parseAddress(trashAddress('a/b c', ''))).toEqual({ screen: 'trash', areaId: 'a/b c' })
+})
+
+test('the settings of an Area have an address of their own, after the Area’s', () => {
+  expect(areaSettingsAddress('abc123', 'Engineering')).toBe('/a/abc123/engineering/settings')
+  expect(parseAddress('/a/abc123/engineering/settings')).toEqual({ screen: 'area-settings', areaId: 'abc123' })
+  expect(parseAddress('/a/abc123/settings/settings')).toEqual({ screen: 'area-settings', areaId: 'abc123' })
+  expect(parseAddress(areaSettingsAddress('a/b c', ''))).toEqual({ screen: 'area-settings', areaId: 'a/b c' })
+  expect(inShell({ screen: 'area-settings', areaId: 'abc123' })).toBe(true)
+})
+
+test('an Area named Settings is still the Area', () => {
+  expect(parseAddress(areaAddress('abc123', 'Settings'))).toEqual({ screen: 'area', id: 'abc123' })
 })
 
 test('the deleted Areas are among the settings', () => {
