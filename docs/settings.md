@@ -73,6 +73,8 @@ Run it as the commands below are run: with the same settings, as the same user a
 docker compose exec turtle turtle backup /backups/2026-12-09
 ```
 
+`/backups` has to be mounted into the container, and writable by its user `nonroot` (uid 65532): `compose.yml` mounts only `/data` as it comes, that user may create no directory elsewhere, and what is written into the container itself is gone with it.
+
 A newer Turtle updates the database when it first starts on it, and the Release before then refuses that database. So before it changes anything, it keeps the database as it was in `turtle.db.before-update` beside it, and says so in its log. Only the copy from the newest update is kept, so the data directory needs room for the database twice. If the copy cannot be written, Turtle does not update the database and does not start. An update is applied whole or not at all: when it fails, the database is as it was.
 
 ## Getting back in
