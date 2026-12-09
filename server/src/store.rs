@@ -48,6 +48,9 @@ pub fn write_copy(path: &Path, into: &Path) -> anyhow::Result<()> {
 }
 
 fn write_copy_of(db: &Connection, into: &Path) -> anyhow::Result<()> {
+    // SQLite takes a name that starts with `file:` for a URI, and a
+    // relative path can; an absolute one cannot.
+    let into = std::path::absolute(into).with_context(|| format!("finding where {} is", into.display()))?;
     let name = into.to_str().with_context(|| format!("{} is not a name SQLite can write to", into.display()))?;
     db.execute("VACUUM INTO ?1", [name]).with_context(|| format!("writing the database to {}", into.display()))?;
     Ok(())
