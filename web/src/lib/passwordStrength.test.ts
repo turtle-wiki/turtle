@@ -25,6 +25,7 @@ describe('passwordStrength', () => {
 
   it('finds a short chunk said over and over weak', () => {
     expect(passwordStrength('abcabcabcabc')).toBe('weak')
+    expect(passwordStrength('Qz1!Qz1!Qz1!')).toBe('weak')
   })
 
   it('finds 12 lowercase letters weak: enough for the server, little to guess', () => {

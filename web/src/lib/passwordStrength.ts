@@ -25,9 +25,10 @@ const KINDS: [RegExp, number][] = [
 /**
  * How strong `password` looks: too short under `min` characters, else weak,
  * fair or strong by its length and the kinds of characters in it. A
- * character repeating the one before it, or carrying on a run such as
- * "abc" or "321", counts for a quarter, so "aaaaaaaaaaaa" and
- * "abcdefghijkl" are weak however long.
+ * character repeating the one before it, carrying on a run such as "abc" or
+ * "321", or following the one before it as it already did earlier on, as in
+ * a chunk said over and over, counts for a quarter. So "aaaaaaaaaaaa",
+ * "abcdefghijkl" and "Qz1!Qz1!Qz1!" are weak however long.
  */
 export function passwordStrength(password: string, min: number = MIN_ACCOUNT_PASSWORD): PasswordStrength {
   const characters = [...password]
@@ -38,12 +39,16 @@ export function passwordStrength(password: string, min: number = MIN_ACCOUNT_PAS
   let length = 0
   let previous: number | null = null
   let previousStep: number | null = null
+  const pairs = new Set<string>()
   for (const character of characters) {
     const point = character.codePointAt(0)!
     const step = previous === null ? null : point - previous
     const repeats = step === 0
     const carriesOnRun = step !== null && Math.abs(step) === 1 && step === previousStep
-    length += repeats || carriesOnRun ? 0.25 : 1
+    const pair = previous === null ? null : `${previous},${point}`
+    const pairSeen = pair !== null && pairs.has(pair)
+    if (pair !== null) pairs.add(pair)
+    length += repeats || carriesOnRun || pairSeen ? 0.25 : 1
     previous = point
     previousStep = step
   }
