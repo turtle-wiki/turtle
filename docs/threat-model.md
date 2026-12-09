@@ -73,7 +73,7 @@ A Share Link leaves out Subtrees with their own Grants ([ADR-0016](adr/0016-a-sh
 - A Token is a 256-bit secret kept only as a SHA-256 digest and looked up by it, so its value is never compared in the clear (`tokens.rs:192-214, 427-460`). It travels only in the `Authorization` header, and a wrong one is refused rather than falling back to the cookie (`http_api.rs:322-351`).
 - A Token can only take away: an Area limit and read-only both lower the owner's Role (`permissions.rs:131-143`), and an Area limit can name only Areas its maker can read (`tokens.rs:247-256`) and takes away Workspace Admin standing (`ops/mod.rs:480-487`).
 - A Token cannot sign in, make Tokens or manage them (`ops/mod.rs:648-654`).
-- Revoking a Token takes effect on the next request, and open editors are closed (`tokens.rs:365-373`). A Token that stops for want of a recent sign-in is refused (`tokens.rs:467-471`).
+- Revoking a Token takes effect on the next request, and open editors are closed (`tokens.rs:365-373`). Setting a new password through a reset link revokes every Token of that person, those of their connected apps among them (`tokens.rs:498-509`, `members.rs:537-542`). A Token that stops for want of a recent sign-in is refused (`tokens.rs:467-471`).
 - A standalone Agent holds only the Grants made to it by name and is managed only by a Workspace Admin (`ops/agents.rs:126-128`, `permissions.rs:53-62`).
 - MCP offers the operations through `Catalogue::call` and nothing beside them, hides browser-only ones, and refuses requests from a foreign `Origin` (`mcp.rs:55-60, 121-128, 177-217`).
 
@@ -135,12 +135,13 @@ Each in its own pull request, referring to #258:
 
 - **Security headers on every response** (14.4.4, 14.4.6, 14.4.7): `nosniff`, a `Referrer-Policy` and refusing to be framed, beside the share reader's own stricter policy (#277).
 - **Passwords of at least 12 characters** (2.1.1, #278).
+- **A password reset ends Tokens and connected apps.** It ended every session but left the Member's Tokens and connected apps working, so whoever knew the old password could keep a way in. Setting the new password now revokes them all, with their access tokens, refresh tokens and authorization codes (#287).
 - **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong (#276).
 
 ### Open, with the reason
 
 - **A Content Security Policy for the web app** (14.4.3). It needs the inline script in `web/index.html` moved or hashed and a check of every screen; it is worth doing after the headers above (#280).
-- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3). A password reset ends every session but leaves the Member's Tokens and connected apps working; it should end them too or say which are left (#279).
+- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3) (#279).
 - **Multi-factor authentication** (4.3.1) stays with the Identity Provider: Turtle's answer to it is signing in through one.
 - **No malware scan** (12.4.2). Turtle never runs an uploaded file and serves every one as a sandboxed download or an image; an operator who needs scanning can scan the data directory.
 - **HSTS** (14.4.5) belongs to whatever terminates TLS. The documentation should tell operators to send it.

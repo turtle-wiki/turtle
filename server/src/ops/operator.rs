@@ -135,6 +135,24 @@ mod tests {
     }
 
     #[test]
+    fn a_new_password_set_through_a_link_from_the_server_revokes_the_members_tokens() {
+        use crate::ops::tokens::{create_token, principal_for_token, NewToken};
+        let core = fresh();
+        let ada = member(&core, "Ada", true);
+        let by_hand = NewToken { name: "Backup script".into(), read_only: false, area_ids: None, expires_at: None, agent_id: None };
+        let token = create_token(&core, &ada, by_hand).unwrap().output.value;
+
+        let link = reset_password(&core, "member-ada@example.org").unwrap().link.unwrap();
+        // Making the link ends nothing; setting the password does.
+        assert!(principal_for_token(&core, &token).unwrap().is_some());
+        let secret = link.strip_prefix("/reset-password/").unwrap();
+        use_reset_link(&core, &Principal::Anonymous, None, NewPassword { secret: secret.into(), password: "remembered at last".into() })
+            .unwrap();
+
+        assert_eq!(principal_for_token(&core, &token).unwrap(), None);
+    }
+
+    #[test]
     fn a_reset_link_is_a_whole_address_when_the_public_url_is_known() {
         let mut core = fresh();
         core.core.set_public_url(Some(crate::public_url::PublicUrl::parse("https://wiki.example.org").unwrap()));

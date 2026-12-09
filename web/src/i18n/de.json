@@ -583,7 +583,7 @@
   "page_view.unknown_person": "Unbekannt",
   "page_view.versions": "Versionen",
   "password_reset.heading": "Neues Passwort wählen",
-  "password_reset.intro": "Ein neues Passwort meldet Sie überall sonst ab.",
+  "password_reset.intro": "Ein neues Passwort meldet Sie überall sonst ab. Ihre Tokens und verbundenen Apps funktionieren nicht mehr und müssen neu erstellt oder verbunden werden.",
   "password_reset.new_password": "Neues Passwort",
   "password_reset.submit": "Passwort festlegen",
   "password_reset.title": "Neues Passwort",

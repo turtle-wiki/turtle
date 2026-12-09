@@ -6,7 +6,7 @@
 mod support;
 
 use serde_json::{json, Value};
-use support::{http, TestServer};
+use support::{http, Member, TestServer};
 
 const PUBLIC_URL: &str = "https://turtle.example.org";
 
@@ -312,6 +312,57 @@ async fn a_client_keeps_its_connection_with_refresh_tokens_that_work_once() {
     let missing = refresh(&server, &client_id, "").await;
     assert_eq!(missing.status, 400);
     assert_eq!(json_of(&missing)["error"], "invalid_request");
+}
+
+/// Has `member` allow the client on the consent page, and returns the
+/// authorization code the client is sent.
+async fn allow(server: &TestServer, member: &Member, client_id: &str) -> String {
+    let authorize = get(server, &format!("/oauth/authorize?{}", authorization_query(client_id))).await;
+    let consent = authorize.header("location").unwrap().to_string();
+    let allowed = member.call("answer_connection_request", answer_from(&consent, true)).await;
+    parameter(allowed["redirect_to"].as_str().unwrap(), "code").unwrap()
+}
+
+#[tokio::test]
+async fn setting_a_new_password_disconnects_the_persons_apps_and_nobody_elses() {
+    let server = TestServer::start_with_public_url(PUBLIC_URL).await;
+    let ada = server.sign_up().await;
+    let ken = server.invite(&ada, "Ken").await;
+    let client_id = register(&server, "Claude").await;
+    let kens = json_of(&exchange(&server, &client_id, &allow(&server, &ken, &client_id).await, Some(VERIFIER)).await);
+    let adas = json_of(&exchange(&server, &client_id, &allow(&server, &ada, &client_id).await, Some(VERIFIER)).await);
+    // An app Ken allowed a moment ago has not fetched its connection yet.
+    let waiting_code = allow(&server, &ken, &client_id).await;
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    assert_eq!(mcp(&server, kens["access_token"].as_str(), list.clone()).await.status, 200);
+
+    let link = ada.call("create_password_reset", json!({ "id": ken.id().await })).await;
+    let secret = link["address"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    let reset = http::request(
+        server.addr(),
+        "POST",
+        "/api/reset_password",
+        &[("Content-Type", "application/json")],
+        &json!({ "secret": secret, "password": "a brand new password" }).to_string(),
+    )
+    .await;
+    assert_eq!(reset.status, 200, "resetting the password: {}", reset.body);
+
+    // Whoever connected an app with the old password no longer acts as Ken.
+    assert_eq!(mcp(&server, kens["access_token"].as_str(), list.clone()).await.status, 401);
+    let refreshed = refresh(&server, &client_id, kens["refresh_token"].as_str().unwrap()).await;
+    assert_eq!(refreshed.status, 400, "{}", refreshed.body);
+    assert_eq!(json_of(&refreshed)["error"], "invalid_grant");
+    let late = exchange(&server, &client_id, &waiting_code, Some(VERIFIER)).await;
+    assert_eq!(late.status, 400, "{}", late.body);
+    assert_eq!(json_of(&late)["error"], "invalid_grant");
+    let cookie = reset.header("set-cookie").and_then(|value| value.split(';').next()).unwrap();
+    let connected = server.member_with_cookie(cookie).call("list_tokens", json!({})).await;
+    assert_eq!(connected["tokens"], json!([]));
+
+    // Ada's connection to the same app is not Ken's.
+    assert_eq!(mcp(&server, adas["access_token"].as_str(), list).await.status, 200);
+    assert_eq!(refresh(&server, &client_id, adas["refresh_token"].as_str().unwrap()).await.status, 200);
 }
 
 #[tokio::test]

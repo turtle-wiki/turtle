@@ -495,6 +495,19 @@ fn sort_areas(areas: &mut [TokenArea]) {
     areas.sort_by(|a, b| (a.name.to_lowercase(), &a.id).cmp(&(b.name.to_lowercase(), &b.id)));
 }
 
+/// Revokes every Token a Member or Guest owns, those made by hand and those
+/// of the apps they connected, for when someone else may have made them, as
+/// after a password reset. An access token, a refresh token and a used
+/// authorization code go with their connection. The caller says
+/// `access_changed` once this is stored.
+pub(super) fn revoke_tokens_of(db: &Connection, member_id: &str) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM tokens WHERE member_id = ?1", [member_id])?;
+    // A code an app was given but has not exchanged yet belongs to no Token,
+    // and would still become a connection.
+    db.execute("DELETE FROM authorization_codes WHERE member_id = ?1", [member_id])?;
+    Ok(())
+}
+
 fn valid_name(name: &str) -> Result<String, OpError> {
     let name = name.trim();
     if name.is_empty() {
