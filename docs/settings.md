@@ -8,7 +8,7 @@ Turtle is configured with environment variables:
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `TURTLE_DATA` | `turtle-data` in the directory Turtle is started from | The data directory. It is created on the first start and holds the database, `turtle.db`, and the Attachments, each under the hash of its content in `attachments/`. |
+| `TURTLE_DATA` | `turtle-data` in the directory Turtle is started from | The data directory. It is created on the first start and holds the database, `turtle.db`, and the Attachments, each under the hash of its content in `attachments/`. [Backup](#backup) lists everything in it that a backup holds. |
 | `TURTLE_HOST` | `127.0.0.1` | The IP address Turtle listens on. The default lets in only connections from the same machine; `0.0.0.0` lets in every IPv4 address, `::` every address. The container image sets `0.0.0.0`. |
 | `TURTLE_PORT` | `4100` | The port Turtle listens on. |
 | `TURTLE_MAX_ATTACHMENT_MB` | `25` | The largest file, in MB, that can be attached to a Page; the web app refuses a larger one before uploading it. A larger file in an import is left out and reported; an import from Confluence names each one before anything is created. |
@@ -52,6 +52,28 @@ To connect other monitoring:
 - **Uptime Kuma** and similar: an HTTP monitor on `<address>/healthz`, expecting status `200`.
 - **A load balancer or reverse proxy**: its health check on path `/healthz`, healthy on `200`.
 - **Kubernetes**: one `httpGet` probe on path `/healthz` and port `4100` serves as both the liveness and the readiness probe; Turtle has no warm-up worth waiting for.
+
+## Backup
+
+`turtle backup <directory>` writes a backup of the Turtle the settings above name, also while Turtle is running on its data directory, and changes nothing in it. The documentation's Pages [Backup](https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup) and [Updating](https://docs.turtle-wiki.app/p/203cd1c8a685bc6433a30b38e21357e2/updating) say how to use it, how to restore and how to go back after an update; this is what it does ([ADR-0020](adr/0020-a-backup-is-a-data-directory-turtle-writes-itself.md)).
+
+The directory must not exist yet or be empty. What is written into it is a data directory:
+
+| In a backup | What it is |
+| --- | --- |
+| `turtle.db` | The database as of one moment, as one file. |
+| `attachments/`, `fonts/`, `pdf-logos/`, `profile-pictures/` | Every file that database names: Attachments, uploaded fonts, logos of PDF Styles and Profile pictures. |
+| `operator.log` | What was done from the command line, if anything was. |
+
+The search index is not in it: a Turtle started on the backup builds it from the database. Neither are `uploads/` and `downloads/`, which do not outlast Turtle stopping, nor `turtle.db.before-update`. To restore, start Turtle with `TURTLE_DATA` naming a copy of the backup.
+
+Run it as the commands below are run: with the same settings, as the same user and with the same `turtle` binary that Turtle runs with. It prints one line saying what it wrote and ends with status 0. When it is refused it says why, leaves the directory as it was and ends with status 1: for a directory that holds files, a data directory without a Turtle, a database of another version than the binary, and when files were removed from Turtle five times in a row while it was writing, which running it again solves. If the data directory itself lacks a file its database names, the backup is written without it, the file is named on standard error and the status is 0.
+
+```bash
+docker compose exec turtle turtle backup /backups/2026-12-09
+```
+
+A newer Turtle updates the database when it first starts on it, and the Release before then refuses that database. So before it changes anything, it keeps the database as it was in `turtle.db.before-update` beside it, and says so in its log. Only the copy from the newest update is kept, so the data directory needs room for the database twice. If the copy cannot be written, Turtle does not update the database and does not start. An update is applied whole or not at all: when it fails, the database is as it was.
 
 ## Getting back in
 
