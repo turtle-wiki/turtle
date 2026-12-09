@@ -137,11 +137,12 @@ Each in its own pull request, referring to #258:
 - **A Content Security Policy on every response** (14.4.3): `script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` wherever a route sets no policy of its own, so the web app, a Public Turtle's Pages and the consent screen run no script but Turtle's own files; the share reader and Attachments keep their stricter ones. The script that applies the chosen appearance before the first paint moved from `web/index.html` into a file for it. Nothing else is limited: with no `default-src`, styles, images, fonts, connections, media, frames shown inside Turtle and forms load from anywhere (#280).
 - **Passwords of at least 12 characters** (2.1.1, #278).
 - **A password reset ends Tokens and connected apps.** It ended every session but left the Member's Tokens and connected apps working, so whoever knew the old password could keep a way in. Setting the new password now revokes them all, with their access tokens, refresh tokens and authorization codes (#287).
+- **Changing one's password while signed in, and a mail when it changes** (2.1.5, 2.1.6, 2.2.3). `change_password` asks for the current password, which counts as a failed sign-in with that email address when wrong, and cannot be called through a Token. It ends the person's other sessions and keeps their Tokens and connected apps, since they proved they know the password. When Turtle sends mail, the person is mailed whenever their password changes, through it or a reset link, with what to do if it was not them; the mail never holds the password (#279).
 - **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong (#276).
 
 ### Open, with the reason
 
-- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3) (#279).
+- **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12) (#296, #297).
 - **Multi-factor authentication** (4.3.1) stays with the Identity Provider: Turtle's answer to it is signing in through one.
 - **No malware scan** (12.4.2). Turtle never runs an uploaded file and serves every one as a sandboxed download or an image; an operator who needs scanning can scan the data directory.
 - **HSTS** (14.4.5) belongs to whatever terminates TLS. The documentation should tell operators to send it.

@@ -21,6 +21,7 @@
   import LanguageScreen from './LanguageScreen.svelte'
   import MembersScreen from './MembersScreen.svelte'
   import NotificationsScreen from './NotificationsScreen.svelte'
+  import PasswordScreen from './PasswordScreen.svelte'
   import PdfStylesScreen from './PdfStylesScreen.svelte'
   import ShareLinksScreen from './ShareLinksScreen.svelte'
   import SigningInScreen from './SigningInScreen.svelte'
@@ -31,6 +32,7 @@
   const SCREENS: Record<Exclude<SettingsPageId, 'profile'>, Component> = {
     language: LanguageScreen,
     notifications: NotificationsScreen,
+    password: PasswordScreen,
     'connect-ai': ConnectAiScreen,
     'connected-apps': ConnectedAppsScreen,
     members: MembersScreen,
@@ -50,7 +52,7 @@
 
   const WIDE = '(min-width: 801px)'
 
-  const listed = $derived(session.member ? settingsPagesFor(session.member) : [])
+  const listed = $derived(session.member ? settingsPagesFor(session.member, session.passwordSignIn) : [])
   const shown = $derived(SETTINGS_PAGES.find(known => known.id === page) ?? null)
   /** A Workspace page asked for by someone who is no Workspace Admin. */
   const refused = $derived(shown?.section === 'workspace' && !session.member?.workspace_admin)

@@ -12,6 +12,7 @@ let identityProvider = $state.raw<OfferedProvider | null>(null)
 let release = $state.raw<Release | null>(null)
 let limits = $state.raw<Limits | null>(null)
 let commentMails = $state(true)
+let passwordSignIn = $state(false)
 
 /** Who is signed in, and whether the installation still needs its first account. */
 export const session = {
@@ -56,6 +57,10 @@ export const session = {
   get commentMails() {
     return commentMails
   },
+  /** Whether the signed-in Member or Guest signs in with a password, and so can change it. */
+  get passwordSignIn() {
+    return passwordSignIn
+  },
   /** Asks the server. Called once on start; the operations below keep it current afterwards. */
   async load() {
     const current = await call('get_session', {})
@@ -68,6 +73,7 @@ export const session = {
     release = current.release ?? null
     limits = current.limits ?? null
     commentMails = current.comment_mails ?? true
+    passwordSignIn = current.password_sign_in ?? false
     setAccountLanguage(current.language)
     loaded = true
   },
@@ -80,6 +86,7 @@ export const session = {
       release = current.release ?? null
       limits = current.limits ?? null
       commentMails = current.comment_mails ?? true
+      passwordSignIn = current.password_sign_in ?? false
       setAccountLanguage(current.language)
     })
   },
@@ -89,6 +96,7 @@ export const session = {
     release = null
     limits = null
     commentMails = true
+    passwordSignIn = false
     setAccountLanguage(null)
   },
   /**
