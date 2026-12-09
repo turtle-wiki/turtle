@@ -128,7 +128,15 @@ pub fn export_pdf(core: &Core, principal: &Principal, input: ToExportPdf) -> OpR
         logo,
         fonts,
     };
-    let pdf = pdf::typeset(document, &look)?;
+    let pdf = pdf::typeset(document, &look, core.typesetter()).map_err(|error| {
+        if error.is::<pdf::TooLarge>() {
+            OpError::InvalidInput(
+                "This PDF would take more memory than this Turtle has. Export a part of the Area instead, such as one Folder.".into(),
+            )
+        } else {
+            error.into()
+        }
+    })?;
     Ok(PdfExport {
         file_name: format!("{}.pdf", file_name_of(&name)),
         content: base64::engine::general_purpose::STANDARD.encode(pdf),
@@ -517,6 +525,53 @@ mod tests {
     fn folder(core: &Core, writer: &Principal, area_id: &str, parent: Option<&str>, title: &str) -> String {
         let entry = NewEntry { area_id: area_id.into(), parent_id: parent.map(Into::into), title: title.into() };
         create_folder(core, writer, entry).unwrap().output.id
+    }
+
+    /// A typesetter of its own that is a shell script doing `script`, in place
+    /// of Turtle started as `turtle typeset`.
+    #[cfg(unix)]
+    fn typesetter(dir: &std::path::Path, script: &str) -> pdf::Typesetter {
+        use std::os::unix::fs::PermissionsExt;
+        let program = dir.join("typesetter");
+        std::fs::write(&program, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        pdf::Typesetter::Child(program)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pdf_whose_typesetter_is_killed_is_refused_with_what_to_do_instead() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = fresh();
+        // As the operating system kills a process taking more memory than there is.
+        core.core.set_typesetter(typesetter(dir.path(), "kill -9 $$"));
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        page(&core, &grace, &area_id, None, "Runbook", "Restart the server.");
+        let input = ToExportPdf { area_id, entry_id: None, subtitle: None, pdf_style_id: None, include_subpages: None };
+
+        let refused = export_pdf(&core, &grace, input).unwrap_err();
+
+        assert_eq!(refused.kind(), "invalid_input");
+        assert_eq!(
+            refused.message(),
+            "This PDF would take more memory than this Turtle has. Export a part of the Area instead, such as one Folder."
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_pdf_whose_typesetter_fails_otherwise_is_an_internal_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = fresh();
+        core.core.set_typesetter(typesetter(dir.path(), "echo 'no fonts' >&2; exit 1"));
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let input = ToExportPdf { area_id, entry_id: None, subtitle: None, pdf_style_id: None, include_subpages: None };
+
+        let failed = export_pdf(&core, &grace, input).unwrap_err();
+
+        assert_eq!(failed.kind(), "internal");
     }
 
     #[test]

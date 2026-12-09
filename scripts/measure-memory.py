@@ -134,6 +134,35 @@ def count(entry):
     return 1 + sum(count(child) for child in entry.get("children", []))
 
 
+def resident_kb(pid):
+    """A process's resident memory in KB; 0 once it has ended."""
+    try:
+        with open(f"/proc/{pid}/status") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1])
+    except OSError:
+        pass
+    return 0
+
+
+def with_descendants(pid):
+    """The process and every process it started, and they started."""
+    found = [pid]
+    for parent in found:
+        try:
+            tasks = os.listdir(f"/proc/{parent}/task")
+        except OSError:
+            continue
+        for task in tasks:
+            try:
+                with open(f"/proc/{parent}/task/{task}/children") as children:
+                    found.extend(int(child) for child in children.read().split())
+            except OSError:
+                pass
+    return found
+
+
 class Turtle:
     """A Turtle of its own on a free port, and the memory it holds."""
 
@@ -164,12 +193,9 @@ class Turtle:
         self.process = None
 
     def rss(self):
-        """Resident memory in MB."""
-        with open(f"/proc/{self.process.pid}/status") as status:
-            for line in status:
-                if line.startswith("VmRSS:"):
-                    return int(line.split()[1]) // 1024
-        return 0
+        """Resident memory in MB of Turtle and the processes it started,
+        such as the one typesetting a PDF."""
+        return sum(resident_kb(pid) for pid in with_descendants(self.process.pid)) // 1024
 
     def measure(self, step, work):
         """Runs `work`, sampling memory meanwhile: the step, its peak, the
