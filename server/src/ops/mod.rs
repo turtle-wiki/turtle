@@ -85,6 +85,8 @@ pub struct Core {
     uploads_dir: std::path::PathBuf,
     /// The largest file, in bytes, that can be attached.
     attachment_limit: u64,
+    /// Where PDFs are typeset: in Turtle itself unless it is told otherwise.
+    typesetter: crate::pdf::Typesetter,
     import_limit: u64,
     /// The address Turtle is reached at from outside. OAuth is offered only
     /// when it is known (ADR-0010).
@@ -167,6 +169,7 @@ impl Core {
             profile_pictures: db_path.with_file_name("profile-pictures"),
             uploads_dir,
             attachment_limit: attachments::DEFAULT_ATTACHMENT_LIMIT,
+            typesetter: crate::pdf::Typesetter::Here,
             import_limit: import::DEFAULT_IMPORT_LIMIT,
             public_url: None,
             resolve: intranet::system_resolver(),
@@ -194,6 +197,15 @@ impl Core {
 
     pub fn attachment_limit(&self) -> u64 {
         self.attachment_limit
+    }
+
+    /// Sets where PDFs are typeset.
+    pub fn set_typesetter(&mut self, typesetter: crate::pdf::Typesetter) {
+        self.typesetter = typesetter;
+    }
+
+    pub fn typesetter(&self) -> &crate::pdf::Typesetter {
+        &self.typesetter
     }
 
     /// Sets the largest ZIP, in bytes, that can be imported at once.

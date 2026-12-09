@@ -1,10 +1,11 @@
-//! Typesetting a PDF Export with Typst, run inside Turtle as a library
-//! (ADR-0012).
+//! Typesetting a PDF Export with Typst, built into Turtle as a library
+//! (ADR-0012) and run in a process of its own (ADR-0018).
 //!
 //! The layout is a fixed Typst file. What goes into it, the content and the
 //! look, is handed to it as data in a JSON file it reads, so nothing from a
 //! Page is ever read as Typst: it is always shown as written.
 
+use anyhow::Context;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -374,8 +375,46 @@ pub fn logo_format(content: &[u8]) -> Option<LogoFormat> {
     shown.then_some(format)
 }
 
-/// Typesets the document in the look as a PDF.
-pub fn typeset(document: Document, look: &Look) -> anyhow::Result<Vec<u8>> {
+/// Where PDFs are typeset.
+#[derive(Debug, Clone, Default)]
+pub enum Typesetter {
+    /// In Turtle itself. Its memory stays with Turtle, partly for good:
+    /// Typst keeps the capacity of its caches (docs/memory.md). For tests.
+    #[default]
+    Here,
+    /// In a process of its own: this program, started as `turtle typeset`.
+    /// All the memory typesetting took goes back when it ends, and if it is
+    /// killed for taking too much, only the Export fails.
+    Child(std::path::PathBuf),
+}
+
+/// The argument that starts this program as a typesetter for Turtle.
+pub const TYPESET_COMMAND: &str = "typeset";
+
+/// A PDF could not be made because its typesetter ran out of memory: it was
+/// refused more, or killed, most likely by the operating system for taking
+/// more than there was.
+#[derive(Debug)]
+pub struct TooLarge;
+
+impl std::fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the process typesetting a PDF was killed")
+    }
+}
+
+impl std::error::Error for TooLarge {}
+
+/// What Typst is given to typeset: its files by path, the layout's data
+/// among them, and the uploaded fonts.
+struct Inputs {
+    files: Vec<(String, Vec<u8>)>,
+    fonts: Vec<Vec<u8>>,
+}
+
+/// Typesets the document in the look as a PDF. Fails with `TooLarge` when
+/// a typesetter of its own was killed.
+pub fn typeset(document: Document, look: &Look, typesetter: &Typesetter) -> anyhow::Result<Vec<u8>> {
     #[derive(Serialize)]
     struct Data<'a> {
         look: &'a Look,
@@ -396,19 +435,133 @@ pub fn typeset(document: Document, look: &Look) -> anyhow::Result<Vec<u8>> {
         logo: document.logo.as_ref().map(|logo| logo.format.path()),
         parts: document.parts,
     };
-    let mut files: HashMap<FileId, Bytes> =
-        document.images.into_iter().map(|(path, bytes)| (file_id(&path), Bytes::new(bytes))).collect();
+    let mut files: Vec<(String, Vec<u8>)> = document.images.into_iter().collect();
     if let Some(logo) = document.logo {
-        files.insert(file_id(logo.format.path()), Bytes::new(logo.content));
+        files.push((logo.format.path().to_string(), logo.content));
     }
-    files.insert(file_id("/data.json"), Bytes::new(serde_json::to_vec(&data)?));
-    let world = PdfWorld::new(LAYOUT, files, document.fonts);
+    files.push(("/data.json".to_string(), serde_json::to_vec(&data)?));
+    let inputs = Inputs { files, fonts: document.fonts };
     // A typesetting that panicked leaves nothing behind that the next needs.
     let _typesetting = TYPESETTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let result = typeset_world(&world);
-    // Typesetting frees hundreds of megabytes in small pieces.
-    crate::memory::give_back();
-    result
+    match typesetter {
+        Typesetter::Here => {
+            let result = typeset_inputs(inputs);
+            // Typesetting frees hundreds of megabytes in small pieces.
+            crate::memory::give_back();
+            result
+        }
+        Typesetter::Child(program) => typeset_in_child(program, inputs),
+    }
+}
+
+/// Typesets what standard input holds, as `typeset_in_child` writes it, and
+/// writes the PDF to standard output: what `turtle typeset` does.
+pub fn typeset_standard_input() -> anyhow::Result<()> {
+    use std::io::{Read, Write};
+    let mut given = Vec::new();
+    std::io::stdin().lock().read_to_end(&mut given)?;
+    let inputs = Inputs::read(&given)?;
+    drop(given);
+    let pdf = typeset_inputs(inputs)?;
+    let mut out = std::io::stdout().lock();
+    out.write_all(&pdf)?;
+    out.flush()?;
+    Ok(())
+}
+
+fn typeset_inputs(inputs: Inputs) -> anyhow::Result<Vec<u8>> {
+    let files = inputs.files.into_iter().map(|(path, bytes)| (file_id(&path), Bytes::new(bytes))).collect();
+    typeset_world(&PdfWorld::new(LAYOUT, files, inputs.fonts))
+}
+
+fn typeset_in_child(program: &std::path::Path, inputs: Inputs) -> anyhow::Result<Vec<u8>> {
+    use std::process::{Command, Stdio};
+    let mut child = Command::new(program)
+        .arg(TYPESET_COMMAND)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("starting {} to typeset a PDF", program.display()))?;
+    let stdin = child.stdin.take().expect("standard input is piped");
+    // Written beside reading the answer, so neither side waits on a full pipe.
+    // Dropping standard input once it is written tells the child that all
+    // of it has arrived.
+    let writing = std::thread::spawn(move || inputs.write_to(&mut std::io::BufWriter::new(stdin)));
+    let output = child.wait_with_output().context("waiting for the PDF being typeset")?;
+    let written = writing.join().map_err(|_| anyhow::anyhow!("handing a PDF to its typesetter panicked"))?;
+    if output.status.success() {
+        written.context("handing a PDF to its typesetter")?;
+        return Ok(output.stdout);
+    }
+    // What Rust says before it aborts when it is refused memory, as under
+    // a limit on how much a process may take.
+    let refused_memory = String::from_utf8_lossy(&output.stderr).contains("memory allocation of");
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        // SIGKILL: what the operating system sends a process taking more
+        // memory than there is.
+        if output.status.signal() == Some(9) || refused_memory {
+            return Err(TooLarge.into());
+        }
+    }
+    #[cfg(not(unix))]
+    if refused_memory {
+        return Err(TooLarge.into());
+    }
+    anyhow::bail!(
+        "typesetting a PDF in its own process failed ({}): {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+    )
+}
+
+impl Inputs {
+    /// As `turtle typeset` reads them: the number of files, then each
+    /// file's path and content, then the number of fonts and each font,
+    /// every number and length as eight bytes, little-endian.
+    fn write_to(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
+        fn put(bytes: &[u8], out: &mut impl std::io::Write) -> std::io::Result<()> {
+            out.write_all(&(bytes.len() as u64).to_le_bytes())?;
+            out.write_all(bytes)
+        }
+        out.write_all(&(self.files.len() as u64).to_le_bytes())?;
+        for (path, bytes) in &self.files {
+            put(path.as_bytes(), out)?;
+            put(bytes, out)?;
+        }
+        out.write_all(&(self.fonts.len() as u64).to_le_bytes())?;
+        for font in &self.fonts {
+            put(font, out)?;
+        }
+        out.flush()
+    }
+
+    fn read(mut given: &[u8]) -> anyhow::Result<Inputs> {
+        fn number(given: &mut &[u8]) -> anyhow::Result<usize> {
+            let (number, rest) = given.split_first_chunk::<8>().context("the input for typesetting ends early")?;
+            *given = rest;
+            Ok(usize::try_from(u64::from_le_bytes(*number))?)
+        }
+        fn bytes(given: &mut &[u8]) -> anyhow::Result<Vec<u8>> {
+            let length = number(given)?;
+            anyhow::ensure!(given.len() >= length, "the input for typesetting ends early");
+            let (bytes, rest) = given.split_at(length);
+            *given = rest;
+            Ok(bytes.to_vec())
+        }
+        let mut files = Vec::new();
+        for _ in 0..number(&mut given)? {
+            let path = String::from_utf8(bytes(&mut given)?)?;
+            files.push((path, bytes(&mut given)?));
+        }
+        let mut fonts = Vec::new();
+        for _ in 0..number(&mut given)? {
+            fonts.push(bytes(&mut given)?);
+        }
+        Ok(Inputs { files, fonts })
+    }
 }
 
 /// Held while a PDF is typeset. Typesetting takes memory in proportion to
