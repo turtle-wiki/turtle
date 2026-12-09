@@ -19,6 +19,8 @@
 # server created, so a fixture holds no secret of any installation. They are
 # written beside the data directory, in credentials.json, for the test.
 set -euo pipefail
+# Made absolute before the cd, so a path relative to where it was run works.
+binary="${TURTLE_BINARY:+$(realpath "$TURTLE_BINARY")}"
 cd "$(dirname "$0")/.."
 
 tag="${1:-}"
@@ -41,7 +43,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-binary="${TURTLE_BINARY:-}"
 if [ -z "$binary" ]; then
   source scripts/lib/find-cargo.sh
   git worktree add --quiet --detach "$work/source" "$tag"
