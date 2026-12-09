@@ -204,6 +204,17 @@ impl TestServer {
         }
     }
 
+    /// Starts a server on a copy of `data_dir`, as someone does who restores
+    /// a backup into a fresh installation. What it is a copy of stays as it is.
+    pub async fn start_on_copy_of(data_dir: &Path) -> TestServer {
+        let copy = tempfile::tempdir().expect("creating a temporary data directory");
+        copy_directory(data_dir, copy.path());
+        let settings = Settings::default();
+        let logged = Arc::new(Mutex::new(Vec::new()));
+        let (process, addr) = launch(copy.path(), None, &settings, logged.clone()).await;
+        TestServer { process: Some(process), addr, data_dir: copy, saves: None, settings, logged }
+    }
+
     /// Every line the server has written to its standard error so far.
     pub async fn logged(&self) -> Vec<String> {
         self.logged.lock().await.clone()
@@ -446,6 +457,20 @@ async fn launch(
     });
 
     (process, addr)
+}
+
+/// Copies everything in `from` into `to`, which exists.
+fn copy_directory(from: &Path, to: &Path) {
+    for entry in std::fs::read_dir(from).expect("reading a directory to copy") {
+        let entry = entry.expect("reading a directory to copy");
+        let target = to.join(entry.file_name());
+        if entry.file_type().expect("telling a file from a directory").is_dir() {
+            std::fs::create_dir(&target).expect("creating a directory of the copy");
+            copy_directory(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), &target).expect("copying a file");
+        }
+    }
 }
 
 const OIDC_SETTINGS: [&str; 7] = [

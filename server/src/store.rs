@@ -20,6 +20,74 @@ pub fn existing_database_in(data_dir: &Path) -> Option<PathBuf> {
 
 const DATABASE_FILE: &str = "turtle.db";
 
+/// Added to the database's file name for the copy of it kept before an
+/// update: `turtle.db.before-update`.
+const BEFORE_UPDATE: &str = "before-update";
+
+/// Where the copy of this database lies that Turtle keeps before an update
+/// changes it: beside it, so it is found and has the room the database has.
+pub fn copy_before_update_of(path: &Path) -> PathBuf {
+    with_added_extension(path, BEFORE_UPDATE)
+}
+
+fn with_added_extension(path: &Path, extension: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".");
+    name.push(extension);
+    PathBuf::from(name)
+}
+
+/// Writes the database as it is at this moment into the file `into`, which
+/// must not exist yet. SQLite writes it itself, from one read of the
+/// database, so the file is whole whatever Turtle writes meanwhile; a copy
+/// of the file of a database in use is not. What it writes is one file,
+/// with nothing in a write-ahead log beside it.
+pub fn write_copy(path: &Path, into: &Path) -> anyhow::Result<()> {
+    let db = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
+    write_copy_of(&db, into)
+}
+
+fn write_copy_of(db: &Connection, into: &Path) -> anyhow::Result<()> {
+    // SQLite takes a name that starts with `file:` for a URI, and a
+    // relative path can; an absolute one cannot.
+    let into = std::path::absolute(into).with_context(|| format!("finding where {} is", into.display()))?;
+    let name = into.to_str().with_context(|| format!("{} is not a name SQLite can write to", into.display()))?;
+    db.execute("VACUUM INTO ?1", [name]).with_context(|| format!("writing the database to {}", into.display()))?;
+    Ok(())
+}
+
+/// Keeps the database as it is, before an update changes it, in
+/// `copy_before_update_of`: the way back to the Release that wrote it, which
+/// refuses the database once it is updated. Only this one copy is kept. It
+/// is written beside its place first, so the copy from the update before
+/// stays until this one is whole.
+fn keep_copy_before_update(db: &Connection, path: &Path) -> anyhow::Result<()> {
+    let copy = copy_before_update_of(path);
+    let partial = with_added_extension(&copy, "partial");
+    let written = remove_if_there(&partial)
+        .map_err(anyhow::Error::new)
+        .and_then(|()| write_copy_of(db, &partial))
+        .and_then(|()| std::fs::rename(&partial, &copy).with_context(|| format!("moving {} into place", partial.display())));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    written.with_context(|| {
+        format!(
+            "Turtle keeps a copy of the database before an update changes it, and could not write it to {}. The database is as it was. Make room, or let Turtle write to its data directory, and start it again.",
+            copy.display()
+        )
+    })?;
+    println!("Kept the database as it was before this update in {}.", copy.display());
+    Ok(())
+}
+
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Schema changes, applied in order on start. The database remembers how many
 /// it has seen, so a migration is never edited once released: add a new one.
 /// A migration is known by its position alone. When two branches each add
@@ -601,12 +669,23 @@ pub fn open(path: &Path) -> anyhow::Result<Connection> {
         "{} was written by a newer version of Turtle",
         path.display()
     );
-    for (index, migration) in MIGRATIONS.iter().enumerate().skip(applied) {
+    if applied < MIGRATIONS.len() {
+        // A database that is new holds nothing to go back to.
+        let holds_something: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master)", [], |row| row.get(0))?;
+        if holds_something {
+            keep_copy_before_update(&db, path)?;
+        }
+        // All of them or none: an update that fails part way leaves the
+        // database as the Release before wrote it, which still starts on
+        // it, and the next start does not put a half-updated database in
+        // the place of the copy kept above.
         let transaction = db.transaction()?;
-        transaction
-            .execute_batch(migration)
-            .with_context(|| format!("applying migration {}", index + 1))?;
-        transaction.pragma_update(None, "user_version", index as i64 + 1)?;
+        for (index, migration) in MIGRATIONS.iter().enumerate().skip(applied) {
+            transaction
+                .execute_batch(migration)
+                .with_context(|| format!("applying migration {}", index + 1))?;
+        }
+        transaction.pragma_update(None, "user_version", MIGRATIONS.len() as i64)?;
         transaction.commit()?;
     }
     Ok(db)
@@ -900,6 +979,196 @@ mod tests {
         db.execute("DELETE FROM nodes WHERE id = 'p1'", []).unwrap();
         let default: Option<String> = db.query_row("SELECT default_template_id FROM areas WHERE id = 'a1'", [], |row| row.get(0)).unwrap();
         assert_eq!(default, None);
+    }
+
+    /// A database as the Release before this one left it, with a Member in
+    /// it: every migration but the last is applied.
+    fn database_of_the_release_before(path: &Path) -> usize {
+        let before = MIGRATIONS.len() - 1;
+        let old = Connection::open(path).unwrap();
+        for migration in &MIGRATIONS[..before] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", before as i64).unwrap();
+        add_member(&old).unwrap();
+        before
+    }
+
+    fn applied(db: &Connection) -> usize {
+        db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)).unwrap() as usize
+    }
+
+    fn member_names(db: &Connection) -> Vec<String> {
+        let mut statement = db.prepare("SELECT name FROM members ORDER BY name").unwrap();
+        let names = statement.query_map([], |row| row.get(0)).unwrap();
+        names.collect::<Result<_, _>>().unwrap()
+    }
+
+    /// The tables and indexes of a database, as they were created.
+    fn schema(db: &Connection) -> Vec<(String, Option<String>)> {
+        let mut statement = db.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").unwrap();
+        let schema = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?))).unwrap();
+        schema.collect::<Result<_, _>>().unwrap()
+    }
+
+    #[test]
+    fn a_database_is_kept_as_it_was_before_an_update_changes_it_and_only_then() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let before = database_of_the_release_before(&path);
+        let copy = copy_before_update_of(&path);
+        assert_eq!(copy, data_dir.path().join("turtle.db.before-update"));
+
+        let db = open(&path).unwrap();
+
+        assert_eq!(applied(&db), MIGRATIONS.len(), "the database is updated");
+        let kept = Connection::open(&copy).unwrap();
+        assert_eq!((applied(&kept), member_names(&kept)), (before, vec!["Ada".to_string()]), "the copy is not");
+        drop(kept);
+        let files: Vec<_> = std::fs::read_dir(data_dir.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert!(!files.iter().any(|name| name.to_string_lossy().ends_with(".partial")), "{files:?}");
+
+        // A later start has nothing to update: it makes no copy and keeps this one.
+        db.execute("UPDATE members SET name = 'Ada Lovelace'", []).unwrap();
+        drop(db);
+        let as_it_was = std::fs::read(&copy).unwrap();
+        let db = open(&path).unwrap();
+        assert_eq!(member_names(&db), ["Ada Lovelace"]);
+        assert_eq!(std::fs::read(&copy).unwrap(), as_it_was);
+    }
+
+    #[test]
+    fn the_copy_kept_before_an_update_is_the_way_back_to_the_release_before() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let before = database_of_the_release_before(&path);
+        let schema_before = schema(&Connection::open(&path).unwrap());
+        {
+            let updated = open(&path).unwrap();
+            updated.execute("UPDATE members SET name = 'Changed after the update'", []).unwrap();
+            assert!(applied(&updated) > before, "which the Release before refuses, as written by a newer Turtle");
+        }
+
+        // Going back: Turtle is stopped, and the copy takes the database's place.
+        std::fs::rename(copy_before_update_of(&path), &path).unwrap();
+
+        // Opened as the Release before does, which has only its own migrations.
+        let back = Connection::open(&path).unwrap();
+        back.pragma_update(None, "journal_mode", "WAL").unwrap();
+        assert_eq!(applied(&back), before, "nothing for the Release before to refuse");
+        assert_eq!(schema(&back), schema_before, "its tables, without what the update added");
+        assert_eq!(member_names(&back), ["Ada"], "and what it held when the update began");
+        add_member(&back).expect_err("Ada is there already");
+        back.execute("UPDATE members SET name = 'Ada Lovelace'", []).expect("it can be written to");
+    }
+
+    #[test]
+    fn only_the_copy_from_the_newest_update_is_kept() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let before = database_of_the_release_before(&path);
+        let copy = copy_before_update_of(&path);
+        std::fs::write(&copy, "the copy an earlier update kept").unwrap();
+
+        open(&path).unwrap();
+
+        assert_eq!(applied(&Connection::open(&copy).unwrap()), before);
+        let beside: Vec<String> = std::fs::read_dir(data_dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|name| name.contains("before-update"))
+            .collect();
+        assert_eq!(beside, ["turtle.db.before-update"]);
+    }
+
+    #[test]
+    fn a_new_database_is_not_copied_and_the_oldest_one_is() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        open(&path).unwrap();
+        assert!(!copy_before_update_of(&path).exists(), "there was nothing to keep");
+
+        // What the first slice wrote, before migrations were numbered.
+        let oldest_dir = tempfile::tempdir().unwrap();
+        let oldest = database_in(oldest_dir.path()).unwrap();
+        Connection::open(&oldest)
+            .unwrap()
+            .execute_batch("CREATE TABLE pages (id TEXT PRIMARY KEY, state BLOB NOT NULL); INSERT INTO pages (id, state) VALUES ('p1', x'0102');")
+            .unwrap();
+        open(&oldest).unwrap();
+        let kept = Connection::open(copy_before_update_of(&oldest)).unwrap();
+        assert_eq!(applied(&kept), 0);
+        assert_eq!(kept.query_row("SELECT count(*) FROM pages", [], |row| row.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_database_whose_copy_cannot_be_written_is_not_updated() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        let before = database_of_the_release_before(&path);
+        // Something Turtle cannot put the copy in the place of.
+        let in_the_way = copy_before_update_of(&path);
+        std::fs::create_dir(&in_the_way).unwrap();
+        std::fs::write(in_the_way.join("kept"), "").unwrap();
+
+        let error = open(&path).unwrap_err();
+
+        let said = format!("{error:#}");
+        assert!(said.contains("could not write it to") && said.contains("turtle.db.before-update"), "{said}");
+        assert!(said.contains("The database is as it was."), "{said}");
+        let db = Connection::open(&path).unwrap();
+        assert_eq!((applied(&db), member_names(&db)), (before, vec!["Ada".to_string()]));
+        let mut left: Vec<_> = std::fs::read_dir(data_dir.path()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        left.retain(|name| name.to_string_lossy().ends_with(".partial"));
+        assert!(left.is_empty(), "nothing half-written is left: {left:?}");
+    }
+
+    #[test]
+    fn an_update_that_fails_part_way_changes_nothing_and_keeps_the_way_back() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        // What the first slice wrote, with a table in the way of the third
+        // migration: the first two can be applied, the third cannot.
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE pages (id TEXT PRIMARY KEY, state BLOB NOT NULL);
+                 INSERT INTO pages (id, state) VALUES ('p1', x'0102');
+                 CREATE TABLE areas (in_the_way TEXT);",
+            )
+            .unwrap();
+        let schema_before = schema(&Connection::open(&path).unwrap());
+
+        // Twice, as when whatever runs Turtle starts it again after it failed.
+        for _ in 0..2 {
+            let error = open(&path).unwrap_err();
+            assert!(format!("{error:#}").contains("applying migration 3"), "{error:#}");
+
+            for database in [path.clone(), copy_before_update_of(&path)] {
+                let db = Connection::open(&database).unwrap();
+                assert_eq!(applied(&db), 0, "{}", database.display());
+                assert_eq!(schema(&db), schema_before, "no table of the second migration in {}", database.display());
+                assert_eq!(db.query_row("SELECT count(*) FROM pages", [], |row| row.get::<_, i64>(0)).unwrap(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_holds_the_database_as_of_one_moment_while_it_is_written_to() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        // Turtle, with something not yet moved from the write-ahead log into the file.
+        let turtle = open(&path).unwrap();
+        add_member(&turtle).unwrap();
+        let into = data_dir.path().join("copy.db");
+
+        write_copy(&path, &into).unwrap();
+        turtle.execute("UPDATE members SET name = 'Later'", []).unwrap();
+
+        let taken = Connection::open(&into).unwrap();
+        assert_eq!((applied(&taken), member_names(&taken)), (MIGRATIONS.len(), vec!["Ada".to_string()]));
+        assert_eq!(std::fs::read_dir(data_dir.path()).unwrap().filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with("copy")).count(), 1, "one file");
+        write_copy(&path, &into).expect_err("a copy never overwrites a file");
     }
 
     #[test]
