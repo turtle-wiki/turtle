@@ -117,3 +117,23 @@ Under a limit of 1 GB (a cgroup's `memory.limit_in_bytes`, as a container or a s
 | the same Export in base64 | 273 MB | 100 MB |
 
 The download takes nothing a sample every 50 ms would see; the browser, which held the base64, the ZIP and the file it saved besides, now holds none of it.
+
+## Run of 2026-12-09: Release 0.8.0
+
+Before tagging 0.8.0, on another machine than the runs before: a Podman VM on an Apple M5 Pro, 4 cores, 6 GB memory, Linux 7.1 for aarch64; Rust 1.100, release build, glibc 2.36. Before: the latest number for each step in the runs above. After: 0.8.0 as prepared for its tag (b521eee), which holds all their changes.
+
+| Step | Before: peak | after the step | After: peak | after the step |
+| --- | ---: | ---: | ---: | ---: |
+| idle after starting, empty | 28 MB | 28 MB | 26 MB | 26 MB |
+| Confluence import, 2,000 Pages, 75 MB ZIP | 96 MB | 96 MB | 94 MB | 94 MB |
+| settled, search index caught up | 97 MB | 97 MB | 95 MB | 95 MB |
+| 20 searches | 96 MB | 96 MB | 97 MB | 97 MB |
+| Export of the Area as a ZIP (75 MB), as a download | 96 MB | 96 MB | 97 MB | 97 MB |
+| the same Export in base64 | 273 MB | 100 MB | 295 MB | 114 MB |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,546 MB | 141 MB | 1,557 MB | 147 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 3,007 MB | 184 MB | 3,031 MB | 168 MB |
+| idle after all of it | 184 MB | 184 MB | 168 MB | 168 MB |
+| restarted, search index as it was | 29 MB | 29 MB | 26 MB | 26 MB |
+| restarted, search index rebuilt, 2,000 Pages | 42 MB | 36 MB | 41 MB | 33 MB |
+
+No step needs a fifth more. The largest difference, the base64 ZIP Export at 8 % more at its peak and 14 MB more afterwards, is what the allocator keeps of a 75 MB ZIP held about 2.5 times over, and it changed with the machine, not with the code: nothing on the way to an Export changed after the run that measured it.
