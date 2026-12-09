@@ -31,20 +31,30 @@ fn main() -> io::Result<()> {
         std::process::exit(1);
     }
 
+    // Each file is read once and embedded from a copy of what was read, so
+    // its tag always belongs to the bytes served, even if `web/dist` is
+    // rebuilt while the server compiles.
+    let out = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let copies = out.join("web_app");
+    if copies.exists() {
+        fs::remove_dir_all(&copies)?;
+    }
+    fs::create_dir_all(&copies)?;
     let mut list = String::from("&[\n");
-    for (name, path) in &files {
-        let etag = entity_tag(&fs::read(path)?);
+    for (index, (name, path)) in files.iter().enumerate() {
+        let content = fs::read(path)?;
+        let etag = entity_tag(&content);
+        let copy = copies.join(index.to_string());
+        fs::write(&copy, &content)?;
+        let copy = copy.to_string_lossy();
         writeln!(
             list,
-            "    File {{ name: {name:?}, content: include_bytes!({path:?}), etag: {etag:?} }},"
+            "    File {{ name: {name:?}, content: include_bytes!({copy:?}), etag: {etag:?} }},"
         )
         .unwrap();
     }
     list.push(']');
-    fs::write(
-        Path::new(&env::var("OUT_DIR").unwrap()).join("web_app_files.rs"),
-        list,
-    )
+    fs::write(out.join("web_app_files.rs"), list)
 }
 
 /// A strong entity tag from the file's content: the same file keeps it
