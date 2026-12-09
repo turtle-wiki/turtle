@@ -7,16 +7,10 @@
     <meta name="color-scheme" content="light dark" />
     <title>Turtle</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-    <script>
-      // The appearance chosen in this browser applies before the first paint,
-      // so the other one never flashes. appearance.svelte.ts keeps the choice.
-      try {
-        const choice = localStorage.getItem('turtle-appearance')
-        if (choice === 'light' || choice === 'dark') document.documentElement.dataset.appearance = choice
-      } catch {
-        // Without storage the system decides.
-      }
-    </script>
+    <!-- The appearance chosen in this browser, applied before the first paint: the browser waits for a script
+         in the head that is neither a module nor marked async or defer. It is a file because Turtle's
+         Content Security Policy runs no inline script. -->
+    <script src="/appearance.js"></script>
   </head>
   <body>
     <div id="app"></div>

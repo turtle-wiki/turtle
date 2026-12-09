@@ -134,13 +134,13 @@ Findings that someone could use against the latest Release are kept out of this 
 Each in its own pull request, referring to #258:
 
 - **Security headers on every response** (14.4.4, 14.4.6, 14.4.7): `nosniff`, a `Referrer-Policy` and refusing to be framed, beside the share reader's own stricter policy (#277).
+- **A Content Security Policy on every response** (14.4.3): `script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'` wherever a route sets no policy of its own, so the web app, a Public Turtle's Pages and the consent screen run no script but Turtle's own files; the share reader and Attachments keep their stricter ones. The script that applies the chosen appearance before the first paint moved from `web/index.html` into a file for it. Nothing else is limited: with no `default-src`, styles, images, fonts, connections, media, frames shown inside Turtle and forms load from anywhere (#280).
 - **Passwords of at least 12 characters** (2.1.1, #278).
 - **A password reset ends Tokens and connected apps.** It ended every session but left the Member's Tokens and connected apps working, so whoever knew the old password could keep a way in. Setting the new password now revokes them all, with their access tokens, refresh tokens and authorization codes (#287).
 - **Search and Versions for read-only Tokens.** `search`, `list_versions`, `get_version` and `compare_versions` do not say they change nothing, so a read-only Token is refused them. That is safe but wrong (#276).
 
 ### Open, with the reason
 
-- **A Content Security Policy for the web app** (14.4.3). It needs the inline script in `web/index.html` moved or hashed and a check of every screen; it is worth doing after the headers above (#280).
 - **Breached passwords, a strength meter and showing the password** (2.1.7, 2.1.8, 2.1.12), **changing one's password while signed in** (2.1.5) and **a mail when it changes** (2.2.3) (#279).
 - **Multi-factor authentication** (4.3.1) stays with the Identity Provider: Turtle's answer to it is signing in through one.
 - **No malware scan** (12.4.2). Turtle never runs an uploaded file and serves every one as a sandboxed download or an image; an operator who needs scanning can scan the data directory.

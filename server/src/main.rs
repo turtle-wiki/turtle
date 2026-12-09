@@ -342,12 +342,26 @@ fn listening_host() -> anyhow::Result<IpAddr> {
     }
 }
 
+/// The Content Security Policy of every response whose route set none of
+/// its own: the web app, a Public Turtle's Pages and the consent screen
+/// among them. Scripts run from Turtle's own files alone, so nothing
+/// written into a page runs, whether inline or from another site; no plugin
+/// loads, no `<base>` redirects the app's addresses, and no other page
+/// frames Turtle. Everything else is left open, as there is no
+/// `default-src`: styles, images, fonts, connections, media and frames among
+/// them, as the web app sets inline styles and shows the images a Page's
+/// Markdown names.
+/// No `form-action`: a browser would hold the consent screen's way on to
+/// the connected app's address against it.
+const CONTENT_SECURITY_POLICY: &str = "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
 /// Headers every response carries, unless its route set its own, as the
 /// share reader does with a stricter policy and Attachments with their
 /// sandbox: a browser takes each file for the type Turtle says it is, sends
 /// no address of Turtle's to other sites, as a reset or invitation link is
-/// one, and shows Turtle in no frame of another page. A policy of the
-/// route's own that says nothing of frames is given `frame-ancestors` too.
+/// one, shows Turtle in no frame of another page and runs no script but
+/// Turtle's own. A policy of the route's own that says nothing of frames is
+/// given `frame-ancestors` too.
 async fn with_security_headers(mut response: Response) -> Response {
     let headers = response.headers_mut();
     for (name, value) in [
@@ -358,7 +372,7 @@ async fn with_security_headers(mut response: Response) -> Response {
         headers.entry(name).or_insert(header::HeaderValue::from_static(value));
     }
     let policy = match headers.get(header::CONTENT_SECURITY_POLICY).map(|own| own.to_str()) {
-        None => Some("frame-ancestors 'none'".to_string()),
+        None => Some(CONTENT_SECURITY_POLICY.to_string()),
         Some(Ok(own)) if !own.contains("frame-ancestors") => Some(format!("{own}; frame-ancestors 'none'")),
         Some(_) => None,
     };

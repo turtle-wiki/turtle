@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import html from '../../index.html?raw'
+import prePaintScript from '../../public/appearance.js?raw'
 
 function fakeBrowser(stored: Record<string, string> = {}) {
   const storage = new Map(Object.entries(stored))
@@ -79,11 +80,14 @@ test('without storage the choice still applies for as long as the page is open',
   expect(root.dataset.appearance).toBe('dark')
 })
 
-/** Runs the script index.html runs before anything is painted. */
+/**
+ * Runs the script index.html runs before anything is painted: a file of its
+ * own, as Turtle's Content Security Policy runs no inline script.
+ */
 function runPrePaintScript() {
-  const script = html.match(/<head>[\s\S]*?<script>([\s\S]*?)<\/script>[\s\S]*?<\/head>/)?.[1]
-  if (!script) throw new Error('index.html has no script in its head')
-  new Function(script)()
+  const head = html.match(/<head>([\s\S]*?)<\/head>/)?.[1] ?? ''
+  if (!head.includes('<script src="/appearance.js"></script>')) throw new Error('index.html does not load appearance.js in its head')
+  new Function(prePaintScript)()
 }
 
 test('before the first paint the page takes on the choice kept in the browser', async () => {
@@ -109,5 +113,11 @@ test('before the first paint, without storage, the page is left to the system', 
     },
   })
   expect(runPrePaintScript).not.toThrow()
+  expect(root.dataset.appearance).toBeUndefined()
+})
+
+test('before the first paint, a kept value that is not an appearance leaves the page to the system', () => {
+  const { root } = fakeBrowser({ 'turtle-appearance': 'sepia' })
+  runPrePaintScript()
   expect(root.dataset.appearance).toBeUndefined()
 })
