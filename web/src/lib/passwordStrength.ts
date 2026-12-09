@@ -1,7 +1,7 @@
 /*
  * A rough estimate of how hard a new password is to guess, for the meter
  * beside it (ASVS 4.0.3 2.1.8). It only advises: the server decides what it
- * accepts, by length and the list of common passwords. Small on purpose,
+ * accepts, by its length. Small on purpose,
  * where zxcvbn would add hundreds of kilobytes to every page.
  */
 
