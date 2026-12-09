@@ -74,6 +74,21 @@
     if (area) document.title = t('document.title', { screen: t('area_settings.document_title', { area: areaName(area) }) })
   })
 
+  /*
+   * The Area renamed elsewhere, from the command palette say, shows up in
+   * the list of Areas; its new name is taken over here as well.
+   */
+  let nameInList: string | undefined
+  $effect(() => {
+    const name = navigation.areas?.find(listed => listed.id === id)?.name
+    untrack(() => {
+      if (area && name !== undefined && nameInList !== undefined && name !== nameInList && name !== area.name) {
+        area = { ...area, name }
+      }
+      nameInList = name
+    })
+  })
+
   $effect(() => {
     if (!area) return
     // An address with an outdated or missing name is corrected in place (ADR-0007).
