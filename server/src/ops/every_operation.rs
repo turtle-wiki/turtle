@@ -196,6 +196,15 @@ fn table() -> Vec<Row> {
         ("list_members_tokens", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("describe_connecting", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("set_connecting_ai", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_backup_targets", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        (
+            "set_git_backup_target",
+            |_| json!({"address": "https://github.com/team/wiki-backup.git"}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
+        ),
+        // No Backup Target is set up, so a Workspace Admin finds none.
+        ("remove_backup_target", |_| json!({"id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
+        ("back_up_now", |_| json!({"id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
         // This Turtle offers no OAuth, so no connection request exists.
         ("describe_connection_request", |_| json!({"client_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         ("answer_connection_request", |_| json!({"client_id": "made-up", "allow": true}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),

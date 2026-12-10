@@ -4396,6 +4396,7 @@ dependencies = [
  "pdf-extract",
  "pulldown-cmark",
  "quick-xml 0.42.0",
+ "ring",
  "rusqlite",
  "schemars",
  "serde",

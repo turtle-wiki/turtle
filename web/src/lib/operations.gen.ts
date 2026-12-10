@@ -116,6 +116,43 @@ their titles, at most 500. */
   pages: Backlink[]
 }
 
+export type BackupOutcome = "pushed" | "unchanged" | "access_refused" | "not_found" | "branch_moved" | "unreachable" | "no_git" | "set_by_no_admin" | "token_unreadable" | "failed"
+
+export type BackupRun = {
+  /** When it ran, in seconds since the Unix epoch. */
+  at: number
+  /** The commit the branch held after it, for a run that worked. */
+  commit?: string | null
+  outcome: BackupOutcome
+}
+
+export type BackupTarget = {
+  /** The repository's HTTPS address. */
+  address: string
+  /** The branch Turtle writes to. */
+  branch: string
+  /** Whether an access token is set; the token itself is never given back. */
+  has_access_token: boolean
+  id: string
+  /** What kind of place it is: `git`, a Git repository, for now the only kind. */
+  kind: string
+  /** How the last run went; none before the first. */
+  last_run?: BackupRun | null
+  /** When the next run is due by itself, in seconds since the Unix epoch. */
+  next_run_at: number
+  /** When it was last set up, in seconds since the Unix epoch. */
+  set_at: number
+  /** The name of the Workspace Admin who set it up, as whom a run reads. */
+  set_by: string
+}
+
+export type BackupTargets = {
+  /** Whether an access token can be saved: whoever runs Turtle has set
+`TURTLE_SECRET_KEY`, which seals it (ADR-0021). */
+  can_keep_access_token: boolean
+  targets: BackupTarget[]
+}
+
 export type CallingAgent = {
   id: string
   name: string
@@ -1653,6 +1690,43 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
+  /** Lists the Backup Targets: where Turtle writes the Export of every Area but the Personal Areas by itself, once a day and when asked, with how the last run went. For now there is at most one, a Git repository. Its access token is never given back, only whether one is set. Only a Workspace Admin can list them. */
+  list_backup_targets: {
+    input: Record<string, never>
+    output: BackupTargets
+  }
+  /** Makes a Git repository the Workspace's Backup Target, or changes the one there is. Turtle then writes the Export of every Area but the Personal Areas into the branch, as one directory per Area, once a day and on back_up_now, and replaces whatever else the branch holds, so give it a branch nothing else writes to. It reads as the Workspace Admin who sets the target, also Pages a Grant keeps from others, so the repository must be as private as the Workspace. Only a Workspace Admin can set it. */
+  set_git_backup_target: {
+    input: {
+      /** An access token that may write to the repository, such as a GitHub
+fine-grained token or a GitLab project access token. If absent or empty, the
+one set before is kept while the address stays the same; a new
+address never gets the old token. Turtle keeps it sealed with
+`TURTLE_SECRET_KEY`, and refuses one while that is not set. */
+      access_token?: string | null
+      /** The repository's address, starting `https://`, such as
+`https://github.com/team/wiki-backup.git`. A user name the host wants
+with the token goes before the host, as in `https://oauth2@gitlab.com/…`. */
+      address: string
+      /** The branch to write to; `main` if absent. */
+      branch?: string | null
+    }
+    output: BackupTarget
+  }
+  /** Stops writing to a Backup Target and forgets it with its access token. What was written to it stays there. Only a Workspace Admin can remove it. */
+  remove_backup_target: {
+    input: {
+      id: string
+    }
+    output: null
+  }
+  /** Writes the Export of every Area but the Personal Areas to a Backup Target now, and answers with the target once it is done, its last run telling how it went. Only one run happens at a time. Only a Workspace Admin can start it. */
+  back_up_now: {
+    input: {
+      id: string
+    }
+    output: BackupTarget
+  }
   /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests, Groups and standalone Agents a Grant can be given to. A Group's Grant names the active Members in it. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
@@ -2757,6 +2831,10 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_areas: { browser_only: false, changes: false },
   rename_area: { browser_only: false, changes: true },
   set_area_mark: { browser_only: false, changes: true },
+  list_backup_targets: { browser_only: false, changes: false },
+  set_git_backup_target: { browser_only: false, changes: true },
+  remove_backup_target: { browser_only: false, changes: true },
+  back_up_now: { browser_only: false, changes: true },
   list_grants: { browser_only: false, changes: false },
   set_grant: { browser_only: false, changes: true },
   remove_grant: { browser_only: false, changes: true },

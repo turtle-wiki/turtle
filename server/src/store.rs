@@ -640,6 +640,27 @@ const MIGRATIONS: &[&str] = &[
     // Area had before.
     "ALTER TABLE areas ADD COLUMN icon TEXT;
      ALTER TABLE areas ADD COLUMN color TEXT;",
+    // Backup Targets (#229): where Turtle writes the Export of every Area
+    // but the Personal Areas by itself, once a day and when asked. For now
+    // one Git repository, reached over HTTPS with an access token, sealed
+    // with TURTLE_SECRET_KEY and given back by no operation (ADR-0021); empty
+    // for none. `kind` lets other places fit later.
+    // A run reads as the Workspace Admin who set the target up. The last
+    // run's outcome is kept for the settings screen: `last_outcome` is
+    // `pushed`, `unchanged` or why it failed, `last_commit` what the branch
+    // then held.
+    "CREATE TABLE backup_targets (
+         id TEXT PRIMARY KEY,
+         kind TEXT NOT NULL CHECK (kind IN ('git')),
+         address TEXT NOT NULL,
+         branch TEXT NOT NULL,
+         sealed_access_token TEXT NOT NULL,
+         set_by TEXT NOT NULL REFERENCES members (id),
+         set_at INTEGER NOT NULL,
+         last_run_at INTEGER,
+         last_outcome TEXT,
+         last_commit TEXT
+     );",
 ];
 
 /// Refuses a database that the running Turtle has not brought up to this

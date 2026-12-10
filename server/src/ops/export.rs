@@ -91,6 +91,25 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
     Ok(Export { file_name, content: Some(base64::engine::general_purpose::STANDARD.encode(zip)), download_url: None }.into())
 }
 
+/// The Export of a whole Area, as `export` makes it without Comments,
+/// written as a ZIP to `to`: what a Backup Target holds of each Area.
+pub(super) fn write_area<W: Write + std::io::Seek>(core: &Core, principal: &Principal, area_id: &str, to: W) -> Result<W, OpError> {
+    let (placed, area_file) = {
+        let db = core.db();
+        let (_, readable) = readable_subtree(&db, principal, area_id, None)?;
+        // The Area's mark goes with it, as in `export` of a whole Area.
+        let area_file = super::area_marks::exported(&db, area_id)?;
+        let mut names = Names::default();
+        if area_file.is_some() {
+            names.claim(super::area_marks::FILE_NAME, &[""]);
+        }
+        let mut placed = Vec::new();
+        place(&db, &readable, &[], &mut names, false, &mut placed)?;
+        (placed, area_file)
+    };
+    write_zip(core, principal, &placed, area_file.as_deref(), &Addresses::of(&placed), to)
+}
+
 /// Writes the ZIP of what is placed to `to`, and hands `to` back.
 fn write_zip<W: Write + std::io::Seek>(
     core: &Core,
@@ -378,12 +397,12 @@ pub(super) fn for_each_inline(blocks: &mut [Block], change: &mut impl FnMut(&mut
 /// The names taken in one directory. File systems that ignore case would
 /// take two names differing only in case for one.
 #[derive(Default)]
-struct Names(HashSet<String>);
+pub(super) struct Names(HashSet<String>);
 
 impl Names {
     /// The first of `stem`, `stem (2)`, `stem (3)`… that is free with every
     /// suffix, all of which it then takes.
-    fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
+    pub(super) fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
         let candidates = std::iter::once(stem.to_string()).chain((2..).map(|n| format!("{stem} ({n})")));
         for candidate in candidates {
             let taken: Vec<String> = suffixes.iter().map(|suffix| format!("{candidate}{suffix}").to_lowercase()).collect();
@@ -585,6 +604,22 @@ mod tests {
             files["Runbook/Deploy.md"],
             format!("---\nid: \"{deploy}\"\nkind: page\ntitle: \"Deploy\"\nposition: 1\ntags: []\n---\n")
         );
+    }
+
+    #[test]
+    fn what_a_backup_holds_of_an_area_is_its_export_with_its_mark() {
+        use crate::ops::area_marks::{set_area_mark, AreaColor, AreaIcon, NewAreaMark};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        page(&core, &grace, &area_id, None, "Runbook", "Restart the *server*.");
+        set_area_mark(&core, &grace, NewAreaMark { area_id: area_id.clone(), icon: Some(AreaIcon::Rocket), color: Some(AreaColor::Blue) }).unwrap();
+
+        let written = write_area(&core, &grace, &area_id, std::io::Cursor::new(Vec::new())).unwrap().into_inner();
+
+        let files = files_of(written);
+        assert_eq!(files, export_area(&core, &grace, &area_id));
+        assert!(files.contains_key("_area.json"));
     }
 
     #[test]

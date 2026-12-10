@@ -23,6 +23,7 @@ export type SettingsPageId =
   | 'agents'
   | 'share-links'
   | 'pdf-styles'
+  | 'backup'
   | 'deleted-areas'
 
 export type SettingsPage = {
@@ -57,6 +58,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { id: 'agents', section: 'workspace', name: 'agents_screen.title', address: '/settings/workspace/agents' },
   { id: 'share-links', section: 'workspace', name: 'settings.share_links', address: '/settings/workspace/share-links' },
   { id: 'pdf-styles', section: 'workspace', name: 'pdf_styles_screen.title', address: '/settings/workspace/pdf-styles' },
+  { id: 'backup', section: 'workspace', name: 'backup_screen.heading', address: '/settings/workspace/backup' },
   { id: 'deleted-areas', section: 'workspace', name: 'deleted_areas_screen.heading', address: '/settings/workspace/deleted-areas' },
 ]
 

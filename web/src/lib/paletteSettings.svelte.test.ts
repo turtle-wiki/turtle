@@ -57,6 +57,7 @@ test('the palette lists every Settings page a Workspace Admin has, by "Settings"
     'Settings: Agents',
     'Settings: Share Links',
     'Settings: PDF Styles',
+    'Settings: Backup to Git',
     'Settings: Deleted Areas',
   ])
 })

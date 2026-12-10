@@ -21,6 +21,8 @@ Turtle is configured with environment variables:
 | `TURTLE_DEMO_PASSWORD` | unset | The demo Member's password. It is shown to everyone. |
 | `TURTLE_DEMO_RESET_HOURS` | unset | How many hours pass between resets of the demo, a whole number, for the notice on every screen. Only in demo mode. |
 | `TURTLE_PUBLIC` | `false` | `true` makes this a Public Turtle ([ADR-0015](adr/0015-a-public-turtle-is-public-as-a-whole.md)): anyone can read every Area but the Personal Areas without an account, with its Pages, Attachments, Tags, search and PDF Export, and search engines find it through `/sitemap.xml`, `robots.txt` and the Pages' content written into their addresses. They never see Versions, Profiles or the Trash, and MCP still needs a Token. Writing still needs signing in, and every screen tells those signed in that the Turtle is public. Set `TURTLE_PUBLIC_URL` too, so search engines get its full addresses. Turning it off takes nothing off their indexes. A Turtle that is not public, or that is also a demo, refuses every crawler. |
+| `TURTLE_BACKUP_LOCAL_REPOSITORIES` | `false` | `true` lets a Workspace Admin make a Git repository on Turtle's own disk its Backup Target, given as an absolute path such as `/backups/wiki.git`, for trying [Backup to Git](backup-to-git.md) out. Otherwise only `https://` addresses are taken: with this on, a Workspace Admin can have Turtle write to any repository its user may write to. |
+| `TURTLE_SECRET_KEY` | unset | The key Turtle seals the secrets people give it through the app with, for now a Backup Target's access token ([ADR-0021](adr/0021-a-backup-targets-access-token-is-sealed-with-a-key-from-the-environment.md)): 32 random bytes in base64, as `openssl rand -base64 32` prints. Without it, [Backup to Git](backup-to-git.md) works only with repositories that need no token. Keep it apart from the data directory, as safe as the database, and with any copy of a Backup you restore elsewhere: a token saved with a key that is lost or changed cannot be opened, and a Workspace Admin enters it again. Any other value stops Turtle at start. |
 | `TURTLE_OIDC_ISSUER` | unset | Lets people sign in through the organisation's Identity Provider over OpenID Connect, together with `TURTLE_OIDC_CLIENT_ID` and `TURTLE_OIDC_CLIENT_SECRET`: the provider's issuer exactly as its ID tokens name it, such as `https://login.microsoftonline.com/<tenant>/v2.0`. It must be `https`; plain `http` only on a loopback address, for trying it out. Needs `TURTLE_PUBLIC_URL`, since the provider sends people back to `<TURTLE_PUBLIC_URL>/oidc/callback`. Turtle asks the provider for nothing until someone signs in, so it starts while the provider is down. A demo ignores it. [Signing in through an Identity Provider](oidc.md) explains each provider step by step. |
 | `TURTLE_OIDC_CLIENT_ID` | unset | The client ID Turtle has at the Identity Provider. |
 | `TURTLE_OIDC_CLIENT_SECRET` | unset | The client secret Turtle has at the Identity Provider. Turtle shows it nowhere and never logs it. |
@@ -65,7 +67,7 @@ The directory must not exist yet or be empty. What is written into it is a data 
 | `attachments/`, `fonts/`, `pdf-logos/`, `profile-pictures/` | Every file that database names: Attachments, uploaded fonts, logos of PDF Styles and Profile pictures. |
 | `operator.log` | What was done from the command line, if anything was. |
 
-The search index is not in it: a Turtle started on the backup builds it from the database. Neither are `uploads/` and `downloads/`, which do not outlast Turtle stopping, nor `turtle.db.before-update`. To restore, start Turtle with `TURTLE_DATA` naming a copy of the backup.
+The search index is not in it: a Turtle started on the backup builds it from the database. Neither are `uploads/`, `downloads/` and `backup-work/`, which do not outlast Turtle stopping, nor `turtle.db.before-update`. To restore, start Turtle with `TURTLE_DATA` naming a copy of the backup.
 
 Run it as the commands below are run: with the same settings, as the same user and with the same `turtle` binary that Turtle runs with. It prints one line saying what it wrote and ends with status 0. When it is refused it says why, leaves the directory as it was and ends with status 1: for a directory that holds files, a data directory without a Turtle, a database of another version than the binary, and when files were removed from Turtle five times in a row while it was writing, which running it again solves. If the data directory itself lacks a file its database names, the backup is written without it, the file is named on standard error and the status is 0.
 
@@ -76,6 +78,8 @@ docker compose exec turtle turtle backup /backups/2026-12-09
 `/backups` has to be mounted into the container, and writable by its user `nonroot` (uid 65532): `compose.yml` mounts only `/data` as it comes, that user may create no directory elsewhere, and what is written into the container itself is gone with it.
 
 A newer Turtle updates the database when it first starts on it, and the Release before then refuses that database. So before it changes anything, it keeps the database as it was in `turtle.db.before-update` beside it, and says so in its log. Only the copy from the newest update is kept, so the data directory needs room for the database twice. If the copy cannot be written, Turtle does not update the database and does not start. An update is applied whole or not at all: when it fails, the database is as it was.
+
+Turtle can also keep a copy of every Area but the Personal Areas in a Git repository, written once a day by itself: [Backup to Git](backup-to-git.md). That copy is Exports, readable anywhere and imported again Area by Area; this backup is everything, for restoring the whole Turtle.
 
 ## Getting back in
 
@@ -89,7 +93,7 @@ When no Workspace Admin can sign in, because the only one forgot their password 
 
 Each prints one line saying what it did and adds that line, with the time in UTC, to `operator.log` in the data directory; the link itself is not kept there. When it is refused, it says why, changes nothing, keeps no line and ends with a status other than 0. When there was nothing to change, such as making a Workspace Admin of someone who is one already, it says so and ends with status 0. A Demo refuses all three.
 
-With Docker, run them in the running container; the image has no shell, so `exec` runs the binary directly:
+With Docker, run them in the running container, where `exec` runs the binary directly:
 
 ```bash
 docker compose exec turtle turtle reset-password ada@example.org
