@@ -165,16 +165,43 @@ pub fn replace_in_pages(core: &Core, principal: &Principal, input: Replacing) ->
 
     let confirmed: Option<HashMap<&str, &Confirmed>> =
         input.confirm.as_ref().map(|pages| pages.iter().map(|page| (page.page_id.as_str(), page)).collect());
-    let mut pages = Vec::new();
+    let mut pages: Vec<(PageMatches, Option<&Confirmed>)> = Vec::new();
+    let mut count = 0u32;
+    let mut replacing = 0u32;
     for InScope { page_id, title, area_id, may_change } in scope {
-        let found = find(&core.live().content(&page_id)?, &search);
-        let asked = confirmed.as_ref().and_then(|confirmed| confirmed.get(page_id.as_str()));
+        let mut found = find(&core.live().content(&page_id)?, &search);
+        let asked = confirmed.as_ref().and_then(|confirmed| confirmed.get(page_id.as_str())).copied();
         // A Page confirmed that holds no match any more changed since they were listed.
         if found.is_empty() && asked.is_none() {
             continue;
         }
-        let path = path_to(&core.db(), principal, &page_id)?;
         let digest = digest_of(&found);
+        if let Some(asked) = asked.filter(|asked| may_change && asked.digest == digest) {
+            replacing += found.iter().filter(|found| !asked.leave_out.contains(&found.number)).count() as u32;
+            // Refused as soon as it is certain, so a large scope is not held in memory first.
+            if replacing > MOST_REPLACEMENTS {
+                return Err(OpError::InvalidInput(format!(
+                    "That would replace at least {replacing} matches, and at most {MOST_REPLACEMENTS} are replaced at once. Leave some Pages out, or replace in fewer Pages."
+                )));
+            }
+        }
+        let page_count = found.len() as u32;
+        let crossed = count <= MOST_REPLACEMENTS;
+        count += page_count;
+        // Past the limit the matches are not listed, so only those to replace are kept.
+        if count > MOST_REPLACEMENTS {
+            if crossed {
+                for (page, asked) in &mut pages {
+                    if asked.is_none() {
+                        page.matches = Vec::new();
+                    }
+                }
+            }
+            if asked.is_none() {
+                found = Vec::new();
+            }
+        }
+        let path = path_to(&core.db(), principal, &page_id)?;
         pages.push((
             PageMatches {
                 page_id,
@@ -183,29 +210,18 @@ pub fn replace_in_pages(core: &Core, principal: &Principal, input: Replacing) ->
                 path,
                 may_change,
                 digest,
-                count: found.len() as u32,
+                count: page_count,
                 matches: found,
                 outcome: None,
                 replaced: 0,
                 version: None,
             },
-            asked.copied(),
+            asked,
         ));
     }
-    let count = pages.iter().map(|(page, _)| page.count).sum::<u32>();
     let too_many = count > MOST_REPLACEMENTS;
 
     if confirmed.is_some() {
-        let replacing: u32 = pages
-            .iter()
-            .filter_map(|(page, asked)| asked.filter(|asked| page.may_change && asked.digest == page.digest).map(|asked| (page, asked)))
-            .map(|(page, asked)| page.matches.iter().filter(|found| !asked.leave_out.contains(&found.number)).count() as u32)
-            .sum();
-        if replacing > MOST_REPLACEMENTS {
-            return Err(OpError::InvalidInput(format!(
-                "That would replace {replacing} matches, and at most {MOST_REPLACEMENTS} are replaced at once. Leave some Pages out, or replace in fewer Pages."
-            )));
-        }
         for (page, asked) in &mut pages {
             apply(core, principal, &search, &input.replace_with, page, *asked);
         }
@@ -797,6 +813,26 @@ mod tests {
         let done = replace_in_pages(&core, &grace, Replacing { confirm: Some(left_out), ..input() }).unwrap().output;
         assert_eq!(done.pages[0].replaced, MOST_REPLACEMENTS);
         assert!(markdown(&core, &grace, &setup).starts_with("x y y"));
+    }
+
+    #[test]
+    fn more_matches_than_are_replaced_at_once_across_pages_are_refused() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let half = "x ".repeat(MOST_REPLACEMENTS as usize / 2 + 1);
+        let setup = page(&core, &grace, &area_id, None, "Setup", &half);
+        let backups = page(&core, &grace, &area_id, None, "Backups", &half);
+        let input = || in_area(&area_id, "x", "y");
+
+        let found = listed(&core, &grace, input());
+        assert!(found.too_many);
+        assert!(found.pages.iter().all(|page| page.matches.is_empty() && page.count == MOST_REPLACEMENTS / 2 + 1));
+
+        let refused = replace_in_pages(&core, &grace, Replacing { confirm: Some(everything(&found)), ..input() });
+        assert!(matches!(refused, Err(OpError::InvalidInput(_))));
+        assert_eq!(markdown(&core, &grace, &setup), markdown(&core, &grace, &backups));
+        assert!(!markdown(&core, &grace, &setup).contains('y'));
     }
 
     #[test]
