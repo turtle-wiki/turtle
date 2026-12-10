@@ -16,7 +16,7 @@
   import type { Area, Entry } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
   import { pageAddress } from '../lib/routes'
-  import { above, foldable, visibleRows } from '../lib/tree'
+  import { above, entryIds, visibleRows } from '../lib/tree'
   import { reportFailure } from '../lib/toasts'
   import { folding } from '../lib/ui.svelte'
   import EntryMenu from './EntryMenu.svelte'
@@ -46,9 +46,10 @@
     if (id) untrack(() => folding.unfold(area.id, above(entries, id)))
   })
 
-  // What can no longer fold, such as a deleted Folder, is not kept.
+  // What is no longer in the tree, such as a deleted Folder, is not kept. A Folder
+  // that is only empty for a while keeps being unfolded.
   $effect(() => {
-    const now = foldable(entries)
+    const now = entryIds(entries)
     untrack(() => folding.keepOnly(area.id, now))
   })
 
