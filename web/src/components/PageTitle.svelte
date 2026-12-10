@@ -119,7 +119,7 @@
     overflow-wrap: anywhere;
   }
 
-  /* The title looks the same whether it is read, offered for renaming or being typed, so nothing moves when it opens. */
+  /* The title looks the same whether it is read, offered for renaming or being typed. A field is one line, so a title that wraps shows on one line while it is typed. */
   button,
   input {
     display: block;
