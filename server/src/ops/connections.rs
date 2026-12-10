@@ -208,7 +208,7 @@ fn deciding_member(principal: &Principal) -> Result<&str, OpError> {
     }
 }
 
-/// How the caller connects an AI client, as the Connect AI page shows it.
+/// How the caller connects an AI client, as the page AI and apps shows it.
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Connecting {
     /// The address to give an AI client. Missing where Turtle does not know
