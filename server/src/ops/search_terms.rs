@@ -185,8 +185,15 @@ fn in_path(db: &Connection, principal: &Principal, path: &str) -> Result<Vec<Str
         .filter(|part| !part.is_empty())
         .collect();
     let Some((last, above)) = parts.split_last() else { return Ok(Vec::new()) };
+    // A title may itself hold a `/`, such as "CI/CD", so the whole path is
+    // also tried as one title.
+    let mut named: Vec<(String, String, &[String])> =
+        entries_titled(db, last, "")?.into_iter().map(|(id, area_id)| (id, area_id, above)).collect();
+    if !above.is_empty() {
+        named.extend(entries_titled(db, path, "")?.into_iter().map(|(id, area_id)| (id, area_id, &[][..])));
+    }
     let mut pages = Vec::new();
-    for (id, area_id) in entries_titled(db, last, "")? {
+    for (id, area_id, above) in named {
         match tree::readable_entry(db, principal, &id, None) {
             Ok(_) => {}
             Err(OpError::NotFound(_)) => continue,
@@ -278,6 +285,20 @@ mod tests {
         assert!(found(&core, &grace, "path:Nowhere").is_empty());
         assert_eq!(sorted(found(&core, &grace, "path:Runbooks -path:Database")), ["Call script", "Deploy"]);
         assert_eq!(sorted(found(&core, &grace, "path:Database OR path:Guide")), ["Guide", "Restore", "Setup"]);
+    }
+
+    #[test]
+    fn path_finds_a_folder_whose_title_holds_a_slash() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let engineering = area(&core, &grace, "Engineering");
+        let pipelines = folder(&core, &grace, &engineering, None, "CI/CD");
+        page(&core, &grace, &engineering, Some(&pipelines), "Release train", "");
+        page(&core, &grace, &engineering, None, "CD", "");
+
+        assert_eq!(found(&core, &grace, r#"path:"CI/CD""#), ["Release train"]);
+        assert_eq!(found(&core, &grace, "path:ci/cd"), ["Release train"]);
+        assert_eq!(found(&core, &grace, "path:CD"), ["CD"]);
     }
 
     #[test]
