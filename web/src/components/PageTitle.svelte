@@ -50,7 +50,7 @@
     button?.focus()
   }
 
-  /** Saves what was typed. Leaving the field with an empty title gives the old one back; Enter keeps the field open and says why. */
+  /** Saves what was typed. Leaving the field with a refused title gives the old one back; Enter keeps the field open and says why. */
   async function save(leaving: boolean) {
     if (!editing || saving) return
     saving = true
@@ -58,8 +58,9 @@
     saving = false
     // The person may have moved on while Turtle answered; the blur then was ignored, so ask where the focus is.
     const staying = !leaving && document.activeElement === input
-    if (change.kind === 'empty' && staying) {
-      empty = true
+    // A refused title stays in the field to be put right, as the Rename dialog keeps it.
+    if ((change.kind === 'empty' || change.kind === 'failed') && staying) {
+      empty = change.kind === 'empty'
       return
     }
     if (change.kind === 'renamed') onrename(change.title)
