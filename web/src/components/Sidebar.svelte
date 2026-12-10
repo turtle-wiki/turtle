@@ -1,7 +1,7 @@
 <script lang="ts">
   /*
    * The sidebar of every screen in the shell: the search, the Areas the
-   * person can read with the tree of the open one beneath its name, ending in
+   * person can read with the tree of each open one beneath its name, ending in
    * its Trash for those who can see it, and at
    * the foot the menu with one's own Profile, Settings, the appearance,
    * signing out and which Release of Turtle this is.
@@ -20,10 +20,11 @@
   import { router } from '../lib/router.svelte'
   import { areaAddress, pageAddress, profileAddress, trashAddress } from '../lib/routes'
   import { session } from '../lib/session.svelte'
+  import { moveEntry, topPlace } from '../lib/move'
   import { reportFailure } from '../lib/toasts'
   import { createEntry, foldable } from '../lib/tree'
   import { templatesFor } from '../lib/templates'
-  import { collapsed, ui } from '../lib/ui.svelte'
+  import { folding, OPEN_WHILE_DRAGGING_MS, openAreas, ui } from '../lib/ui.svelte'
   import AreaMark from './AreaMark.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
@@ -36,44 +37,95 @@
   const currentAreaId = $derived(route.screen === 'area' ? route.id : null)
   const currentTrashOf = $derived(route.screen === 'trash' ? route.areaId : null)
   /** The Area the search covers unless it is widened: the one being looked at. */
-  const searchAreaId = $derived(currentAreaId ?? (currentPageId ? ui.openArea : null))
+  const searchAreaId = $derived(currentAreaId ?? (currentPageId ? (ui.openPage?.areaId ?? null) : null))
   const searchArea = $derived(navigation.areas?.find(area => area.id === searchAreaId))
 
   void navigation.refreshAreas()
   // The next person to sign in here starts from nothing.
-  onDestroy(() => {
-    navigation.forget()
-    collapsed.clear()
-    ui.openArea = null
+  onDestroy(() => navigation.forget())
+
+  // The tree of each open Area is fetched once it is opened. Only once the list
+  // of Areas confirms it: an Area kept open in this browser that the person can
+  // no longer read, or that someone else signed in here opened, is dropped
+  // quietly rather than failing with a toast.
+  $effect(() => {
+    const known = navigation.areas
+    const ids = openAreas.ids()
+    if (!known) return
+    const readable = new Set(known.map(area => area.id))
+    untrack(() => ids.filter(id => readable.has(id)).forEach(id => void navigation.showTree(id)))
   })
 
-  // The tree of the open Area is fetched once it is opened.
+  // An Area the person can no longer read does not stay open.
   $effect(() => {
-    const id = ui.openArea
-    if (id) untrack(() => void navigation.showTree(id))
+    const areas = navigation.areas
+    if (areas) untrack(() => openAreas.keepOnly(areas.map(area => area.id)))
   })
 
   /* A click opens the Area and shows its tree; a second click on the Area
      that is already on the screen folds the tree away again. */
   function openArea(event: MouseEvent, area: Area) {
-    if (ui.openArea === area.id && currentAreaId === area.id) {
+    if (openAreas.has(area.id) && currentAreaId === area.id) {
       event.preventDefault()
-      ui.openArea = null
+      openAreas.close(area.id)
       return
     }
     router.follow(event, areaAddress(area.id, area.name))
-    if (event.defaultPrevented) ui.openArea = area.id
+    if (event.defaultPrevented) openAreas.open(area.id)
   }
 
-  const collapseAll = (area: Area) => foldable(navigation.tree(area.id) ?? []).forEach(id => collapsed.add(id))
-  const expandAll = (area: Area) => foldable(navigation.tree(area.id) ?? []).forEach(id => collapsed.delete(id))
+  const collapseAll = (area: Area) => folding.fold(area.id, foldable(navigation.tree(area.id) ?? []))
+  // An Area opened with Alt for the first time has no tree yet; what is in it is known once it is loaded.
+  async function expandAll(area: Area) {
+    await navigation.showTree(area.id)
+    folding.unfold(area.id, foldable(navigation.tree(area.id) ?? []))
+  }
 
   /* The chevron shows and hides the tree without leaving the screen. With
      Option or Alt held it also opens or closes everything inside, as in Finder. */
   function toggleArea(event: MouseEvent, area: Area) {
-    const opening = ui.openArea !== area.id
-    ui.openArea = opening ? area.id : null
-    if (event.altKey) (opening ? expandAll : collapseAll)(area)
+    const opening = !openAreas.has(area.id)
+    openAreas.toggle(area.id)
+    if (event.altKey) void (opening ? expandAll : collapseAll)(area)
+  }
+
+  /* ---- Dropping a row on the head of an Area ---------------------------- */
+
+  /** The Area whose head a dragged row is over, which it would go to the top of. */
+  let dropOnArea = $state<string | null>(null)
+  let openTimer: ReturnType<typeof setTimeout> | undefined
+
+  function dragOverArea(event: DragEvent, area: Area) {
+    if (!ui.dragging || area.role === 'read') return
+    event.preventDefault()
+    if (dropOnArea === area.id) return
+    dropOnArea = area.id
+    clearTimeout(openTimer)
+    // Held still over a closed Area, the drag opens it, so a place inside can be reached.
+    if (!openAreas.has(area.id)) openTimer = setTimeout(() => openAreas.open(area.id), OPEN_WHILE_DRAGGING_MS)
+  }
+
+  function dragLeaveArea(event: DragEvent, area: Area) {
+    // Moving onto the chevron or a tool is still over the head.
+    if ((event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) return
+    if (dropOnArea === area.id) dropOnArea = null
+    clearTimeout(openTimer)
+  }
+
+  async function dropOnHead(event: DragEvent, area: Area) {
+    event.preventDefault()
+    clearTimeout(openTimer)
+    dropOnArea = null
+    const entry = ui.dragging && { ...ui.dragging }
+    ui.dragging = null
+    if (!entry || area.role === 'read') return
+    try {
+      const entries = navigation.tree(area.id) ?? (await navigation.loadTree(area.id)).entries
+      const place = topPlace(entries, entry.id)
+      if (place) await moveEntry(entry, { area_id: area.id, ...place }, areaIds => navigation.reloadTrees(areaIds))
+    } catch (caught) {
+      reportFailure(caught, t('sidebar_tree.not_moved', { title: entry.title }))
+    }
   }
 
   /* ---- The menu of an Area ---------------------------------------------- */
@@ -85,6 +137,11 @@
   function openAreaMenu(event: MouseEvent, area: Area) {
     menuFor = area
     openMenu(areaMenu, event.currentTarget as HTMLElement)
+  }
+
+  function closeOthers() {
+    areaMenu.hidePopover()
+    if (menuFor) openAreas.closeOthers(menuFor.id)
   }
 
   function fold(all: (area: Area) => void) {
@@ -173,7 +230,7 @@
 </script>
 
 {#snippet areaRow(area: Area)}
-        {@const open = ui.openArea === area.id}
+        {@const open = openAreas.has(area.id)}
         {@const tree = navigation.tree(area.id)}
         {@const address = areaAddress(area.id, area.name)}
         {@const trashSize = navigation.trashSize(area.id)}
@@ -183,6 +240,11 @@
             class="area-head"
             class:current={currentAreaId === area.id}
             class:menu-open={menuFor?.id === area.id || newMenuFor === area.id}
+            class:drop-on={dropOnArea === area.id}
+            role="group"
+            ondragover={event => dragOverArea(event, area)}
+            ondragleave={event => dragLeaveArea(event, area)}
+            ondrop={event => dropOnHead(event, area)}
           >
             <button
               type="button"
@@ -319,6 +381,9 @@
 >
   <button type="button" class="menu-item" role="menuitem" onclick={() => fold(expandAll)}>{t('sidebar.unfold_all')}</button>
   <button type="button" class="menu-item" role="menuitem" onclick={() => fold(collapseAll)}>{t('sidebar.fold_all')}</button>
+  {#if openAreas.size > 1}
+    <button type="button" class="menu-item" role="menuitem" onclick={closeOthers}>{t('sidebar.close_others')}</button>
+  {/if}
 </div>
 
 <div
@@ -444,6 +509,10 @@
 
   .area-head.current::before {
     background: var(--color-accent-soft);
+  }
+
+  .area-head.drop-on::before {
+    background: var(--color-focus-soft);
   }
 
   .area-head.current .area-name {

@@ -5,7 +5,8 @@
    * Page with something beneath it, folds and unfolds. Each row has the
    * Entry menu behind its ⋯ button and a right click. With Write, a row is
    * dragged onto the upper or lower edge of another to go before or after
-   * it, or onto its middle to go beneath it.
+   * it, or onto its middle to go beneath it, in this Area's tree or in that
+   * of another open Area. Held still over a folded row, it unfolds it.
    */
   import { untrack } from 'svelte'
   import { areaName } from '../lib/areaName'
@@ -17,9 +18,9 @@
   import type { Area, Entry } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
   import { pageAddress } from '../lib/routes'
-  import { above, visibleRows } from '../lib/tree'
+  import { above, entryIds, visibleRows } from '../lib/tree'
   import { reportFailure } from '../lib/toasts'
-  import { collapsed } from '../lib/ui.svelte'
+  import { folding, OPEN_WHILE_DRAGGING_MS, ui } from '../lib/ui.svelte'
   import EntryMenu from './EntryMenu.svelte'
   import EntryMenuButton, { openFromRow } from './EntryMenuButton.svelte'
   import Icon from './Icon.svelte'
@@ -38,13 +39,20 @@
     currentId: string | null
   } = $props()
 
-  const rows = $derived(visibleRows(entries, collapsed))
+  const rows = $derived(visibleRows(entries, folding.unfolded(area.id)))
 
   // Opening a Page unfolds what it sits beneath, so its row is there to be marked.
   // Only then: what someone folds afterwards stays folded.
   $effect(() => {
     const id = currentId
-    if (id) untrack(() => above(entries, id).forEach(parent => collapsed.delete(parent)))
+    if (id) untrack(() => folding.unfold(area.id, above(entries, id)))
+  })
+
+  // What is no longer in the tree, such as a deleted Folder, is not kept. A Folder
+  // that is only empty for a while keeps being unfolded.
+  $effect(() => {
+    const now = entryIds(entries)
+    untrack(() => folding.keepOnly(area.id, now))
   })
 
   let menu: EntryMenu
@@ -58,12 +66,29 @@
 
   /* ---- Dragging rows ---------------------------------------------------- */
 
-  /** The Entry being dragged, and the row and edge it would be dropped on. */
-  let dragged = $state.raw<Entry | null>(null)
+  /** The Entry being dragged, from this tree or another, and the row and edge it would be dropped on here. */
+  const dragged = $derived(ui.dragging)
   let dropOn = $state.raw<{ id: string; zone: DropZone } | null>(null)
 
+  /** The folded row a drag holds still over, and the timer that unfolds it. */
+  let unfoldingId: string | null = null
+  let unfoldTimer: ReturnType<typeof setTimeout> | undefined
+
+  function unfoldWhileHeld(target: Entry) {
+    if (unfoldingId === target.id) return
+    clearTimeout(unfoldTimer)
+    unfoldingId = target.id
+    if (target.children.length === 0 || folding.unfolded(area.id).has(target.id)) return
+    unfoldTimer = setTimeout(() => folding.unfold(area.id, [target.id]), OPEN_WHILE_DRAGGING_MS)
+  }
+
+  function stopUnfolding() {
+    clearTimeout(unfoldTimer)
+    unfoldingId = null
+  }
+
   function dragStart(event: DragEvent, entry: Entry) {
-    dragged = entry
+    ui.dragging = { id: entry.id, title: entry.title, areaId: area.id }
     event.dataTransfer?.setData('text/plain', entry.title)
     if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
   }
@@ -77,9 +102,11 @@
 
   function dragOver(event: DragEvent, target: Entry) {
     if (!dragged) return
+    unfoldWhileHeld(target)
     const zone = zoneAt(event)
-    // Nothing goes beneath an Entry the person may only read; the server decides the rest.
-    if ((zone === 'inside' && target.role === 'read') || !dropPlace(entries, dragged.id, target.id, zone)) {
+    // Nothing goes beneath an Entry the person may only read, nor into an Area they may only read; the server decides the rest.
+    const readOnly = (zone === 'inside' && target.role === 'read') || (dragged.areaId !== area.id && area.role === 'read')
+    if (readOnly || !dropPlace(entries, dragged.id, target.id, zone)) {
       dropOn = null
       return
     }
@@ -89,12 +116,12 @@
 
   async function drop(event: DragEvent, target: Entry) {
     event.preventDefault()
-    const entry = dragged
+    const entry = dragged && { ...dragged }
     const zone = zoneAt(event)
     dragEnd()
     const place = entry && dropPlace(entries, entry.id, target.id, zone)
     if (!entry || !place) return
-    if (zone === 'inside') collapsed.delete(target.id)
+    if (zone === 'inside') folding.unfold(area.id, [target.id])
     try {
       await moveEntry(entry, { area_id: area.id, ...place }, areaIds => navigation.reloadTrees(areaIds))
     } catch (caught) {
@@ -103,14 +130,12 @@
   }
 
   function dragEnd() {
-    dragged = null
+    ui.dragging = null
     dropOn = null
+    stopUnfolding()
   }
 
-  function toggle(id: string) {
-    if (collapsed.has(id)) collapsed.delete(id)
-    else collapsed.add(id)
-  }
+  const toggle = (id: string) => folding.toggle(area.id, id)
 </script>
 
 <ul aria-label={t('sidebar_tree.label', { area: areaName(area) })}>
@@ -127,7 +152,10 @@
       draggable={entry.role !== 'read'}
       ondragstart={event => dragStart(event, entry)}
       ondragover={event => dragOver(event, entry)}
-      ondragleave={() => dropOn?.id === entry.id && (dropOn = null)}
+      ondragleave={() => {
+        if (dropOn?.id === entry.id) dropOn = null
+        if (unfoldingId === entry.id) stopUnfolding()
+      }}
       ondrop={event => drop(event, entry)}
       ondragend={dragEnd}
       oncontextmenu={event => openFromRow(event, trigger => showMenu(entry, trigger))}
