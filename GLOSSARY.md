@@ -33,6 +33,11 @@ The Area that belongs to one Member alone: only that Member sees it, and nothing
 _Avoid_: Private space, inbox, drafts, home
 _German_: Persönlicher Bereich
 
+**Area settings**:
+The one screen where an Admin of an Area sees and changes how it is set up: its name, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
+_Avoid_: Area options, Area preferences, Area properties
+_German_: Bereichseinstellungen
+
 **Page**:
 A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it. Whoever may read a Page can also read it as a Markdown file, at its address with `.md` appended, to hand it to an LLM.
 _Avoid_: Site, Seite, document, article

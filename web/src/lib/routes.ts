@@ -13,6 +13,8 @@ export type Route =
   | { screen: 'profile'; id: string }
   /** The Trash of an Area. */
   | { screen: 'trash'; areaId: string }
+  /** The settings of an Area, for its Admins. */
+  | { screen: 'area-settings'; areaId: string }
   /** Every result for a query. The query is part of the address, so a search can be shared. */
   | { screen: 'search'; query: string }
   /** The Settings screen, at one of its pages, or at none for `/settings` itself. */
@@ -52,6 +54,15 @@ export function parseAddress(pathname: string, query = ''): Route {
       return { screen: 'not-found' }
     }
   }
+  // The readable part is required here, so an Area named Settings keeps its own address.
+  const areaSettings = pathname.match(/^\/a\/([^/]+)\/[^/]*\/settings$/)
+  if (areaSettings) {
+    try {
+      return { screen: 'area-settings', areaId: decodeURIComponent(areaSettings[1]) }
+    } catch {
+      return { screen: 'not-found' }
+    }
+  }
   const addressed = pathname.match(/^\/([apu])\/([^/]+)(?:\/[^/]*)?\/?$/)
   if (addressed) {
     try {
@@ -76,6 +87,12 @@ export function areaAddress(id: string, name: string): string {
 export function trashAddress(areaId: string, areaName: string): string {
   const area = areaAddress(areaId, areaName)
   return area.split('/').length > 3 ? `${area}/trash` : `${area}//trash`
+}
+
+/** The address of the settings of an Area: the Area's, then "settings", with the readable part kept even when empty. */
+export function areaSettingsAddress(areaId: string, areaName: string): string {
+  const area = areaAddress(areaId, areaName)
+  return area.split('/').length > 3 ? `${area}/settings` : `${area}//settings`
 }
 
 /** The address of a Page: its ID, then its title in a readable form. */

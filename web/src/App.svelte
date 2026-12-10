@@ -27,6 +27,7 @@
   import SignInScreen from './screens/SignInScreen.svelte'
   import StartScreen from './screens/StartScreen.svelte'
   import TrashScreen from './screens/TrashScreen.svelte'
+  import AreaSettingsScreen from './screens/AreaSettingsScreen.svelte'
 
   const route = $derived(router.route)
 
@@ -207,6 +208,10 @@
       {:else if route.screen === 'trash'}
         {#key route.areaId}
           <TrashScreen areaId={route.areaId} />
+        {/key}
+      {:else if route.screen === 'area-settings'}
+        {#key route.areaId}
+          <AreaSettingsScreen areaId={route.areaId} />
         {/key}
       {:else if route.screen === 'search'}
         <SearchScreen query={route.query} />

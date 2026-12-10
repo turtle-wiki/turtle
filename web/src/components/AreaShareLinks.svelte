@@ -2,8 +2,9 @@
   /*
    * Every Share Link of an Area, for its Admins: what each shows, its label,
    * whether it has a password, its expiry, who made it, and copying,
-   * changing and revoking it. While Share Links are off for the Workspace it
-   * says so; a Workspace Admin turns them on again in Settings.
+   * changing and revoking it, and making a new one, in Area settings.
+   * While Share Links are off for the Workspace it says so; a Workspace
+   * Admin turns them on again in Settings.
    */
   import { untrack } from 'svelte'
   import { pieces } from '../lib/connect'
@@ -15,7 +16,11 @@
   import { sharing } from '../lib/sharing.svelte'
   import ShareLinkItem from './ShareLinkItem.svelte'
 
-  const props: { areaId: string } = $props()
+  const props: {
+    areaId: string
+    /** Asks for a new Share Link of the Area. */
+    onshare: () => void
+  } = $props()
   const area_id = untrack(() => props.areaId)
 
   let list = $state.raw<ShareLinks | null>(null)
@@ -59,6 +64,7 @@
         {/each}
       </ul>
     {/if}
+    <button type="button" class="btn" onclick={props.onshare}>{t('area_share_links.new')}</button>
   {/if}
 </section>
 

@@ -24,7 +24,7 @@ import { call, OperationError } from './ops'
 import { hasSubpages, pdfExportInput } from './pdfExport'
 import type { Area, Entry, Place, SearchResult } from './operations.gen'
 import { router } from './router.svelte'
-import { areaAddress, pageAddress, profileAddress } from './routes'
+import { areaAddress, areaSettingsAddress, pageAddress, profileAddress } from './routes'
 import { moveMark, place } from './search'
 import { session } from './session.svelte'
 import { settingsPagesFor, type SettingsPage } from './settings'
@@ -105,6 +105,7 @@ function context(): Context {
     return open?.id === route.id ? { area: areas.find(area => area.id === open.areaId) } : {}
   }
   if (route.screen === 'area') return { area: areas.find(area => area.id === route.id) }
+  if (route.screen === 'area-settings') return { area: areas.find(area => area.id === route.areaId) }
   return {}
 }
 
@@ -181,6 +182,8 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
         )
       case 'export-area-markdown':
         return exportingMarkdown({ area_id: area.id }, area.name)
+      case 'area-settings':
+        return async () => router.navigate(areaSettingsAddress(area.id, area.name))
     }
   }
   switch (id) {
