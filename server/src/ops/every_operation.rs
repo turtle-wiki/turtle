@@ -306,6 +306,8 @@ fn table() -> Vec<Row> {
         ("set_tokens_need_sign_in", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        // Listing the matches: someone with Read sees what they could not change. ops::replace tests replacing.
+        ("replace_in_pages", |f| json!({"find": "notes", "area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
         (
             "replace_section",

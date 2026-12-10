@@ -150,6 +150,14 @@ export type Comparison = {
   to: VersionSummary
 }
 
+export type Confirmed = {
+  /** The digest the listing gave the Page. */
+  digest: string
+  /** The numbers of its matches to leave as they are, as the listing numbered them. */
+  leave_out?: number[]
+  page_id: string
+}
+
 export type Connecting = {
   /** Whether Turtle looks reachable only from inside its network, judged
 from its public address alone, so that claude.ai, which reaches an
@@ -557,6 +565,16 @@ lead to Confluence. */
   skipped: number
 }
 
+export type Match = {
+  /** The text after it, to the end of its block or ending in "…". */
+  after: string
+  /** The text before it, from the start of its block or ending in "…". */
+  before: string
+  number: number
+  /** What matched. */
+  text: string
+}
+
 export type Member = {
   email: string
   /** An outside person invited to chosen Areas or Subtrees: no Personal
@@ -710,6 +728,28 @@ export type PageMarkdown = {
   id: string
   markdown: string
   title: string
+}
+
+export type PageMatches = {
+  area_id: string
+  /** How many matches it holds. */
+  count: number
+  /** Stands for its matches, what each says in order. Hand it back in `confirm`. */
+  digest: string
+  /** Its matches in the order they stand, numbered from 1; empty when `too_many`. */
+  matches: Match[]
+  /** Whether the caller may change it. One they may only read is skipped. */
+  may_change: boolean
+  /** What became of it; none when the matches were only listed. */
+  outcome?: ReplaceOutcome | null
+  page_id: string
+  /** The Folders and Pages above it, top first. */
+  path: PathEntry[]
+  /** How many matches were replaced in it. */
+  replaced: number
+  title: string
+  /** The Version that holds the change, when it was changed. */
+  version?: VersionSummary | null
 }
 
 export type PageTags = {
@@ -909,6 +949,21 @@ export type Release = {
 `0.2.0+dev` when the commit is not known. */
   number: string
 }
+
+export type Replaced = {
+  /** False when the matches were only listed and nothing changed. */
+  applied: boolean
+  /** How many matches these Pages hold together. */
+  count: number
+  /** Each Page with a match that the caller may read, in the order of the
+tree or of the Pages given. */
+  pages: PageMatches[]
+  /** True when they hold more than are replaced at once: the Pages are then
+listed without their matches, and only some of them can be confirmed. */
+  too_many: boolean
+}
+
+export type ReplaceOutcome = "changed" | "left_out" | "read_only" | "changed_since_listed" | "failed"
 
 export type Restored = {
   /** The new Version, which says what the restored one said. None when the
@@ -2096,6 +2151,32 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
+  /** Replaces text across Pages: every Page of an Area (area_id), a Page or Folder with everything beneath it (entry_id), or the Pages given (page_ids, such as those search found). Without `confirm` it changes nothing and lists the matches: each Page there with a match that the caller may read, its matches numbered from 1 with the text around them, whether the caller may change it, and a digest. To replace, call it again with the same input and `confirm` listing the Pages to change with their digests and the numbers of any matches to leave out. A Page where a match was added, removed or changed since they were listed is skipped, as is one the caller may only read. Only text is matched, block by block, never across a Page link, Mention, Status, image or line break; link targets are not searched. The replacement is plain text with the formatting of the match's first character. People editing a Page keep their work, and each Page changed gets one Version. At most 1000 matches are replaced at once. Needs the Write Role on each Page changed. */
+  replace_in_pages: {
+    input: {
+      /** Every Page of this Area. Give exactly one of area_id, entry_id and page_ids. */
+      area_id?: string | null
+      /** Leave out to list the matches. To replace: the Pages from that listing
+to change, each with its digest. Pages of the listing not named here are
+left as they are. */
+      confirm?: Confirmed[] | null
+      /** This Page or Folder and everything beneath it. */
+      entry_id?: string | null
+      /** The text to look for. It cannot hold a line break. */
+      find: string
+      /** Whether upper and lower case must match as given. */
+      match_case?: boolean
+      /** These Pages, at most 100. Those that do not exist, are in the Trash or
+cannot be read are left out. */
+      page_ids?: string[] | null
+      /** What takes its place, as plain text; empty to delete what is found. It
+cannot hold a line break. */
+      replace_with?: string
+      /** Whether only whole words match, not part of a longer word. */
+      whole_word?: boolean
+    }
+    output: Replaced
+  }
   /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
   export: {
     input: {
@@ -2678,6 +2759,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   replace_page: { browser_only: false, changes: true },
   replace_section: { browser_only: false, changes: true },
   append_to_page: { browser_only: false, changes: true },
+  replace_in_pages: { browser_only: false, changes: true },
   export: { browser_only: false, changes: false },
   import: { browser_only: false, changes: true },
   start_import: { browser_only: false, changes: true },
