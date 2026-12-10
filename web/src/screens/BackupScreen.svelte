@@ -89,8 +89,10 @@
 <main class="screen">
   <h1>{t('backup_screen.heading')}</h1>
   <p class="lede">{t('backup_screen.lede')}</p>
-  <p class="muted">{t('backup_screen.private')}</p>
-  <p class="muted">{t('backup_screen.left_out')}</p>
+  <div class="stack">
+    <p class="muted">{t('backup_screen.private')}</p>
+    <p class="muted">{t('backup_screen.left_out')}</p>
+  </div>
 
   {#if loadFailed}
     <p class="muted section">{t('backup_screen.load_failed')}</p>
@@ -120,7 +122,7 @@
       <h2 class="section-title">{t('backup_screen.repository_heading')}</h2>
       <label class="stack">
         <strong>{t('backup_screen.address_label')}</strong>
-        <input class="input" type="url" required autocomplete="off" placeholder={t('backup_screen.address_placeholder')} bind:value={address} />
+        <input class="input" inputmode="url" required autocomplete="off" spellcheck="false" placeholder={t('backup_screen.address_placeholder')} bind:value={address} />
       </label>
       <label class="stack">
         <strong>{t('backup_screen.branch_label')}</strong>
