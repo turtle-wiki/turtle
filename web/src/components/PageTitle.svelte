@@ -94,7 +94,10 @@
       aria-describedby={empty ? 'page-title-empty' : undefined}
       oninput={() => (empty = false)}
       onkeydown={keydown}
-      onblur={() => void save(true)}
+      onblur={() => {
+        // Switching to another window takes the focus too, half way through typing; the field gets it back on return.
+        if (document.hasFocus()) void save(true)
+      }}
     />
   {:else if editable}
     <button bind:this={button} type="button" title={t('page_view.title_hint')} onclick={edit}>{page.title}</button>
