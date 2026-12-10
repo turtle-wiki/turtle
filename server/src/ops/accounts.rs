@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock};
 
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
@@ -46,6 +46,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Sets whether Turtle mails the caller, a Member or Guest, about Comments: when one mentions them, and when someone replies in a Thread they wrote in. On until turned off. The Threads waiting for them are listed on their start screen either way, and other mail, such as an invitation or a password reset link, is not affected.",
         set_comment_mails,
     );
+    catalogue
+        .add_from_client(
+            "change_password",
+            "Changes the signed-in Member's or Guest's password, given their current one. Their other browser sessions end; this one, their Tokens and their connected apps keep working. A wrong current password counts as a failed attempt at signing in. When Turtle sends mail, they are mailed that their password changed.",
+            change_password,
+        )
+        .browser_only = true;
 }
 
 /// Input of operations that need none.
@@ -82,6 +89,12 @@ pub struct Session {
     /// else, such as a standalone Agent or someone not signed in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment_mails: Option<bool>,
+    /// Whether the signed-in Member or Guest signs in with a password, and
+    /// so can change it with `change_password`: false for someone without
+    /// one, and for a Member while password sign-in for Members is off.
+    /// Null for anyone else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_sign_in: Option<bool>,
     /// The standalone Agent calling through one of its Tokens, if it is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<CallingAgent>,
@@ -179,6 +192,13 @@ pub struct NewAccount {
     pub password: String,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct PasswordChange {
+    /// The password the caller signs in with now.
+    pub current_password: String,
+    pub new_password: String,
+}
+
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Credentials {
     pub email: String,
@@ -189,6 +209,16 @@ pub struct Credentials {
 const MIN_PASSWORD_LENGTH: usize = 12;
 /// Hashing is slow on purpose, so an endless password would tie up the server.
 const MAX_PASSWORD_LENGTH: usize = 1024;
+
+/// The common and breached passwords of 12 characters or more, lower-cased,
+/// one to a line and sorted, which no account may have (ASVS 4.0.3 2.1.7).
+/// Held in Turtle, so checking a password asks nothing of the network. They
+/// are those of `Passwords/Common-Credentials/Pwdb_top-1000000.txt` in
+/// SecLists (https://github.com/danielmiessler/SecLists, MIT licence,
+/// copyright Daniel Miessler, whose notice is `common_passwords.LICENSE`
+/// beside the list); `scripts/make-common-passwords.sh` makes the file again
+/// from the commit it names.
+const COMMON_PASSWORDS: &str = include_str!("common_passwords.txt");
 
 /// How long a session lasts without signing in again.
 pub const SESSION_LIFETIME: i64 = 30 * 24 * 60 * 60;
@@ -224,12 +254,18 @@ pub fn get_session(core: &Core, principal: &Principal, _: Nothing) -> OpResult<S
         Principal::Member { id, .. } => Some(wants_comment_mails(&db, id)?),
         _ => None,
     };
+    let password_sign_in = match principal {
+        // A Demo's password is changed by nobody but its hosting.
+        Principal::Member { id, .. } => Some(core.demo().is_none() && own_password(core, &db, id)?.is_some()),
+        _ => None,
+    };
     Ok(Session {
         setup_required: !any_member_exists(&db)?,
         sends_mail: core.mailer().is_some(),
         member,
         language,
         comment_mails,
+        password_sign_in,
         agent,
         demo: core.demo().map(|settings| demo_for_everyone(core, &db, settings)).transpose()?,
         public: core.is_public(),
@@ -371,6 +407,111 @@ pub fn sign_in(core: &Core, _: &Principal, client: Client, input: Credentials) -
     })
 }
 
+pub fn change_password(core: &Core, principal: &Principal, client: Client, input: PasswordChange) -> OpResult<()> {
+    let id = super::areas::signed_in_member(principal, "An Agent has no password to change.")?;
+    // Everyone signs in to a Demo with the password it shows; changing it
+    // would lock every other visitor out until the hosting resets it.
+    if core.demo().is_some() {
+        return Err(OpError::NotPermitted("This Turtle is a Demo, so its passwords are not changed.".into()));
+    }
+    check_password(&input.new_password)?;
+    let db = core.db();
+    let email: String = db.query_row("SELECT email FROM members WHERE id = ?1", [id], |row| row.get(0))?;
+    let Some(stored_hash) = own_password(core, &db, id)? else {
+        return Err(OpError::NotPermitted("You do not sign in with a password here, so there is none to change.".into()));
+    };
+    drop(db);
+    // Counted like signing in with the caller's email address, so a session
+    // left open does not let anyone guess the password endlessly.
+    let attempt = attempts::begin(core, client, Some(&email))?;
+    // No account has a longer password, so it is refused without hashing it.
+    let matches = input.current_password.chars().count() <= MAX_PASSWORD_LENGTH
+        && verify_password(&input.current_password, &stored_hash)?;
+    if !matches {
+        return Err(OpError::NotPermitted("That is not your current password.".into()));
+    }
+    attempt.succeeded();
+    // Hashing is slow on purpose; it runs without holding the database.
+    let password_hash = hash_password(&input.new_password)?;
+    let current_session = match principal {
+        Principal::Member { session: Some(session), .. } => Some(session.0.as_str()),
+        _ => None,
+    };
+    let mut db = core.db();
+    let transaction = db.transaction()?;
+    // Only over the password just checked: one set meanwhile, by a reset
+    // link or another change, is not overwritten with this one.
+    let changed = transaction.execute(
+        "UPDATE members SET password_hash = ?1 WHERE id = ?2 AND password_hash = ?3",
+        rusqlite::params![password_hash, id, stored_hash],
+    )?;
+    if changed == 0 {
+        return Err(OpError::Conflict("Your password was changed meanwhile. Sign in again with the new one.".into()));
+    }
+    // Whoever is signed in elsewhere, perhaps with the old password, is
+    // signed out. Tokens and connected apps stay: the caller proved they
+    // know the password, unlike someone holding a reset link.
+    transaction.execute(
+        "DELETE FROM sessions WHERE member_id = ?1 AND id IS NOT ?2",
+        rusqlite::params![id, current_session],
+    )?;
+    // A reset link asked for earlier would set a password over this one.
+    transaction.execute("DELETE FROM single_use_links WHERE kind = 'password_reset' AND member_id = ?1", [id])?;
+    transaction.commit()?;
+    drop(db);
+    core.access_changed();
+    tell_password_changed(core, id);
+    Ok(().into())
+}
+
+/// The stored hash of the password a Member or Guest signs in with; None
+/// when they have none, as when they joined through the Identity Provider,
+/// or are a Member while password sign-in for Members is off.
+fn own_password(core: &Core, db: &Connection, member_id: &str) -> Result<Option<String>, OpError> {
+    let (hash, guest): (String, bool) =
+        db.query_row("SELECT password_hash, guest FROM members WHERE id = ?1", [member_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let may = guest || super::identity_provider::member_password_sign_in(core, db)?;
+    Ok((may && !hash.is_empty()).then_some(hash))
+}
+
+/// Mails a Member or Guest that their password changed, when Turtle sends
+/// mail, so they learn of a change they did not make. Sent after the
+/// operation has answered, so the change never waits for the mail server or
+/// fails with it. The mail never holds the password.
+pub(super) fn tell_password_changed(core: &Core, member_id: &str) {
+    if core.mailer().is_none() {
+        return;
+    }
+    let member_id = member_id.to_string();
+    core.in_background(move |core| {
+        let Some(mailer) = core.mailer() else { return };
+        let mail = match password_changed_mail(core, &member_id) {
+            Ok(mail) => mail,
+            Err(error) => {
+                eprintln!("telling someone their password changed failed: {error:?}");
+                return;
+            }
+        };
+        if let Err(error) = mailer.send(&mail) {
+            eprintln!("telling someone their password changed failed: {error:#}");
+        }
+    });
+}
+
+fn password_changed_mail(core: &Core, member_id: &str) -> Result<crate::mail::Mail, OpError> {
+    let db = core.db();
+    let email: String = db.query_row("SELECT email FROM members WHERE id = ?1", [member_id], |row| row.get(0))?;
+    let language = chosen_language(&db, member_id)?.unwrap_or(InterfaceLanguage::En);
+    drop(db);
+    // Where someone who did not change it asks for a reset link.
+    let sign_in = super::members::full_address(core, "/")?;
+    Ok(crate::mail::Mail {
+        to: email.clone(),
+        subject: crate::i18n::text(language, "mail.password_changed.subject", &[]),
+        body: crate::i18n::text(language, "mail.password_changed.body", &[("email", &email), ("sign_in", &sign_in)]),
+    })
+}
+
 pub fn sign_out(core: &Core, principal: &Principal, _: Nothing) -> OpResult<()> {
     if let Principal::Member {
         session: Some(session),
@@ -432,7 +573,23 @@ pub(super) fn valid_email(email: &str) -> Result<String, OpError> {
     Ok(email)
 }
 
+/// Whether a password may be an account's: long enough, not too long, and
+/// not one of the common or breached passwords. Every operation that sets
+/// an account's password calls this.
 pub(super) fn check_password(password: &str) -> Result<(), OpError> {
+    check_password_length(password)?;
+    if is_common_password(password) {
+        // The password is not repeated: the refusal may be logged or shown.
+        return Err(OpError::InvalidInput(
+            "This password is one of the most common or breached ones. Choose another.".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Whether a password is long enough and not too long. A Share Link's
+/// password is checked only for this: it protects one link, not an account.
+pub(super) fn check_password_length(password: &str) -> Result<(), OpError> {
     let length = password.chars().count();
     if !(MIN_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&length) {
         return Err(OpError::InvalidInput(format!(
@@ -440,6 +597,11 @@ pub(super) fn check_password(password: &str) -> Result<(), OpError> {
         )));
     }
     Ok(())
+}
+
+fn is_common_password(password: &str) -> bool {
+    static LIST: LazyLock<Vec<&'static str>> = LazyLock::new(|| COMMON_PASSWORDS.lines().collect());
+    LIST.binary_search(&password.to_lowercase().as_str()).is_ok()
 }
 
 pub(super) fn read_member(row: &rusqlite::Row) -> rusqlite::Result<Member> {
@@ -562,6 +724,7 @@ mod tests {
                 member: None,
                 language: None,
                 comment_mails: None,
+                password_sign_in: None,
                 agent: None,
                 demo: None,
                 public: false,
@@ -923,6 +1086,39 @@ mod tests {
     }
 
     #[test]
+    fn a_common_or_breached_password_is_refused_whatever_its_case_without_repeating_it() {
+        let core = fresh();
+        // ASVS 4.0.3 2.1.7: on lists of breached passwords.
+        for password in ["q1w2e3r4t5y6", "Q1W2E3R4T5Y6", "PasswordPassword"] {
+            let input = NewAccount { password: password.into(), ..ada() };
+            let refused = create_first_account(&core, &Principal::Anonymous, input).unwrap_err();
+            assert_eq!(refused.kind(), "invalid_input", "{password:?}");
+            assert_eq!(refused.message(), "This password is one of the most common or breached ones. Choose another.");
+        }
+        assert!(get_session(&core, &Principal::Anonymous, Nothing {}).unwrap().output.setup_required);
+
+        let uncommon = NewAccount { password: "lighthouse kettle saffron".into(), ..ada() };
+        create_first_account(&core, &Principal::Anonymous, uncommon).unwrap();
+    }
+
+    #[test]
+    fn every_password_on_the_list_is_refused_as_common_in_capitals_too() {
+        // The file is searched by halves, so an entry out of order, not in
+        // lower case or shorter than allowed would slip through or be
+        // refused for its length instead: run scripts/make-common-passwords.sh.
+        let list = include_str!("common_passwords.txt");
+        assert!(list.lines().count() > 10_000);
+        for password in list.lines().flat_map(|p| [p.to_string(), p.to_ascii_uppercase()]) {
+            let refused = check_password(&password).unwrap_err();
+            assert_eq!(
+                refused.message(),
+                "This password is one of the most common or breached ones. Choose another.",
+                "{password:?}"
+            );
+        }
+    }
+
+    #[test]
     fn the_email_address_is_matched_regardless_of_case_and_surrounding_spaces() {
         let core = fresh();
         let input = NewAccount {
@@ -1040,5 +1236,173 @@ mod tests {
         assert!(anonymous.is_some());
         assert_eq!(get_session(&core, &grace, Nothing {}).unwrap().output.demo, anonymous);
         assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.demo, anonymous);
+    }
+
+    fn change(current: &str, new: &str) -> PasswordChange {
+        PasswordChange { current_password: current.into(), new_password: new.into() }
+    }
+
+    #[test]
+    fn a_member_changes_their_password_by_giving_the_current_one() {
+        let core = fresh();
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap();
+
+        let old = sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).unwrap_err();
+        assert_eq!(old.kind(), "not_permitted");
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("a new staple for the horse")).is_ok());
+    }
+
+    #[test]
+    fn a_wrong_current_password_is_refused_and_counted_like_a_failed_sign_in() {
+        let core = fresh();
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        let wrong = change_password(&core, &ada, None, change("incorrect horse", "a new staple for the horse")).unwrap_err();
+        assert_eq!((wrong.kind(), wrong.message()), ("not_permitted", "That is not your current password."));
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).is_ok());
+
+        // Four more make five failures with Ada's email address, from four clients.
+        for client in ["198.51.100.1", "198.51.100.2", "198.51.100.3", "198.51.100.4"] {
+            change_password(&core, &ada, from(client), change("incorrect horse", "a new staple for the horse")).unwrap_err();
+        }
+        let refused =
+            change_password(&core, &ada, from("198.51.100.5"), change("correct horse battery", "a new staple for the horse"))
+                .unwrap_err();
+        assert_eq!(refused.message(), "Too many attempts failed. Try again in 15 minutes.");
+        // Signing in with that email address is refused as well.
+        let refused = sign_in(&core, &Principal::Anonymous, from("198.51.100.6"), ada_with("correct horse battery")).unwrap_err();
+        assert_eq!(refused.message(), "Too many attempts failed. Try again in 15 minutes.");
+    }
+
+    #[test]
+    fn the_new_password_must_be_long_enough() {
+        let core = fresh();
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        let short = change_password(&core, &ada, None, change("correct horse battery", "short")).unwrap_err();
+        assert_eq!(short.kind(), "invalid_input");
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).is_ok());
+    }
+
+    #[test]
+    fn changing_the_password_ends_the_other_sessions_and_keeps_this_one_and_the_tokens() {
+        use crate::ops::tokens::{create_token, principal_for_token, NewToken};
+        let core = fresh();
+        let here = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+        let elsewhere = signed_in(&core, &sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).unwrap());
+        let token = create_token(
+            &core,
+            &here,
+            NewToken { name: "Scripts".into(), read_only: false, area_ids: None, expires_at: None, agent_id: None },
+        )
+        .unwrap()
+        .output
+        .value;
+        let secret = |principal: &Principal| match principal {
+            Principal::Member { session: Some(session), .. } => session.clone(),
+            _ => panic!("not signed in"),
+        };
+        let still = |principal: &Principal| {
+            core.db()
+                .query_row("SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1)", [&secret(principal).0], |row| row.get::<_, bool>(0))
+                .unwrap()
+        };
+
+        change_password(&core, &here, None, change("correct horse battery", "a new staple for the horse")).unwrap();
+
+        assert!(still(&here));
+        assert!(!still(&elsewhere));
+        assert!(principal_for_token(&core, &token).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_token_cannot_change_a_password() {
+        let core = fresh();
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+        let Principal::Member { id, workspace_admin, .. } = ada else { panic!("not a Member") };
+        let through_token = Principal::Member {
+            id,
+            workspace_admin,
+            session: None,
+            token: Some(crate::ops::TokenLimits { id: "token".into(), read_only: false, areas: None }),
+        };
+        let input = serde_json::json!({"current_password": "correct horse battery", "new_password": "a new staple for the horse"});
+
+        let refused = crate::ops::catalogue().call(&core, &through_token, "change_password", input).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).is_ok());
+    }
+
+    #[test]
+    fn someone_without_a_password_has_none_to_change() {
+        let core = fresh();
+        // Like someone who joined through the Identity Provider.
+        let grace = crate::ops::testing::member(&core, "Grace", false);
+        core.db().execute("UPDATE members SET password_hash = '' WHERE id = 'member-grace'", []).unwrap();
+
+        assert_eq!(get_session(&core, &grace, Nothing {}).unwrap().output.password_sign_in, Some(false));
+        let refused = change_password(&core, &grace, None, change("", "a new staple for the horse")).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+    }
+
+    #[test]
+    fn a_member_has_no_password_to_change_while_password_sign_in_for_members_is_off() {
+        let mut core = fresh();
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.password_sign_in, Some(true));
+        core.core.set_identity_provider(Some(crate::ops::identity_provider::ProviderSettings {
+            name: "Example ID".into(),
+            issuer: "https://id.example.org".into(),
+            trust_email_without_verified: false,
+            groups_claim: None,
+        }));
+        core.db().execute("UPDATE workspace_settings SET member_password_sign_in = 0", []).unwrap();
+
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.password_sign_in, Some(false));
+        let refused = change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+    }
+
+    #[test]
+    fn with_mail_a_changed_password_is_mailed_in_the_language_of_the_member_without_the_password() {
+        let (core, mailer) = crate::ops::testing::fresh_with_mail(crate::mail::fake::FakeMailer::default());
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+        set_language(&core, &ada, LanguageChoice { language: Some(InterfaceLanguage::De) }).unwrap();
+
+        change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap();
+
+        let mails = mailer.wait_for(1);
+        assert_eq!(mails.len(), 1);
+        assert_eq!(mails[0].to, "ada@example.org");
+        assert_eq!(mails[0].subject, "Ihr Passwort für Turtle wurde geändert");
+        assert!(mails[0].body.contains("https://turtle.example.org/"), "{}", mails[0].body);
+        assert!(mails[0].body.contains("Workspace-Admin"), "{}", mails[0].body);
+        assert!(!mails[0].body.contains("a new staple for the horse"));
+    }
+
+    #[test]
+    fn without_mail_a_changed_password_is_mailed_to_nobody() {
+        let (core, mailer) = crate::ops::testing::fresh_with_mail(crate::mail::fake::FakeMailer::default());
+        let mut core = core;
+        core.core.set_mailer(None);
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap();
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(mailer.sent().is_empty());
+    }
+
+    #[test]
+    fn nobody_changes_a_password_on_a_demo() {
+        let core = demo_of("ada@example.org", None);
+        let ada = signed_in(&core, &create_first_account(&core, &Principal::Anonymous, ada()).unwrap());
+
+        assert_eq!(get_session(&core, &ada, Nothing {}).unwrap().output.password_sign_in, Some(false));
+        let refused = change_password(&core, &ada, None, change("correct horse battery", "a new staple for the horse")).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+        assert!(sign_in(&core, &Principal::Anonymous, None, ada_with("correct horse battery")).is_ok());
     }
 }

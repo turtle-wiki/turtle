@@ -1,7 +1,7 @@
 <script lang="ts" module>
   /* Icons only where a word would be worse: folding, Folders, the search, a
-     few compact controls of the sidebar, the formatting toolbar, and the Agent
-     mark. Drawn on 16 units in the text colour. */
+     few compact controls of the sidebar, showing a password, the formatting
+     toolbar, and the Agent mark. Drawn on 16 units in the text colour. */
   const PATHS = {
     chevron: 'M6 4l4 4-4 4',
     folder: 'M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z',
@@ -44,6 +44,9 @@
     // Beside a Page that is a Template: a sheet with lines ruled in, ready to fill.
     template: 'M4 2.5h8v11H4zM6 5h4M6 7.5h4M6 10h2',
     person: 'M8 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 13.5c.6-2.3 2.6-3.5 5-3.5s4.4 1.2 5 3.5',
+    // On a password field: show what was typed; struck through, hide it again.
+    eye: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+    'eye-off': 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM2.5 2.5l11 11',
     // Dots drawn as strokes of almost no length, so they need a thicker stroke to show.
     more: 'M3.5 8h.01M8 8h.01M12.5 8h.01',
   } as const

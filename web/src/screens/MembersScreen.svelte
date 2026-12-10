@@ -1,7 +1,6 @@
 <script lang="ts">
   import ProfilePicture from '../components/ProfilePicture.svelte'
   import { areaName } from '../lib/areaName'
-  import SignInSettings from '../components/SignInSettings.svelte'
   import { ask } from '../lib/confirm.svelte'
   import { handoverQuestion, handoverTargets } from '../lib/handover'
   import { locale, t } from '../lib/i18n.svelte'
@@ -147,6 +146,7 @@
 
 <main class="screen">
   <h1>{t('members_screen.heading')}</h1>
+  <p class="lede">{t('settings.members_lede')}</p>
   {#if loadError}
     <p class="muted section">{loadError}</p>
   {:else if members !== null}
@@ -162,10 +162,6 @@
         <button type="submit" class="btn primary" disabled={busy}>{t('members_screen.invite')}</button>
       </div>
     </form>
-
-    {#if session.identityProvider}
-      <SignInSettings />
-    {/if}
 
     {#if shown}
       <section class="section notice" aria-live="polite">

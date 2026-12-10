@@ -978,6 +978,11 @@ can refuse a larger one before sending it. Told only to those signed in. */
   limits?: Limits | null
   /** The signed-in Member, if anyone is signed in. */
   member?: Member | null
+  /** Whether the signed-in Member or Guest signs in with a password, and
+so can change it with `change_password`: false for someone without
+one, and for a Member while password sign-in for Members is off.
+Null for anyone else. */
+  password_sign_in?: boolean | null
   /** Whether this is a Public Turtle: anyone may read every Area but the
 Personal Areas without an account, and search engines find it. */
   public: boolean
@@ -1027,6 +1032,11 @@ export type ShareLinks = {
   links: ShareLink[]
   /** Whether a Workspace Admin has turned Share Links off, so none works. */
   turned_off: boolean
+}
+
+export type ShareLinksSwitch = {
+  /** Whether Share Links work. */
+  on: boolean
 }
 
 export type Sharing = {
@@ -1310,6 +1320,15 @@ export type Operations = {
     }
     output: Session
   }
+  /** Changes the signed-in Member's or Guest's password, given their current one. Their other browser sessions end; this one, their Tokens and their connected apps keep working. A wrong current password counts as a failed attempt at signing in. When Turtle sends mail, they are mailed that their password changed. */
+  change_password: {
+    input: {
+      /** The password the caller signs in with now. */
+      current_password: string
+      new_password: string
+    }
+    output: null
+  }
   /** Creates a standalone Agent: a non-human participant with its own name and Tokens, which Area Admins give Roles like a Member. A Grant to all Members does not include it. Only for a Workspace Admin. */
   create_agent: {
     input: {
@@ -1431,7 +1450,7 @@ export type Operations = {
     }
     output: null
   }
-  /** Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in. */
+  /** Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in. When Turtle sends mail, they are mailed that their password changed. */
   reset_password: {
     input: {
       password: string
@@ -2462,6 +2481,11 @@ never if absent. */
     }
     output: null
   }
+  /** Says whether Share Links are on for the whole Workspace, as set_share_links turned them. Only a Workspace Admin may ask. */
+  get_share_links_switch: {
+    input: Record<string, never>
+    output: ShareLinksSwitch
+  }
   /** Creates a Token that lets an Agent act as the caller, or, for a Workspace Admin, one for a standalone Agent to act as itself; optionally only reading, only in chosen Areas, and until a date. Its value is shown only in this answer. */
   create_token: {
     input: {
@@ -2567,6 +2591,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   sign_out: { browser_only: true, changes: true },
   set_language: { browser_only: false, changes: true },
   set_comment_mails: { browser_only: false, changes: true },
+  change_password: { browser_only: true, changes: true },
   create_agent: { browser_only: false, changes: true },
   list_agents: { browser_only: false, changes: false },
   rename_agent: { browser_only: false, changes: true },
@@ -2681,6 +2706,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   change_share_link: { browser_only: false, changes: true },
   revoke_share_link: { browser_only: false, changes: true },
   set_share_links: { browser_only: false, changes: true },
+  get_share_links_switch: { browser_only: false, changes: false },
   create_token: { browser_only: true, changes: true },
   list_tokens: { browser_only: true, changes: false },
   list_members_tokens: { browser_only: true, changes: false },

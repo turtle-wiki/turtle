@@ -3,6 +3,7 @@
   import AccountForm from '../components/AccountForm.svelte'
   import DemoSignIn from '../components/DemoSignIn.svelte'
   import Field from '../components/Field.svelte'
+  import PasswordField from '../components/PasswordField.svelte'
   import ProviderSignIn from '../components/ProviderSignIn.svelte'
   import type { Credentials } from '../lib/operations.gen'
   import { call } from '../lib/ops'
@@ -53,7 +54,7 @@
     {/if}
   {/snippet}
   <Field label={t('account.email')} type="email" autocomplete="username" bind:value={email} />
-  <Field label={t('account.password')} type="password" autocomplete="current-password" bind:value={password} />
+  <PasswordField label={t('account.password')} autocomplete="current-password" bind:value={password} />
   {#if session.sendsMail}
     <a class="hint" href="/forgot-password" onclick={event => router.follow(event, '/forgot-password')}>{t('sign_in.forgot')}</a>
   {/if}
