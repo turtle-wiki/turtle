@@ -1896,7 +1896,7 @@ document update, in base64. The web app sends it in place of
     }
     output: RecentPageList
   }
-  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
+  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; path:Runbooks or path:"Engineering/Runbooks" for the Pages beneath a Folder or Page by its title, after the titles above it; status:done for a Status in the content; by:Grace or by:me for who wrote the newest Version; updated:>2026-01-01, created:2025-06 or created:<2025 for when a Page was last changed or created, by UTC day, month or year; has:attachment, has:comment (an open Thread) and is:template; linksto:"Release plan" for the Pages that link to a Page of that title; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. Without words or phrases to rank by, the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
   search: {
     input: {
       /** The Area to search in; everything the caller can read if absent. */
@@ -1915,13 +1915,33 @@ shown while typing. Besides plain words:
   written: no typos, no other word forms.
 - `area:Handbook`, `area:"Team notes"`: in an Area of that name,
   whatever its case; an Area the caller cannot read matches nothing.
+- `path:Runbooks`, `path:"Engineering/Runbooks/Database"`: beneath a
+  Folder or Page of that title, or that Page itself, whatever its case.
+  Titles before it, each followed by `/`, are those right above it,
+  and the first may be its Area's name. Only what the caller can read
+  counts, so a Folder above that they cannot read is never matched.
+- `status:done`, `status:"on track"`: the content holds a Status with
+  that text, whatever its case.
+- `by:Grace`, `by:"Grace Hopper"`, `by:me`: the newest Version holds
+  changes of the person or Agent of that name, or one word of it,
+  whatever its case. Never matches for a caller without an account.
+- `updated:2026-01-31`, `created:2026-01`, `updated:2026`: last changed
+  (the newest Version, or when created if nobody has written in it) or
+  created on that day, in that month or in that year, in UTC; after
+  `>`, `>=`, `<` or `<=`, after, from, before or until it.
+- `has:attachment`; `has:comment`, an open Thread, which never matches
+  for a caller without an account; `is:template`.
+- `linksto:"Release plan"`: the content, or an open Thread, links to a
+  Page of that title the caller can read, whatever its case; only the
+  content for a caller without an account.
 - `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
   `NOT word`: leaves out the Pages that match it.
 - `a OR b`: either of the two; `OR` and `NOT` only in capitals.
 
 A field name is English and of any case. Whatever does not read as
-one of these, such as an unknown field or an unclosed quote, is
-searched as plain words; a query is never refused. A query of only
+one of these, such as an unknown field, a value a field does not take
+(`has:foo`, `updated:yesterday`) or an unclosed quote, is searched as
+plain words; a query is never refused. A query of only
 exclusions finds nothing. */
       query: string
     }
@@ -1976,6 +1996,16 @@ null for new Pages to start empty. */
       template_id?: string | null
     }
     output: Area
+  }
+  /** Makes a copy of a Page right after it, beneath the same parent, and returns it. The copy has the Page's content as it is now as its first Version, by the caller, with copies of the Page's Attachments, which its content shows and links to instead, and the Page's Tags. It has no Comments and no Grants of its own, as it inherits like any new Page, and is no Template; placeholders stay as they are. The Page alone is copied, without its Subpages. The copy is titled as given, or else like the Page followed by " (copy)". Needs the Read Role on the Page and the Write Role where it is. */
+  duplicate_page: {
+    input: {
+      page_id: string
+      /** The title of the copy. If absent, the Page's title followed by
+" (copy)", the Page's title shortened as far as it must be to fit. */
+      title?: string | null
+    }
+    output: Entry
   }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
@@ -2743,6 +2773,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_templates: { browser_only: false, changes: false },
   set_template: { browser_only: false, changes: true },
   set_default_template: { browser_only: false, changes: true },
+  duplicate_page: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },

@@ -285,7 +285,7 @@ _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
 
 **Search syntax**:
-What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
+What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `path:` for the Pages beneath a Folder or Page by its title, `status:` for a Status in the content, `by:` for who wrote the newest Version, `updated:` and `created:` for a day, month or year or before or after one, `has:attachment`, `has:comment` for an open Thread, `is:template`, `linksto:` for the Pages that link to a Page by its title, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
 _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 

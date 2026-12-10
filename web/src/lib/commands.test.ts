@@ -19,7 +19,7 @@ const member = { guest: false, workspace_admin: false }
 const admin = { guest: false, workspace_admin: true }
 const guest = { guest: true, workspace_admin: false }
 
-const PAGE_CHANGES: CommandId[] = ['new-page', 'new-page-from-template', 'new-folder', 'rename', 'move', 'make-template', 'add-tag', 'trash']
+const PAGE_CHANGES: CommandId[] = ['new-page', 'new-page-from-template', 'new-folder', 'rename', 'duplicate', 'move', 'make-template', 'add-tag', 'trash']
 
 describe('every command', () => {
   it('runs an operation of the catalogue that MCP exposes, unless it opens a screen', () => {
@@ -52,6 +52,7 @@ describe('the commands offered', () => {
       'new-page-from-template',
       'new-folder',
       'rename',
+      'duplicate',
       'move',
       'make-template',
       'add-tag',
