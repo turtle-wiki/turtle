@@ -10,13 +10,13 @@ Run cargo as `scripts/cargo`, which finds it off PATH. The server is a binary cr
 
 ## Working unattended
 
-An agent works in this repository only: it pushes its own branch to `turtle-wiki/turtle` and opens a pull request there. It merges nothing, publishes no Release, and changes no other repository, cloud resource or DNS record. `.claude/settings.json` blocks the irreversible commands and, in a cloud session, keeps a session from ending while `scripts/check.sh` fails; `docs/agents/cloud-sessions.md` describes it.
+An agent works in this repository only: it pushes its own branch to `turtle-wiki/turtle` and opens a pull request there. It merges only into a branch `release/*`, as `docs/agents/routines.md` says, never into `main`. It publishes no Release and changes no other repository, cloud resource or DNS record. `.claude/settings.json` blocks the irreversible commands and, in a cloud session, keeps a session from ending while `scripts/check.sh` fails; `docs/agents/cloud-sessions.md` describes it.
 
-An agent decides what can be taken back, without asking. What cannot, such as a Release or a data migration, goes to the maintainer as `needs-decision`: see `docs/agents/decisions.md`. The routines that carry an issue from opened to ready to merge are in `docs/agents/routines.md`.
+An agent decides what can be taken back, without asking. What cannot, such as a Release or a data migration, goes to the maintainer as `needs-decision`: see `docs/agents/decisions.md`. The routines that carry an issue from opened to merged into a release branch are in `docs/agents/routines.md`.
 
 ## Commits
 
-The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N)` in the title does not close the issue on push. Commits for an unfinished issue use `Refs #N`. A person signs off their commits (`git commit -s`), or CI fails the pull request; see `CONTRIBUTING.md`. An agent in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: a sign-off certifies the Developer Certificate of Origin, which only a person can, so whoever merges signs off the squash commit.
+The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N)` in the title does not close the issue on push. Commits for an unfinished issue use `Refs #N`. A person signs off their commits (`git commit -s`), or CI fails the pull request; see `CONTRIBUTING.md`. An agent in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: a sign-off certifies the Developer Certificate of Origin, which only a person can, so the maintainer signs off the squash commit that brings it into `main`.
 
 ## Agent skills
 
@@ -24,7 +24,7 @@ The commit that finishes an issue ends its message with `Closes #N`. A bare `(#N
 
 Issues and specs live in this repo's GitHub Issues. Before running `gh issue` or `gh pr`, read `docs/agents/issue-tracker.md`. In a cloud session only `gh api` with the REST API works: `gh api repos/turtle-wiki/turtle/issues/<number>` reads an issue and `…/issues/<number>/comments` its comments.
 
-A session that starts work on an issue first labels it `status:in-progress`, so the Kaneo board shows what is being worked on: `gh api --method POST repos/turtle-wiki/turtle/issues/<number>/labels -f 'labels[]=status:in-progress'`, which works locally and in the cloud. Kaneo moves the issue on to In Review when its pull request opens and to Done when it closes.
+A session that starts work on an issue first labels it `status:in-progress`, so the Kaneo board shows what is being worked on: `gh api --method POST repos/turtle-wiki/turtle/issues/<number>/labels -f 'labels[]=status:in-progress'`, which works locally and in the cloud. Kaneo moves the issue on to In Review when its pull request opens and to Done when it closes; for work in a release branch, that is when the Release reaches `main`.
 
 ### Triage labels
 
