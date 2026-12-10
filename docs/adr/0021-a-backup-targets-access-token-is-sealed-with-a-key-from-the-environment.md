@@ -9,7 +9,7 @@ A Backup Target (#229) writes the Workspace's content to a Git repository by its
 ## When the key is not set, or is lost
 
 - **Not set:** Turtle runs as before. A Backup Target can still be set up without a token, for a repository that needs none, such as one on Turtle's own disk; saving a token is refused with a message saying whoever runs Turtle has to set `TURTLE_SECRET_KEY`, and the settings screen says so beside the field.
-- **Lost or changed:** a token sealed with another key does not open. The run writes nothing and records `token_unreadable`, which the settings screen shows as "enter the token again"; entering it seals it with the key there is now. Turtle also says at start when a Backup Target keeps a token and no key is set. Nothing else is lost: the token is the only thing sealed, and a new one is made at the Git host in a minute.
+- **Lost or changed:** a token sealed with another key does not open. The run writes nothing and records `token_unreadable`, which the settings screen shows as "enter the token again"; entering it seals it with the key there is now. Turtle also says at start when a Backup Target keeps a token that does not open: no key is set, or another key than the one it was sealed with. Nothing else is lost: the token is the only thing sealed, and a new one is made at the Git host in a minute.
 - **No rotation.** Changing the key makes every sealed token unreadable until it is entered again. With one token per Workspace that is cheaper than keeping old keys.
 - **Restoring a Backup** (`turtle backup`) on another server needs the same key for the token to keep working; without it, the token is entered again.
 
