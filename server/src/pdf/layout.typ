@@ -41,7 +41,12 @@
   hyphenate: true,
   features: ("cv11", "ss01"),
 )
-#set par(leading: 0.78em, spacing: 3.4mm)
+#let leading = 0.78em
+#let paragraph-spacing = 3.4mm
+// Items stand further apart than the lines of one item, so an item that
+// wraps still reads as one, and closer than paragraphs.
+#let item-spacing = leading + 0.6mm
+#set par(leading: leading, spacing: paragraph-spacing)
 #set strong(delta: 200)
 #show strong: set text(fill: ink-strong)
 #show raw: set text(font: look.code_font)
@@ -214,23 +219,24 @@
       },
     )
   } else if b.type == "bullets" {
-    list(
+    // In a block of its own, as Typst would otherwise attach a list to the paragraph before it, a line's leading away.
+    block(above: paragraph-spacing, below: paragraph-spacing, list(
       marker: text(fill: faint)[–],
       body-indent: 3mm,
-      spacing: 1.4mm,
+      spacing: item-spacing,
       ..b.items.map(item => all(item, c => block-of(c, level))),
-    )
+    ))
   } else if b.type == "numbered" {
-    enum(
+    block(above: paragraph-spacing, below: paragraph-spacing, enum(
       start: b.start,
       numbering: n => text(fill: accent, weight: 600, str(n) + "."),
       body-indent: 3mm,
-      spacing: 1.4mm,
+      spacing: item-spacing,
       ..b.items.map(item => all(item, c => block-of(c, level))),
-    )
+    ))
   } else if b.type == "tasks" {
     stack(
-      spacing: 1.4mm,
+      spacing: item-spacing,
       ..b.items.map(task => grid(
         columns: (auto, 1fr),
         column-gutter: 2.5mm,
