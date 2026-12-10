@@ -2,11 +2,12 @@
 //! secret: the shared Area or Subtree as a site, or as one document with a
 //! table of contents, its search, its Attachments, a PDF of it and each
 //! Page's Markdown file, all as plain HTML that needs no account. Only the
-//! two copy entries of a Page's "Copy page" menu need a script, which the
-//! page loads from its own address. A password, if the link
-//! has one, is entered once per browser. Search engines are told to keep
-//! out of all of it, also in a Public Turtle. What the link shows is decided
-//! in `ops::share_links` and the read operations; this only writes it.
+//! two copy entries of a Page's "Copy page" menu and the button that shows
+//! a typed password need a script, which the page loads from its own
+//! address. A password, if the link has one, is entered once per browser.
+//! Search engines are told to keep out of all of it, also in a Public
+//! Turtle. What the link shows is decided in `ops::share_links` and the read
+//! operations; this only writes it.
 
 use crate::ops::public::{self, encoded, Addresses};
 use crate::ops::share_links::{self, Opened, SharedSite};
@@ -49,6 +50,7 @@ pub fn router(core: Arc<Core>, client_address_header: Option<HeaderName>) -> Rou
         .route("/s/{secret}/attachments/{id}", get(attachment))
         .route("/s/{secret}/unlock", post(unlock))
         .route("/s/{secret}/copy-page.js", get(copy_script))
+        .route("/s/{secret}/show-password.js", get(show_password_script))
         .with_state(Shared { core, client_address_header })
 }
 
@@ -180,7 +182,17 @@ async fn markdown_file(shared: &Shared, secret: String, page_id: String, headers
 /// the Page's Markdown, read from its address, or that address. Each says
 /// in the menu whether it worked. The same for every link.
 async fn copy_script() -> Response {
-    with_reader_headers(([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], COPY_SCRIPT).into_response())
+    script(COPY_SCRIPT)
+}
+
+/// What gives the password form its button that shows what was typed. The
+/// same for every link, so it tells nothing of a locked one.
+async fn show_password_script() -> Response {
+    script(SHOW_PASSWORD_SCRIPT)
+}
+
+fn script(source: &'static str) -> Response {
+    with_reader_headers(([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], source).into_response())
 }
 
 async fn document(State(shared): State<Shared>, Path(secret): Path<String>, headers: HeaderMap) -> Response {
@@ -219,7 +231,7 @@ async fn document(State(shared): State<Shared>, Path(secret): Path<String>, head
             }
         }
     }
-    html_page(StatusCode::OK, &site.title, &site.title, Some(&secret), "", &main, View::Document, "")
+    html_page(StatusCode::OK, &site.title, &site.title, Some(&secret), "", &main, View::Document, "", Some(&script_address(&secret, "copy-page.js")))
 }
 
 async fn search(
@@ -359,6 +371,12 @@ fn link_address(secret: &str) -> String {
     format!("/s/{}", encoded(secret))
 }
 
+/// Where a link answers with one of the reader's scripts, the same for
+/// every link.
+fn script_address(secret: &str, script: &str) -> String {
+    format!("{}/{script}", link_address(secret))
+}
+
 fn page_address(secret: &str, page_id: &str) -> String {
     format!("{}/p/{}", link_address(secret), encoded(page_id))
 }
@@ -467,10 +485,12 @@ fn reader_page(secret: &str, site: &SharedSite, title: &str, current: Option<&st
     let mut nav = String::from("<nav class=\"tree\" aria-label=\"Pages\">");
     entries_html(secret, &site.entries, current, &mut nav);
     nav.push_str("</nav>");
-    html_page(StatusCode::OK, title, &site.title, Some(secret), &nav, main, View::Site, query)
+    html_page(StatusCode::OK, title, &site.title, Some(secret), &nav, main, View::Site, query, Some(&script_address(secret, "copy-page.js")))
 }
 
 /// The password form of a locked link, with what went wrong, if anything.
+/// Its script adds the button that shows the password, so without script
+/// the form works as it is and shows no button that does nothing.
 fn password_page(secret: &str, status: StatusCode, problem: Option<&str>) -> Response {
     let mut main = String::from("<div class=\"lock\"><h1>This link has a password</h1><p>Enter the password you were given with the link.</p>");
     if let Some(problem) = problem {
@@ -478,24 +498,36 @@ fn password_page(secret: &str, status: StatusCode, problem: Option<&str>) -> Res
     }
     let _ = write!(
         main,
-        "<form method=\"post\" action=\"{}/unlock\"><label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus><button type=\"submit\">Open</button></form></div>",
+        "<form method=\"post\" action=\"{}/unlock\"><label for=\"password\">Password</label><div class=\"password\"><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus></div><button type=\"submit\">Open</button></form></div>",
         link_address(secret)
     );
-    html_page(status, "Password", "Turtle", None, "", &main, View::Site, "")
+    html_page(status, "Password", "Turtle", None, "", &main, View::Site, "", Some(&script_address(secret, "show-password.js")))
 }
 
 /// A page that only says something, such as that the link no longer works.
 fn message_page(status: StatusCode, message: &str) -> Response {
     let main = format!("<div class=\"lock\"><h1>{}</h1><p>Ask whoever gave you the link for a new one.</p></div>", escaped(message));
-    html_page(status, message, "Turtle", None, "", &main, View::Site, "")
+    html_page(status, message, "Turtle", None, "", &main, View::Site, "", None)
 }
 
+/// A page of the reader; `script`, if any, is the address of one of the
+/// reader's own scripts.
 #[allow(clippy::too_many_arguments)]
-fn html_page(status: StatusCode, title: &str, site_title: &str, secret: Option<&str>, nav: &str, main: &str, view: View, query: &str) -> Response {
+fn html_page(
+    status: StatusCode,
+    title: &str,
+    site_title: &str,
+    secret: Option<&str>,
+    nav: &str,
+    main: &str,
+    view: View,
+    query: &str,
+    script: Option<&str>,
+) -> Response {
     let mut html = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"robots\" content=\"noindex, nofollow\">\n<title>{}</title>\n<style>{STYLE}</style>\n{}</head>\n<body>\n",
         if title == site_title { escaped(title) } else { format!("{} · {}", escaped(title), escaped(site_title)) },
-        secret.map(|secret| format!("<script src=\"{}/copy-page.js\" defer></script>\n", link_address(secret))).unwrap_or_default()
+        script.map(|script| format!("<script src=\"{script}\" defer></script>\n")).unwrap_or_default()
     );
     if let Some(secret) = secret {
         let link = link_address(secret);
@@ -568,8 +600,12 @@ section{margin-top:40px}
 .results p{margin:2px 0;color:var(--muted)}
 .quiet{color:var(--muted)}
 .lock{max-width:420px;margin:12vh auto}
-.lock input{display:block;width:100%;font:inherit;padding:8px 10px;margin:6px 0 12px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+.lock input{display:block;width:100%;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:inherit}
+.lock .password{display:flex;gap:8px;margin:6px 0 12px}
 .lock button{font:inherit;padding:8px 16px;border:0;border-radius:6px;background:var(--accent);color:var(--bg);cursor:pointer}
+.lock .password button{flex:none;padding:8px 12px;border:1px solid var(--line);background:transparent;color:var(--fg)}
+.lock .password button[aria-pressed=true]{background:var(--code)}
+.lock button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .problem{color:#b3261e}
 .page-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
 .copy-page{position:relative;font-size:.92em}
@@ -609,6 +645,31 @@ const COPY_SCRIPT: &str = r#"for (const button of document.querySelectorAll('[da
     } catch {
       status.textContent = markdown ? 'The Markdown could not be copied. Try again.' : 'The address could not be copied. Copy it from here: ' + button.dataset.address
     }
+  })
+}
+"#;
+
+/// The script of the password form: a button beside the password that shows
+/// what was typed and hides it again, and hides it when the form is sent,
+/// so the browser keeps it as a password.
+const SHOW_PASSWORD_SCRIPT: &str = r#"const input = document.getElementById('password')
+if (input) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = 'Show'
+  button.title = 'Show password'
+  button.setAttribute('aria-label', 'Show password')
+  button.setAttribute('aria-controls', 'password')
+  button.setAttribute('aria-pressed', 'false')
+  button.addEventListener('click', () => {
+    const shown = input.type === 'password'
+    input.type = shown ? 'text' : 'password'
+    button.setAttribute('aria-pressed', String(shown))
+  })
+  input.after(button)
+  input.form.addEventListener('submit', () => {
+    input.type = 'password'
+    button.setAttribute('aria-pressed', 'false')
   })
 }
 "#;

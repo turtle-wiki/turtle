@@ -153,6 +153,12 @@ async fn a_password_is_asked_once_per_browser_and_wrong_ones_are_limited() {
     assert_eq!(asked.status, 401);
     assert_not_indexed(&asked);
     assert!(asked.body.contains("type=\"password\"") && !asked.body.contains("Guides"), "{}", asked.body);
+    assert!(asked.body.contains("autocomplete=\"current-password\""), "{}", asked.body);
+    assert!(asked.body.contains(&format!("<script src=\"{link}/show-password.js\" defer></script>")), "{}", asked.body);
+    assert!(asked.header("Content-Security-Policy").unwrap().contains("script-src 'self'"));
+    let script = get(&server, &format!("{link}/show-password.js"), None).await;
+    assert_eq!((script.status, script.header("Content-Type")), (200, Some("text/javascript; charset=utf-8")));
+    assert!(script.body.contains("aria-pressed"), "{}", script.body);
     assert_eq!(get(&server, &format!("{link}/attachments/{}", h.inside), None).await.status, 404);
 
     let unlock = |password: &'static str| {
@@ -175,6 +181,7 @@ async fn a_password_is_asked_once_per_browser_and_wrong_ones_are_limited() {
     let home = get(&server, &link, Some(cookie)).await;
     assert_eq!(home.status, 200, "{}", home.body);
     assert!(home.body.contains("Guides"), "{}", home.body);
+    assert!(!home.body.contains("show-password.js"), "{}", home.body);
 
     for _ in 0..4 {
         unlock("wrong horse").await;
