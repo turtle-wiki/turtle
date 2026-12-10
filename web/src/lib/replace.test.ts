@@ -26,7 +26,10 @@ function listing(...pages: PageMatches[]): Replaced {
 test('the text to find is the query’s words and phrases without the Search syntax', () => {
   expect(findFromQuery('rollback step')).toBe('rollback step')
   expect(findFromQuery('"rollback step" tag:ops -draft area:Engineering')).toBe('rollback step')
-  expect(findFromQuery('#ops title:Deploy NOT old')).toBe('old')
+  expect(findFromQuery('#ops title:Deploy NOT old')).toBe('')
+  expect(findFromQuery('deploy NOT legacy')).toBe('deploy')
+  expect(findFromQuery('deploy NOT "old way"')).toBe('deploy')
+  expect(findFromQuery('rollback area:"Team notes" title:"blue green" -tag:"on call"')).toBe('rollback')
 })
 
 test('confirming takes every Page that may be changed and is not left out, with its matches left out', () => {

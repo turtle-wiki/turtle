@@ -14,12 +14,14 @@ export const MOST_REPLACEMENTS = 1000
  * without what only the Search syntax reads, such as `tag:`, `-` or `OR`.
  */
 export function findFromQuery(query: string): string {
-  const words = query.match(/-?"[^"]*"?|\S+/g) ?? []
-  return words
-    .filter(word => !/^(-|#|(tag|title|area):)/i.test(word) && word !== 'OR' && word !== 'NOT')
-    .map(word => word.replace(/^"|"$/g, ''))
-    .join(' ')
-    .trim()
+  const tokens = query.match(/-?((tag|title|area):)?"[^"]*"?|\S+/gi) ?? []
+  const words: string[] = []
+  for (let at = 0; at < tokens.length; at++) {
+    const token = tokens[at]
+    if (token === 'NOT') at++
+    else if (token !== 'OR' && !/^(-|#|(tag|title|area):)/i.test(token)) words.push(token.replace(/^"|"$/g, ''))
+  }
+  return words.join(' ').trim()
 }
 
 /** What the person leaves out of a listing: whole Pages, and single matches by Page. */
