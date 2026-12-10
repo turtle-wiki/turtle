@@ -56,12 +56,14 @@
     saving = true
     const change = await renameByTitle(page, before, typed)
     saving = false
-    if (change.kind === 'empty' && !leaving) {
+    // The person may have moved on while Turtle answered; the blur then was ignored, so ask where the focus is.
+    const staying = !leaving && document.activeElement === input
+    if (change.kind === 'empty' && staying) {
       empty = true
       return
     }
     if (change.kind === 'renamed') onrename(change.title)
-    await stop(!leaving)
+    await stop(staying)
   }
 
   function keydown(event: KeyboardEvent) {
