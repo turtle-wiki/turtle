@@ -100,7 +100,7 @@ fn edited_by(db: &Connection, principal: &Principal, name: &str) -> rusqlite::Re
     }
     let me = name.trim().eq_ignore_ascii_case("me");
     let mut statement = db.prepare(
-        "SELECT version_authors.page_id, version_authors.member_id, members.name, version_authors.agent_id, agents.name
+        "SELECT version_authors.page_id, version_authors.member_id, members.name, version_authors.agent, version_authors.agent_id, agents.name
          FROM version_authors
          JOIN (SELECT page_id, MAX(number) AS number FROM versions GROUP BY page_id) AS newest
            ON newest.page_id = version_authors.page_id AND newest.number = version_authors.number
@@ -112,14 +112,17 @@ fn edited_by(db: &Connection, principal: &Principal, name: &str) -> rusqlite::Re
             row.get::<_, String>(0)?,
             row.get::<_, Option<String>>(1)?,
             row.get::<_, Option<String>>(2)?,
-            row.get::<_, Option<String>>(3)?,
+            row.get::<_, String>(3)?,
             row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(5)?,
         ))
     })?;
     let mut pages = Vec::new();
     let mut seen = HashSet::new();
     for row in rows {
-        let (page_id, member_id, member_name, agent_id, agent_name) = row?;
+        // An Agent acting through a Member's Token is named in `agent`, and
+        // the Page shows it beside the Member, so either name finds it.
+        let (page_id, member_id, member_name, acting_agent, agent_id, agent_name) = row?;
         let matches = if me {
             match principal {
                 Principal::Member { id, .. } => member_id.as_deref() == Some(id.as_str()),
@@ -127,7 +130,8 @@ fn edited_by(db: &Connection, principal: &Principal, name: &str) -> rusqlite::Re
                 _ => false,
             }
         } else {
-            member_name.or(agent_name).is_some_and(|author| is_named(&author, name))
+            (!acting_agent.is_empty() && is_named(&acting_agent, name))
+                || member_name.or(agent_name).is_some_and(|author| is_named(&author, name))
         };
         if matches && seen.insert(page_id.clone()) {
             pages.push(page_id);
@@ -332,6 +336,22 @@ mod tests {
         assert_eq!(found(&core, &grace, "by:Dennis"), ["Compiler"]);
         assert!(found(&core, &grace, "by:gra").is_empty());
         assert!(found(&core, &grace, "by:Linus").is_empty());
+    }
+
+    #[test]
+    fn by_finds_the_pages_an_agent_wrote_through_a_members_token_by_either_name() {
+        use crate::ops::tokens::{create_token, principal_for_token, NewToken};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let input = NewToken { name: "Claude".into(), read_only: false, area_ids: None, expires_at: None, agent_id: None };
+        let value = create_token(&core, &grace, input).unwrap().output.value;
+        let claude = principal_for_token(&core, &value).unwrap().unwrap();
+        let engineering = area(&core, &grace, "Engineering");
+        page(&core, &claude, &engineering, None, "Runbook", "Restart it.");
+        page(&core, &grace, &engineering, None, "Notes", "By hand.");
+
+        assert_eq!(found(&core, &grace, "by:claude"), ["Runbook"]);
+        assert_eq!(sorted(found(&core, &grace, "by:grace")), ["Notes", "Runbook"]);
     }
 
     #[test]
