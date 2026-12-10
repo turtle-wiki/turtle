@@ -56,13 +56,13 @@ Then push again with `git push --force-with-lease`.
 
 ### Work by an agent
 
-An agent working alone in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: an agent cannot certify the Developer Certificate of Origin, so the check leaves its commits out on a pull request from a branch of this repository. On a pull request from a fork it checks them like anyone's, since anyone can name that author. The maintainer certifies it instead, when it reaches `main`. The work of a milestone gathers in a release branch, `release/<version>`: an agent merges each reviewed pull request into it with **Squash and merge**, without a sign-off ([docs/agents/routines.md](docs/agents/routines.md)). The maintainer merges the release branch into `main` with **Squash and merge**, as they do any pull request against `main`, and adds their own line to the squash commit's message. The sign-off check skips that pull request, since its commits are the agent's squash commits, each checked when its own pull request entered the release branch:
+An agent working alone in a cloud session commits as `Claude <noreply@anthropic.com>` and does not sign off: an agent cannot certify the Developer Certificate of Origin, so the check leaves its commits out on a pull request from a branch of this repository. On a pull request from a fork it checks them like anyone's, since anyone can name that author. The maintainer certifies it instead, when it reaches `main`. The work of a milestone gathers in a release branch, `release/<version>`: an agent merges each reviewed pull request into it with **Squash and merge**, without a sign-off ([docs/agents/routines.md](docs/agents/routines.md)). The maintainer merges the release branch into `main` with **Squash and merge**, as they do any pull request against `main`, and adds their own line to the squash commit's message:
 
 ```
 Signed-off-by: Your Name <you@example.com>
 ```
 
-That line certifies every agent commit of the Release.
+That line certifies every agent commit of the Release. The sign-off check skips that pull request, since its commits are the agent's squash commits, each checked when its own pull request entered the release branch.
 
 GitHub signs commits made on its website, and `main` accepts only signed commits, so nothing reaches `main` but through a merge on GitHub, which only the maintainer makes.
 
