@@ -241,9 +241,14 @@ _Avoid_: Personal agent, delegate
 _German_: Agent im Auftrag einer Person
 
 **Token**:
-A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. Setting a new password through a password reset link revokes every Token its owner has, of both kinds, since whoever knew the old password may have made them. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
+A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The part "Connected apps" of their AI and apps page in Settings lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token; a Workspace Admin sees those of every Member under AI and apps of the Workspace. Setting a new password through a password reset link revokes every Token its owner has, of both kinds, since whoever knew the old password may have made them. Changing the password by giving the current one keeps them, since its owner proved they know it. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
 _German_: Token
+
+**Settings**:
+The one screen where the signed-in person changes what concerns them, under **You** (their Profile, language and appearance, notifications, AI and apps), and a Workspace Admin what concerns the whole Workspace, under **Workspace** (Members, signing in, Groups, AI and apps, Agents, Share Links, PDF Styles, Deleted Areas). Each part is a page of it with its own address under `/settings`. An Area's own settings are not in it.
+_Avoid_: Preferences, account settings, admin panel, Administration
+_German_: Einstellungen (Persönlich, Workspace)
 
 ### Permissions
 
@@ -285,6 +290,6 @@ _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 
 **Command palette**:
-The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
+The search field once a leading `>` is typed into it: instead of finding Pages it lists the commands the person may run where they are, each running one operation or opening a settings screen, and the pages of Settings they may open, as "Settings: Members" and so on.
 _Avoid_: Command bar, quick actions, launcher
 _German_: Befehlspalette

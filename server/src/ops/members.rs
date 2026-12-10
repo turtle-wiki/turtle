@@ -64,7 +64,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add_from_client(
             "reset_password",
-            "Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in.",
+            "Sets a new password through a reset link, ends the Member's other sessions, revokes their Tokens, those of their connected apps among them, and signs them in. When Turtle sends mail, they are mailed that their password changed.",
             reset_password,
         )
         .browser_only = true;
@@ -541,7 +541,9 @@ pub fn reset_password(core: &Core, _: &Principal, client: Client, input: NewPass
     super::tokens::revoke_tokens_of(&transaction, &member.id)?;
     let secret = start_session(core, &transaction, &member.id)?;
     transaction.commit()?;
+    drop(db);
     core.access_changed();
+    super::accounts::tell_password_changed(core, &member.id);
     Ok(Reply {
         output: member,
         session: SessionChange::Start(secret),
@@ -1200,6 +1202,23 @@ mod tests {
         assert_eq!(sent[0].to, "member-ken@example.org");
         let done = reset_password(&core, &Principal::Anonymous, None, new_password(&link_in(&sent[0]))).unwrap();
         assert_eq!(done.output.id, *id);
+    }
+
+    #[test]
+    fn with_mail_a_password_set_through_a_reset_link_is_mailed_to_the_member() {
+        let (core, mailer) = fresh_with_mail(FakeMailer::default());
+        let admin = member(&core, "Ada", true);
+        member(&core, "Ken", false);
+        let reset = create_password_reset(&core, &admin, MemberId { id: "member-ken".into() }).unwrap().output;
+        let link = link_in(&mailer.sent()[0]);
+        assert!(reset.mailed_to.is_some());
+
+        reset_password(&core, &Principal::Anonymous, None, new_password(&link)).unwrap();
+
+        let sent = mailer.wait_for(2);
+        assert_eq!(sent[1].to, "member-ken@example.org");
+        assert_eq!(sent[1].subject, "Your password for Turtle was changed");
+        assert!(sent[1].body.contains("Workspace Admin"), "{}", sent[1].body);
     }
 
     #[test]

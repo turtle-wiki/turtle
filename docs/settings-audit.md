@@ -40,7 +40,7 @@ Screenshots of every screen named here, for each role in English and German, wer
 | Connecting an AI client | How to connect Claude or another client over OAuth, or with a Token | `/settings/connect-ai`, Connect AI; operation `describe_connecting` | M, G | rarely | Settings, "AI" |
 | Connected apps and Tokens | What may act as the person; disconnecting one; creating a Token for a script | `/settings/connected-apps`, Connected apps, with New Token "For developers"; operations `list_tokens`, `create_token`, `revoke_token` | M, G | rarely | Settings, next to Connect AI |
 
-Name, email address and password are not settings anyone changes in the app: a name and address are given at the invitation, and a password is set again only through a reset link (the sign-in screen, or one a Workspace Admin creates on Members).
+Name and email address are not settings anyone changes in the app: they are given at the invitation. A password is changed on the Password page by giving the current one (#279), or set again through a reset link (the sign-in screen, or one a Workspace Admin creates on Members).
 
 ### Workspace
 
@@ -111,6 +111,7 @@ One screen at `/settings` with its own navigation in two sections. On a wide scr
 | Profile | `/u/<id>` | Profile picture, as today | The entry leads to one's own Profile, so the picture is set in one place |
 | Language and appearance | `/settings/you/language` | Language, Appearance | Menu under one's name |
 | Notifications | `/settings/you/notifications` | Mails about Comments; without mail, a sentence that Turtle sends none | Menu under one's name |
+| Password | `/settings/you/password` | Changing one's password by giving the current one; listed only for someone who signs in with a password | New (#279) |
 | AI and apps | `/settings/you/ai-and-apps` | At the top, connecting an AI client, step by step; below, what is connected, each with Disconnect; then a part "Tokens for developers" with New Token | `/settings/connect-ai` and `/settings/connected-apps` (#261) |
 
 **Workspace** (Workspace Admins only; the heading and its pages are not shown to anyone else, and their addresses say only a Workspace Admin may see them):

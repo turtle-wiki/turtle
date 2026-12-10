@@ -28,9 +28,14 @@ export const router = {
     event.preventDefault()
     this.navigate(to)
   },
-  /** Corrects the path of the current address without adding a history entry; its query and fragment stay. */
+  /**
+   * Corrects the path of the current address without adding a history entry;
+   * its query and fragment stay. A fragment in `path`, such as the part of a
+   * page an old address now leads to, applies only where the address had none.
+   */
   replace(path: string) {
-    history.replaceState(null, '', path + location.search + location.hash)
+    const [pathname, fragment] = path.split('#', 2)
+    history.replaceState(null, '', pathname + location.search + (location.hash || (fragment ? `#${fragment}` : '')))
     address = read()
   },
   /**

@@ -87,10 +87,6 @@ test('a Page address with an outdated title still leads to the same Page', () =>
   expect(parseAddress(before)).toEqual(parseAddress(after))
 })
 
-test('the Members screen has its own address', () => {
-  expect(parseAddress('/settings/members')).toEqual({ screen: 'members' })
-})
-
 test('an invitation link and a password reset link carry their secret', () => {
   expect(parseAddress('/join/ab12')).toEqual({ screen: 'invitation', secret: 'ab12' })
   expect(parseAddress('/reset-password/cd34')).toEqual({ screen: 'password-reset', secret: 'cd34' })
@@ -102,35 +98,8 @@ test('a link without a secret, or with more after it, is not found', () => {
   }
 })
 
-test('Connected apps has its own address under settings', () => {
-  expect(parseAddress('/settings/connected-apps')).toEqual({ screen: 'connected-apps' })
-})
-
-test("every Member's connected apps, for a Workspace Admin, have their own address under settings", () => {
-  expect(parseAddress('/settings/all-connected-apps')).toEqual({ screen: 'all-connected-apps' })
-})
-
-test('the Tokens screen is gone, and its old address leads nowhere', () => {
-  expect(parseAddress('/settings/tokens')).toEqual({ screen: 'not-found' })
-})
-
-test('the Agents screen has its own address under settings', () => {
-  expect(parseAddress('/settings/agents')).toEqual({ screen: 'agents' })
-  expect(parseAddress('/settings/groups')).toEqual({ screen: 'groups' })
-})
-
-test('the PDF Styles screen has its own address under settings', () => {
-  expect(parseAddress('/settings/pdf-styles')).toEqual({ screen: 'pdf-styles' })
-  expect(inShell({ screen: 'pdf-styles' })).toBe(true)
-})
-
-test('the Connect AI page has its own address', () => {
-  expect(parseAddress('/settings/connect-ai')).toEqual({ screen: 'connect-ai' })
-  expect(parseAddress('/connect-ai')).toEqual({ screen: 'not-found' })
-})
-
 test('the screens of a signed-in person sit in the shell', () => {
-  for (const address of ['/', '/settings/connect-ai', '/a/abc/platform', '/p/abc/notes', '/settings/members', '/settings/connected-apps', '/settings/all-connected-apps', '/settings/agents', '/nowhere']) {
+  for (const address of ['/', '/settings', '/settings/connect-ai', '/a/abc/platform', '/p/abc/notes', '/settings/workspace/members', '/settings/you/language', '/settings/members', '/nowhere']) {
     expect(inShell(parseAddress(address)), address).toBe(true)
   }
 })
@@ -187,12 +156,51 @@ test('an Area named Settings is still the Area', () => {
   expect(parseAddress(areaAddress('abc123', 'Settings'))).toEqual({ screen: 'area', id: 'abc123' })
 })
 
-test('the deleted Areas are among the settings', () => {
-  expect(parseAddress('/settings/deleted-areas')).toEqual({ screen: 'deleted-areas' })
-})
-
 test('the consent page keeps the request of the app that asks to connect', () => {
   const query = '?client_id=c1&redirect_uri=https%3A%2F%2Fclaude.ai%2Fcb&state=xyz'
   expect(parseAddress('/authorize', query)).toEqual({ screen: 'authorize', query })
   expect(inShell({ screen: 'authorize', query })).toBe(false)
+})
+
+test('Settings has an address, and each of its pages one beneath it', () => {
+  expect(parseAddress('/settings')).toEqual({ screen: 'settings', page: null })
+  expect(parseAddress('/settings/')).toEqual({ screen: 'settings', page: null })
+  const pages = {
+    '/settings/you/language': 'language',
+    '/settings/you/notifications': 'notifications',
+    '/settings/you/ai-and-apps': 'ai-and-apps',
+    '/settings/workspace/members': 'members',
+    '/settings/workspace/signing-in': 'signing-in',
+    '/settings/workspace/groups': 'groups',
+    '/settings/workspace/ai-and-apps': 'workspace-ai-and-apps',
+    '/settings/workspace/agents': 'agents',
+    '/settings/workspace/share-links': 'share-links',
+    '/settings/workspace/pdf-styles': 'pdf-styles',
+    '/settings/workspace/deleted-areas': 'deleted-areas',
+  }
+  for (const [address, page] of Object.entries(pages)) {
+    expect(parseAddress(address), address).toEqual({ screen: 'settings', page })
+  }
+})
+
+test('the old addresses of the Settings pages lead to their new ones', () => {
+  const moved = {
+    '/settings/connect-ai': '/settings/you/ai-and-apps',
+    '/settings/connected-apps': '/settings/you/ai-and-apps#connected-apps',
+    '/settings/all-connected-apps': '/settings/workspace/ai-and-apps',
+    '/settings/members': '/settings/workspace/members',
+    '/settings/groups': '/settings/workspace/groups',
+    '/settings/agents': '/settings/workspace/agents',
+    '/settings/pdf-styles': '/settings/workspace/pdf-styles',
+    '/settings/deleted-areas': '/settings/workspace/deleted-areas',
+  }
+  for (const [old, to] of Object.entries(moved)) {
+    expect(parseAddress(old), old).toEqual({ screen: 'moved', to })
+  }
+})
+
+test('an address under settings that names no page is not found', () => {
+  for (const address of ['/settings/tokens', '/settings/you', '/settings/workspace', '/settings/you/members', '/settings/workspace/language', '/connect-ai']) {
+    expect(parseAddress(address), address).toEqual({ screen: 'not-found' })
+  }
 })
