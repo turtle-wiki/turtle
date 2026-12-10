@@ -285,6 +285,6 @@ _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 
 **Command palette**:
-The search field once a leading `>` is typed into it: instead of finding Pages it lists the commands the person may run where they are, each running one operation, and the pages of Settings they may open, as "Settings: Members" and so on.
+The search field once a leading `>` is typed into it: instead of finding Pages it lists the commands the person may run where they are, each running one operation or opening a settings screen, and the pages of Settings they may open, as "Settings: Members" and so on.
 _Avoid_: Command bar, quick actions, launcher
 _German_: Befehlspalette

@@ -11,6 +11,8 @@
   import { reportFailure } from '../lib/toasts'
 
   let saving = $state(false)
+  /** Counts choices not saved: the radios are drawn again, so they show the saved one, not the one clicked. */
+  let notSaved = $state(0)
 
   $effect(() => {
     document.title = t('document.title', { screen: t('settings.language') })
@@ -21,6 +23,7 @@
     try {
       await session.chooseLanguage(choice)
     } catch (caught) {
+      notSaved += 1
       reportFailure(caught, t('language.not_saved'))
     } finally {
       saving = false
@@ -34,18 +37,20 @@
 
   <fieldset class="choices">
     <legend>{t('language.label')}</legend>
-    {#each [null, ...LANGUAGES] as choice (choice)}
-      <label class="check" lang={choice ?? undefined}>
-        <input
-          type="radio"
-          name="language"
-          checked={language.account === choice}
-          disabled={saving}
-          onchange={() => chooseLanguage(choice)}
-        />
-        {choice ? LANGUAGE_NAMES[choice] : t('language.same_as_browser')}
-      </label>
-    {/each}
+    {#key notSaved}
+      {#each [null, ...LANGUAGES] as choice (choice)}
+        <label class="check" lang={choice ?? undefined}>
+          <input
+            type="radio"
+            name="language"
+            checked={language.account === choice}
+            disabled={saving}
+            onchange={() => chooseLanguage(choice)}
+          />
+          {choice ? LANGUAGE_NAMES[choice] : t('language.same_as_browser')}
+        </label>
+      {/each}
+    {/key}
   </fieldset>
 
   <fieldset class="choices">
