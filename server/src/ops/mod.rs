@@ -42,6 +42,7 @@ pub mod public;
 pub mod quick_notes;
 pub mod recent;
 pub mod search;
+mod search_terms;
 pub mod share_links;
 pub mod tags;
 pub mod templates;

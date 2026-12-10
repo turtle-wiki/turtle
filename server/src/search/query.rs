@@ -1,8 +1,9 @@
 //! What a search query says, read from what was typed. Plain words are
 //! looked for as they always were; on top of them come `tag:` (or `#`),
-//! `title:`, `area:`, `"exact phrases"`, exclusions with `-` or `NOT`, and
-//! alternatives with `OR`. Nothing typed is ever an error: what does not
-//! read as any of these is searched as plain words.
+//! `title:`, `area:`, `path:`, `status:`, `by:`, `updated:`, `created:`,
+//! `has:`, `is:`, `linksto:`, `"exact phrases"`, exclusions with `-` or
+//! `NOT`, and alternatives with `OR`. Nothing typed is ever an error: what
+//! does not read as any of these is searched as plain words.
 
 /// A query, read.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -15,7 +16,7 @@ pub struct Query {
 }
 
 /// One thing to look for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Term {
     /// Words, each of which must match, in the title, the content or an
     /// Attachment's file name; typos and word forms count. With
@@ -29,6 +30,33 @@ pub enum Term {
     Tag(String),
     /// An Area, by its name as written.
     Area(String),
+    /// The Subtree of a Folder or Page, by its title as written, after as
+    /// many of the titles above it as are written, each followed by `/`.
+    Path(String),
+    /// A Status in the content, by its text as written.
+    Status(String),
+    /// Who wrote the newest Version, by name as written, or `me`.
+    EditedBy(String),
+    /// When the newest Version was recorded.
+    Updated(Period),
+    /// When the Page was created.
+    Created(Period),
+    /// The Page has an Attachment.
+    HasAttachment,
+    /// The Page has an open Thread.
+    HasComment,
+    /// The Page is a Template.
+    Template,
+    /// The Page links to a Page of this title, as written.
+    LinksTo(String),
+}
+
+/// A span of time, in seconds since the Unix epoch: from `from` on, and
+/// before `until`; open at a side that is absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Period {
+    pub from: Option<i64>,
+    pub until: Option<i64>,
 }
 
 impl Query {
@@ -57,6 +85,15 @@ enum Piece {
 const TAG: &str = "tag";
 const TITLE: &str = "title";
 const AREA: &str = "area";
+const PATH: &str = "path";
+const STATUS: &str = "status";
+const BY: &str = "by";
+const UPDATED: &str = "updated";
+const CREATED: &str = "created";
+const HAS: &str = "has";
+const IS: &str = "is";
+const LINKS_TO: &str = "linksto";
+const FIELDS: [&str; 11] = [TAG, TITLE, AREA, PATH, STATUS, BY, UPDATED, CREATED, HAS, IS, LINKS_TO];
 
 /// Reads a query. Never fails: an unknown field, an unclosed quote, or an
 /// `OR` or `NOT` with nothing to join is searched as plain words.
@@ -141,6 +178,7 @@ fn pieces(typed: &str) -> Vec<Piece> {
         if excluded {
             at += 1;
         }
+        let start = at;
         let field = field_at(&chars, at);
         if let Some((_, after)) = field {
             at = after;
@@ -163,9 +201,7 @@ fn pieces(typed: &str) -> Vec<Piece> {
             }
             let term = match field {
                 None => Term::Phrase { text, title_only: false },
-                Some((TITLE, _)) => Term::Phrase { text, title_only: true },
-                Some((TAG, _)) => Term::Tag(text),
-                Some((_, _)) => Term::Area(text),
+                Some((name, _)) => field_term(name, text, true).unwrap_or_else(|| plain(&chars[start..at].iter().collect::<String>())),
             };
             pieces.push(Piece::Term { excluded, term });
             continue;
@@ -174,9 +210,8 @@ fn pieces(typed: &str) -> Vec<Piece> {
         let value: String = chars[at..end].iter().collect();
         at = end;
         let term = match field {
-            Some((TITLE, _)) => Term::Words { text: value, title_only: true, being_typed: false },
-            Some((TAG, _)) => Term::Tag(value),
-            Some((_, _)) => Term::Area(value),
+            // A value the field does not take is plain words, as typed.
+            Some((name, _)) => field_term(name, value, false).unwrap_or_else(|| plain(&chars[start..at].iter().collect::<String>())),
             None if !excluded && value == "OR" => {
                 pieces.push(Piece::Or);
                 continue;
@@ -194,12 +229,89 @@ fn pieces(typed: &str) -> Vec<Piece> {
     }
 }
 
+/// What a field says with its value, or none when the value is not one it
+/// takes, such as `has:something`.
+fn field_term(name: &str, value: String, quoted: bool) -> Option<Term> {
+    let known = |known: &str| value.trim().to_lowercase() == known;
+    Some(match name {
+        TITLE if quoted => Term::Phrase { text: value, title_only: true },
+        TITLE => Term::Words { text: value, title_only: true, being_typed: false },
+        TAG => Term::Tag(value),
+        AREA => Term::Area(value),
+        PATH => Term::Path(value),
+        STATUS => Term::Status(value),
+        BY => Term::EditedBy(value),
+        UPDATED => Term::Updated(period(&value)?),
+        CREATED => Term::Created(period(&value)?),
+        HAS if known("attachment") => Term::HasAttachment,
+        HAS if known("comment") => Term::HasComment,
+        IS if known("template") => Term::Template,
+        LINKS_TO => Term::LinksTo(value),
+        _ => return None,
+    })
+}
+
+/// A period as written: a day `2026-01-31`, a month `2026-01` or a year
+/// `2026`, in UTC, alone for that period or after `>`, `>=`, `<` or `<=`.
+fn period(written: &str) -> Option<Period> {
+    let written = written.trim();
+    let (comparison, date) = [">=", "<=", ">", "<", ""].into_iter().find_map(|sign| Some((sign, written.strip_prefix(sign)?)))?;
+    let (start, end) = days(date)?;
+    let (start, end) = (start * DAY, end * DAY);
+    Some(match comparison {
+        ">" => Period { from: Some(end), until: None },
+        ">=" => Period { from: Some(start), until: None },
+        "<" => Period { from: None, until: Some(start) },
+        "<=" => Period { from: None, until: Some(end) },
+        _ => Period { from: Some(start), until: Some(end) },
+    })
+}
+
+const DAY: i64 = 86_400;
+
+/// The first day of a day, month or year as written, and the first day
+/// after it, in days since the Unix epoch.
+fn days(date: &str) -> Option<(i64, i64)> {
+    let number = |part: &str, digits: usize| {
+        (part.len() == digits && part.bytes().all(|byte| byte.is_ascii_digit())).then(|| part.parse::<i64>().ok()).flatten()
+    };
+    let parts: Vec<&str> = date.split('-').collect();
+    let year = number(parts.first()?, 4)?;
+    match parts[1..] {
+        [] => Some((civil_days(year, 1, 1), civil_days(year + 1, 1, 1))),
+        [month] => {
+            let month = number(month, 2).filter(|month| (1..=12).contains(month))?;
+            let next = if month == 12 { civil_days(year + 1, 1, 1) } else { civil_days(year, month + 1, 1) };
+            Some((civil_days(year, month, 1), next))
+        }
+        [month, day] => {
+            let month = number(month, 2).filter(|month| (1..=12).contains(month))?;
+            let next_month = if month == 12 { civil_days(year + 1, 1, 1) } else { civil_days(year, month + 1, 1) };
+            let first = civil_days(year, month, 1);
+            let day = number(day, 2).filter(|day| *day >= 1 && first + day - 1 < next_month)?;
+            Some((first + day - 1, first + day))
+        }
+        _ => None,
+    }
+}
+
+/// Days since the Unix epoch of a date, after Howard Hinnant's
+/// `days_from_civil`.
+fn civil_days(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
 /// The field named at `at`, as one of the constants, and where its value
 /// begins; none when no known field with a value is there.
 fn field_at(chars: &[char], at: usize) -> Option<(&'static str, usize)> {
     let colon = (at..chars.len()).take_while(|&i| chars[i].is_alphabetic() || chars[i] == ':').find(|&i| chars[i] == ':')?;
     let name: String = chars[at..colon].iter().collect::<String>().to_lowercase();
-    let name = [TAG, TITLE, AREA].into_iter().find(|known| *known == name)?;
+    let name = FIELDS.into_iter().find(|known| *known == name)?;
     // A field with no value is a plain word.
     let value = colon + 1;
     (value < chars.len() && !chars[value].is_whitespace()).then_some((name, value))
@@ -323,6 +435,70 @@ mod tests {
         assert_eq!(parse("deploy -"), query(all(vec![words("deploy"), typing("-")]), vec![]));
         assert_eq!(parse("deploy NOT"), query(all(vec![typing("deploy"), words("NOT")]), vec![]));
         assert_eq!(parse("NOT OR"), query(all(vec![words("NOT"), words("OR")]), vec![]));
+    }
+
+    /// Seconds since the Unix epoch at the start of a UTC day, from a
+    /// calendar: 2026-01-01 is 20454 days after 1970-01-01.
+    const JAN_1_2026: i64 = 20_454 * 86_400;
+    const FEB_1_2026: i64 = (20_454 + 31) * 86_400;
+    const JAN_1_2027: i64 = (20_454 + 365) * 86_400;
+
+    fn period(from: Option<i64>, until: Option<i64>) -> Period {
+        Period { from, until }
+    }
+
+    #[test]
+    fn path_status_by_and_links_to_take_a_word_or_a_quoted_text() {
+        assert_eq!(parse("path:Runbooks"), query(all(vec![Term::Path("Runbooks".into())]), vec![]));
+        assert_eq!(
+            parse(r#"PATH:"Team notes/Runbooks" deploy"#),
+            query(all(vec![Term::Path("Team notes/Runbooks".into()), typing("deploy")]), vec![])
+        );
+        assert_eq!(parse(r#"status:"on track""#), query(all(vec![Term::Status("on track".into())]), vec![]));
+        assert_eq!(parse("by:me"), query(all(vec![Term::EditedBy("me".into())]), vec![]));
+        assert_eq!(parse(r#"by:"Grace Hopper""#), query(all(vec![Term::EditedBy("Grace Hopper".into())]), vec![]));
+        assert_eq!(parse(r#"linksto:"Release plan""#), query(all(vec![Term::LinksTo("Release plan".into())]), vec![]));
+    }
+
+    #[test]
+    fn has_and_is_take_the_values_they_know() {
+        assert_eq!(parse("has:attachment"), query(all(vec![Term::HasAttachment]), vec![]));
+        assert_eq!(parse("Has:Comment"), query(all(vec![Term::HasComment]), vec![]));
+        assert_eq!(parse("is:template"), query(all(vec![Term::Template]), vec![]));
+        assert_eq!(parse("-is:template"), query(vec![], vec![Term::Template]));
+        assert_eq!(parse("has:attachment OR has:comment"), query(vec![vec![Term::HasAttachment, Term::HasComment]], vec![]));
+    }
+
+    #[test]
+    fn a_value_a_field_does_not_take_is_plain_words() {
+        assert_eq!(parse("has:foo"), query(all(vec![typing("has:foo")]), vec![]));
+        assert_eq!(parse("is:draft deploy"), query(all(vec![words("is:draft"), typing("deploy")]), vec![]));
+        assert_eq!(parse("-has:foo"), query(vec![], vec![words("has:foo")]));
+        assert_eq!(parse(r#"has:"a b""#), query(all(vec![typing(r#"has:"a b""#)]), vec![]));
+        for typed in ["updated:yesterday", "updated:2026-13", "updated:2026-02-30", "created:>", "created:26-01-01", "updated:2026-1-1"] {
+            assert_eq!(parse(typed), query(all(vec![typing(typed)]), vec![]), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_date_is_a_day_a_month_or_a_year_and_may_be_compared() {
+        let updated = |typed: &str| match parse(typed).required.as_slice() {
+            [alternatives] => match alternatives.as_slice() {
+                [Term::Updated(period)] => *period,
+                other => panic!("{typed}: {other:?}"),
+            },
+            other => panic!("{typed}: {other:?}"),
+        };
+        assert_eq!(updated("updated:2026"), period(Some(JAN_1_2026), Some(JAN_1_2027)));
+        assert_eq!(updated("updated:2026-01"), period(Some(JAN_1_2026), Some(FEB_1_2026)));
+        assert_eq!(updated("updated:2026-01-01"), period(Some(JAN_1_2026), Some(JAN_1_2026 + 86_400)));
+        assert_eq!(updated("updated:2026-12"), period(Some(JAN_1_2027 - 31 * 86_400), Some(JAN_1_2027)));
+        assert_eq!(updated("updated:>2026-01-01"), period(Some(JAN_1_2026 + 86_400), None));
+        assert_eq!(updated("updated:>=2026-01"), period(Some(JAN_1_2026), None));
+        assert_eq!(updated("updated:<2026"), period(None, Some(JAN_1_2026)));
+        assert_eq!(updated("updated:<=2026-01"), period(None, Some(FEB_1_2026)));
+        assert_eq!(updated("updated:2024-02-29"), period(Some(19_782 * 86_400), Some(19_783 * 86_400)));
+        assert_eq!(parse("created:<2025-06-30"), query(all(vec![Term::Created(period(None, Some((20_089 + 180) * 86_400)))]), vec![]));
     }
 
     #[test]
