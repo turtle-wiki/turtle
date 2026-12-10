@@ -58,6 +58,7 @@
   onpointermove={move}
   onpointerup={end}
   onpointercancel={end}
+  onlostpointercapture={end}
   ondblclick={resetSidebarWidth}
   onkeydown={keys}
 ></div>
