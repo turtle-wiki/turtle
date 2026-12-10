@@ -206,6 +206,13 @@ pub(super) fn stored_of(db: &Connection, page_id: &str) -> rusqlite::Result<Vec<
 /// It does not ask who may read or change either Page. Called with the
 /// database held, so removing an Attachment cannot take a file away between
 /// finding it and copying it.
+/// The name of the first Attachment of a Page that is larger than this
+/// Turtle accepts, which a copy of the Page could not hold.
+pub(super) fn larger_than_limit(core: &Core, db: &Connection, page_id: &str) -> rusqlite::Result<Option<String>> {
+    let limit = core.attachment_limit();
+    Ok(stored_of(db, page_id)?.into_iter().find(|(attachment, _)| attachment.size > limit).map(|(attachment, _)| attachment.name))
+}
+
 pub(super) fn copy_all(db: &Connection, from_page: &str, to_page: &str, now: i64) -> Result<std::collections::HashMap<String, String>, OpError> {
     let mut copies = std::collections::HashMap::new();
     for (attachment, content_hash) in stored_of(db, from_page)? {

@@ -211,6 +211,26 @@ fn place_of(db: &Connection, id: &str) -> Result<Place, OpError> {
     Ok(Place { area_id, parent_id: (!parent_is_root).then_some(parent_id), before_id })
 }
 
+/// Puts a new Entry directly after `sibling`, beneath the same parent,
+/// before the next sibling that is not in the Trash.
+pub(super) fn put_after(db: &Connection, id: &str, sibling: &str) -> Result<(), OpError> {
+    let (parent_id, position): (String, f64) =
+        db.query_row("SELECT parent_id, position FROM nodes WHERE id = ?1", [sibling], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let before_id: Option<String> = db
+        .query_row(
+            "SELECT id FROM nodes
+             WHERE parent_id = ?1 AND id NOT IN (?2, ?3) AND id NOT IN (SELECT node_id FROM trash)
+               AND (position > ?4 OR (position = ?4 AND id > ?2))
+             ORDER BY position, id LIMIT 1",
+            rusqlite::params![parent_id, sibling, id, position],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let position = position_before(db, &parent_id, id, before_id.as_deref())?;
+    db.execute("UPDATE nodes SET position = ?1 WHERE id = ?2", rusqlite::params![position, id])?;
+    Ok(())
+}
+
 /// The position that puts an Entry before a sibling, or last, beneath a
 /// parent. Positions are numbers with room between them, so only the moved
 /// Entry's changes; once two neighbours are too close to fit another number
