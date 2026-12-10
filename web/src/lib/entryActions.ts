@@ -10,6 +10,8 @@ import { router } from './router.svelte'
 import { areaAddress, pageAddress } from './routes'
 import { setTemplate } from './templates'
 import { reportFailure } from './toasts'
+import { duplicateTitle } from './entryMenu'
+import { call } from './ops'
 import { createEntry, findEntry, renameEntry } from './tree'
 import { moveToTrash } from './trash'
 import { folding } from './ui.svelte'
@@ -34,6 +36,19 @@ export async function createAndShow(kind: Kind, area: Pick<Area, 'id'>, parent: 
   if (parent) folding.unfold(area.id, [parent.id])
   await showTree(area.id, t('common.tree_not_reloaded'))
   if (created.kind === 'page') router.navigate(pageAddress(created.id, created.title))
+}
+
+/** Makes a copy of a Page right after it, shows it in the tree and opens it. A failure is said in a toast. */
+export async function duplicateAndShow(page: Pick<Entry, 'id' | 'title'>, area: Pick<Area, 'id'>) {
+  let copy: Entry
+  try {
+    copy = await call('duplicate_page', { page_id: page.id, title: duplicateTitle(page.title) })
+  } catch (caught) {
+    reportFailure(caught, t('entry_menu.not_duplicated', { title: page.title }))
+    return
+  }
+  await showTree(area.id, t('common.tree_not_reloaded'))
+  router.navigate(pageAddress(copy.id, copy.title))
 }
 
 /** Renames a Page or Folder and shows the new title in the tree, and on the screen if it is open there. Fails as the operation does. */

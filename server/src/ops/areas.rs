@@ -54,6 +54,12 @@ pub struct Area {
     /// caller here. create_page does not start from it by itself: give it
     /// there as `template_id`.
     pub default_template_id: Option<String>,
+    /// The icon its mark shows in place of the first letter of its name, as
+    /// set_area_mark chose it; null for the letter.
+    pub icon: Option<super::area_marks::AreaIcon>,
+    /// The colour of its mark, as set_area_mark chose it; null for the one
+    /// Turtle derives from the Area's ID.
+    pub color: Option<super::area_marks::AreaColor>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -123,6 +129,8 @@ pub fn create_area(core: &Core, principal: &Principal, input: NewArea) -> OpResu
         personal: false,
         partial: false,
         default_template_id: None,
+        icon: None,
+        color: None,
     }
     .into())
 }
@@ -206,6 +214,7 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
         .optional()?;
     let (name, root_id, personal) = found.ok_or_else(not_found)?;
     let (role, partial) = reach(db, principal, id, &root_id)?.ok_or_else(not_found)?;
+    let mark = super::area_marks::mark_of(db, id)?;
     Ok(Area {
         id: id.to_string(),
         name,
@@ -213,6 +222,8 @@ pub(super) fn readable_area(db: &Connection, principal: &Principal, id: &str) ->
         personal,
         partial,
         default_template_id: super::templates::default_in(db, principal, id)?,
+        icon: mark.icon,
+        color: mark.color,
     })
 }
 
@@ -273,7 +284,8 @@ pub fn list_areas(core: &Core, principal: &Principal, _: Nothing) -> OpResult<Ar
         let (id, name, root_id, personal) = row?;
         if let Some((role, partial)) = reach(&db, principal, &id, &root_id)? {
             let default_template_id = super::templates::default_in(&db, principal, &id)?;
-            areas.push(Area { id, name, role, personal, partial, default_template_id });
+            let mark = super::area_marks::mark_of(&db, &id)?;
+            areas.push(Area { id, name, role, personal, partial, default_template_id, icon: mark.icon, color: mark.color });
         }
     }
     Ok(AreaList { areas }.into())
@@ -523,7 +535,7 @@ mod tests {
         let personal = personal_area(&core, &grace);
 
         let seen = get_area(&core, &grace, AreaId { id: personal.clone() }).unwrap().output;
-        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false, default_template_id: None });
+        assert_eq!(seen, Area { id: personal.clone(), name: "Personal".into(), role: Role::Admin, personal: true, partial: false, default_template_id: None, icon: None, color: None });
         for other in [&linus, &ada] {
             assert_eq!(listed(&core, other), [("Personal".into(), true, Role::Admin)], "{other:?}");
             let hidden = get_area(&core, other, AreaId { id: personal.clone() }).unwrap_err();

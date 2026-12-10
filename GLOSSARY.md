@@ -25,6 +25,7 @@ _German_: Öffentliches Turtle
 
 **Area**:
 A top-level container in the Workspace that holds one tree of Pages and Folders and is the unit permissions are granted on.
+Beside its name it shows its mark: the first letter of the name in a colour Turtle derives from the Area, unless an Admin of the Area chose an icon and a colour from Turtle's palettes; a Personal Area shows a person.
 _Avoid_: Space, Bereich, project, wiki
 _German_: Bereich
 
@@ -34,7 +35,7 @@ _Avoid_: Private space, inbox, drafts, home
 _German_: Persönlicher Bereich
 
 **Area settings**:
-The one screen where an Admin of an Area sees and changes how it is set up: its name, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
+The one screen where an Admin of an Area sees and changes how it is set up: its name and mark, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
 _Avoid_: Area options, Area preferences, Area properties
 _German_: Bereichseinstellungen
 
@@ -290,7 +291,7 @@ _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
 
 **Search syntax**:
-What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
+What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `path:` for the Pages beneath a Folder or Page by its title, `status:` for a Status in the content, `by:` for who wrote the newest Version, `updated:` and `created:` for a day, month or year or before or after one, `has:attachment`, `has:comment` for an open Thread, `is:template`, `linksto:` for the Pages that link to a Page by its title, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
 _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 

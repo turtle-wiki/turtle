@@ -230,6 +230,8 @@
   /* An Area's mark: a rounded square with its first letter. */
   --size-area-mark: 18px;
   --size-area-mark-l: 28px;
+  /* One choice in the picker of an Area's mark, an icon or a colour. */
+  --size-area-mark-choice: 32px;
   --text-area-mark: 0.6875rem;
   --text-area-mark-l: 0.9375rem;
   /* A person on a Page, as a round mark with their initials. */
