@@ -14,6 +14,7 @@ export type SettingsPageId =
   | 'profile'
   | 'language'
   | 'notifications'
+  | 'password'
   | 'ai-and-apps'
   | 'members'
   | 'signing-in'
@@ -31,6 +32,8 @@ export type SettingsPage = {
   name: MessageKey
   /** Its address; `null` for the Profile, whose entry leads to the person's own Profile. */
   address: string | null
+  /** Listed only for someone who signs in with a password. */
+  needsPassword?: true
   /** Its name in the command palette, where it differs from `name` because another page has that name too. */
   paletteName?: MessageKey
 }
@@ -39,6 +42,7 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { id: 'profile', section: 'you', name: 'settings.profile', address: null },
   { id: 'language', section: 'you', name: 'settings.language', address: '/settings/you/language' },
   { id: 'notifications', section: 'you', name: 'settings.notifications', address: '/settings/you/notifications' },
+  { id: 'password', section: 'you', name: 'settings.password', address: '/settings/you/password', needsPassword: true },
   { id: 'ai-and-apps', section: 'you', name: 'settings.ai_and_apps', address: '/settings/you/ai-and-apps' },
   { id: 'members', section: 'workspace', name: 'members_screen.heading', address: '/settings/workspace/members' },
   { id: 'signing-in', section: 'workspace', name: 'sign_in_settings.heading', address: '/settings/workspace/signing-in' },
@@ -59,9 +63,14 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
 /** The page `/settings` itself shows on a wide screen: the first with an address of its own. */
 export const FIRST_SETTINGS_PAGE = SETTINGS_PAGES.find(page => page.address !== null)!
 
-/** The pages someone sees in the navigation: the Workspace's only for a Workspace Admin. */
-export function settingsPagesFor(member: Pick<Member, 'workspace_admin'>): SettingsPage[] {
-  return SETTINGS_PAGES.filter(page => page.section === 'you' || member.workspace_admin)
+/**
+ * The pages someone sees in the navigation: the Workspace's only for a
+ * Workspace Admin, and Password only for someone who signs in with one.
+ */
+export function settingsPagesFor(member: Pick<Member, 'workspace_admin'>, passwordSignIn = false): SettingsPage[] {
+  return SETTINGS_PAGES.filter(
+    page => (page.section === 'you' || member.workspace_admin) && (!page.needsPassword || passwordSignIn),
+  )
 }
 
 /** The page at an address, if one is there. */

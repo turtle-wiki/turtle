@@ -13,6 +13,12 @@ test('a Member and a Guest see the pages about themselves, starting with their P
   expect(ids(settingsPagesFor(guest))).toEqual(yours)
 })
 
+test('someone who signs in with a password also sees Password, after Notifications', () => {
+  expect(ids(settingsPagesFor(member, true))).toEqual(['profile', 'language', 'notifications', 'password', 'ai-and-apps'])
+  expect(ids(settingsPagesFor(guest, true))).toContain('password')
+  expect(ids(settingsPagesFor(admin, false))).not.toContain('password')
+})
+
 test('a Workspace Admin sees the Workspace pages too, Members, Signing in and Groups first', () => {
   expect(ids(settingsPagesFor(admin))).toEqual([
     'profile',

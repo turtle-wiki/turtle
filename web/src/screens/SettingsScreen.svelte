@@ -19,6 +19,7 @@
   import LanguageScreen from './LanguageScreen.svelte'
   import MembersScreen from './MembersScreen.svelte'
   import NotificationsScreen from './NotificationsScreen.svelte'
+  import PasswordScreen from './PasswordScreen.svelte'
   import PdfStylesScreen from './PdfStylesScreen.svelte'
   import ShareLinksScreen from './ShareLinksScreen.svelte'
   import SigningInScreen from './SigningInScreen.svelte'
@@ -30,6 +31,7 @@
   const SCREENS: Record<Exclude<SettingsPageId, 'profile'>, Component> = {
     language: LanguageScreen,
     notifications: NotificationsScreen,
+    password: PasswordScreen,
     'ai-and-apps': AiAndAppsScreen,
     members: MembersScreen,
     'signing-in': SigningInScreen,
@@ -49,7 +51,7 @@
   // The opposite of the narrow layout's media query below, so no width falls between the two.
   const WIDE = 'not all and (max-width: 800px)'
 
-  const listed = $derived(session.member ? settingsPagesFor(session.member) : [])
+  const listed = $derived(session.member ? settingsPagesFor(session.member, session.passwordSignIn) : [])
   const shown = $derived(SETTINGS_PAGES.find(known => known.id === page) ?? null)
   /** A Workspace page asked for by someone who is no Workspace Admin. */
   const refused = $derived(shown?.section === 'workspace' && !session.member?.workspace_admin)

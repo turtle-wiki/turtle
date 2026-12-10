@@ -68,6 +68,12 @@ fn table() -> Vec<Row> {
         ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
         ("set_language", |_| json!({"language": "de"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("set_comment_mails", |_| json!({"comment_mails": false}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        // The test Members and Guest have no password.
+        (
+            "change_password",
+            |_| json!({"current_password": "long enough password", "new_password": "another long password"}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED],
+        ),
         ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "accept_invitation",
