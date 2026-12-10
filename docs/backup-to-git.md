@@ -63,3 +63,11 @@ To take a copy from an older backup, check out that commit first: `git checkout 
 - Only `https://` addresses are taken. To try it out with a repository on the server's own disk, set `TURTLE_BACKUP_LOCAL_REPOSITORIES=true` and enter an absolute path such as `/backups/wiki.git` ([settings](settings.md)).
 - While a backup runs, Turtle writes the Export into `backup-work/` in the data directory and removes it afterwards, so the data directory needs room for one copy of all Areas.
 - The access token is kept in the database ([ADR-0021](adr/0021-a-backup-targets-access-token-is-kept-in-the-database-and-never-given-back.md)), so a `turtle backup` holds it too. That is why it should be a token that may write to the backup repository only.
+
+## Not yet
+
+- SSH deploy keys instead of an access token (#332).
+- A Member backing up their Personal Area to a repository of their own (#333).
+- Leaving the Attachments out, or keeping them in Git LFS (#334).
+- A mail to the Workspace Admins when a backup fails (#335).
+- More than one Backup Target, other kinds such as S3 or WebDAV, and choosing the time of day (#336).
