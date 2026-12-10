@@ -8,6 +8,7 @@
    */
   import { onDestroy, untrack } from 'svelte'
   import { areaName } from '../lib/areaName'
+  import { fullTitleWhenCut } from '../lib/fullTitle'
   import { APPEARANCES, appearance, chooseAppearance, type Appearance } from '../lib/appearance.svelte'
   import { t } from '../lib/i18n.svelte'
   import { cubicOut } from 'svelte/easing'
@@ -201,7 +202,7 @@
               onclick={event => openArea(event, area)}
             >
               <AreaMark {area} />
-              <span class="title">{areaName(area)}</span>
+              <span class="title" {@attach fullTitleWhenCut}>{areaName(area)}</span>
             </a>
             <div class="tools">
               {#if open}
