@@ -25,13 +25,16 @@
   let editing = $state(false)
   let saving = $state(false)
   let typed = $state('')
+  /** The title when editing began: the Page may be renamed elsewhere meanwhile, and that rename is not ours to undo. */
+  let before = ''
   /** Set when Enter was pressed on an empty title, which is refused. */
   let empty = $state(false)
   let input = $state<HTMLInputElement>()
   let button = $state<HTMLButtonElement>()
 
   async function edit() {
-    typed = page.title
+    before = page.title
+    typed = before
     empty = false
     editing = true
     await tick()
@@ -51,7 +54,7 @@
   async function save(leaving: boolean) {
     if (!editing || saving) return
     saving = true
-    const change = await renameByTitle(page, page.title, typed)
+    const change = await renameByTitle(page, before, typed)
     saving = false
     if (change.kind === 'empty' && !leaving) {
       empty = true
