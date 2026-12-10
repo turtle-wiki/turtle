@@ -281,15 +281,26 @@ pub fn run_due(core: &Core) -> Result<(), OpError> {
 }
 
 /// What Turtle tells its operator as it starts when a Backup Target keeps
-/// an access token and `TURTLE_SECRET_KEY` is not set, so nothing can open it.
+/// an access token that nothing can open: `TURTLE_SECRET_KEY` is not set,
+/// or is another key than the one the token was sealed with.
 pub fn secret_key_notice(core: &Core) -> Result<Option<String>, OpError> {
-    if core.secret_key.is_some() {
+    let sealed: Vec<(String, String)> = core
+        .db()
+        .prepare("SELECT id, sealed_access_token FROM backup_targets WHERE sealed_access_token != ''")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if sealed.is_empty() {
         return Ok(None);
     }
-    let sealed: bool = core.db().query_row("SELECT EXISTS (SELECT 1 FROM backup_targets WHERE sealed_access_token != '')", [], |row| row.get(0))?;
-    Ok(sealed.then(|| {
-        "A Backup Target keeps an access token, and TURTLE_SECRET_KEY is not set, so Turtle cannot open it and backs up nothing there. Set TURTLE_SECRET_KEY to the key the token was saved with, or have a Workspace Admin enter the token again once it is set.".to_string()
-    }))
+    Ok(match &core.secret_key {
+        None => Some(
+            "A Backup Target keeps an access token, and TURTLE_SECRET_KEY is not set, so Turtle cannot open it and backs up nothing there. Set TURTLE_SECRET_KEY to the key the token was saved with, or have a Workspace Admin enter the token again once it is set.".to_string(),
+        ),
+        Some(key) if sealed.iter().any(|(id, token)| key.open(token, id).is_none()) => Some(
+            "A Backup Target's access token does not open with TURTLE_SECRET_KEY: it was saved with another key, so Turtle backs up nothing there. Set TURTLE_SECRET_KEY to the key the token was saved with, or have a Workspace Admin enter the token again.".to_string(),
+        ),
+        Some(_) => None,
+    })
 }
 
 /// Holds `backup_running` unless a run holds it. A run that panicked leaves
