@@ -7,11 +7,13 @@
   import PublicNotice from './components/PublicNotice.svelte'
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
+  import SidebarEdge from './components/SidebarEdge.svelte'
   import { appearance } from './lib/appearance.svelte'
   import { router } from './lib/router.svelte'
   import { inShell, type Route } from './lib/routes'
   import { asksForSearch } from './lib/search'
   import { session } from './lib/session.svelte'
+  import { sidebar } from './lib/sidebarWidth.svelte'
   import { ui } from './lib/ui.svelte'
   import AreaScreen from './screens/AreaScreen.svelte'
   import AuthorizeScreen from './screens/AuthorizeScreen.svelte'
@@ -174,7 +176,7 @@
     {/key}
   {/if}
 {:else}
-  <div class="app" class:drawer={ui.drawerOpen}>
+  <div class="app" class:drawer={ui.drawerOpen} style:--width-side-wide="{sidebar.width}px">
     <a class="skip" href="#content">{t('app.skip')}</a>
     <div class="bar">
       <button
@@ -188,7 +190,7 @@
         <Icon name="menu" size={18} />
       </button>
     </div>
-    <div class="side" bind:this={side}><Sidebar /></div>
+    <div class="side" bind:this={side}><Sidebar /><SidebarEdge /></div>
     <button type="button" class="scrim" aria-label={t('app.close_sidebar')} tabindex="-1" onclick={closeDrawer}></button>
     <div class="content" id="content" tabindex="-1" bind:this={content}>
       {#if route.screen === 'home'}
@@ -251,10 +253,12 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: var(--width-side) 1fr;
+    /* As wide as the person dragged it, but never more than half the window. */
+    grid-template-columns: min(var(--width-side-wide, var(--width-side)), var(--width-side-max)) 1fr;
   }
 
   .side {
+    position: relative;
     min-height: 0;
   }
 
