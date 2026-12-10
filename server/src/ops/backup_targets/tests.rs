@@ -332,6 +332,7 @@ fn a_token_saved_with_a_key_since_lost_or_changed_stops_the_run_until_it_is_ente
     assert_eq!(secret_key_notice(&core).unwrap(), None);
 
     core.core.set_secret_key(Some(crate::secret_key::tests::key(2)));
+    assert!(secret_key_notice(&core).unwrap().unwrap().contains("does not open with TURTLE_SECRET_KEY"));
     assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::TokenUnreadable);
     core.core.set_secret_key(None);
     assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::TokenUnreadable);
@@ -342,6 +343,7 @@ fn a_token_saved_with_a_key_since_lost_or_changed_stops_the_run_until_it_is_ente
     core.core.set_secret_key(Some(crate::secret_key::tests::key(2)));
     let again = GitBackupTarget { address: repository.address(), branch: None, access_token: Some("local-token".into()) };
     set_git_backup_target(&core, &admin, again).unwrap();
+    assert_eq!(secret_key_notice(&core).unwrap(), None);
     assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::Pushed);
 }
 
