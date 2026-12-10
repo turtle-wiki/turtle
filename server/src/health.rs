@@ -1,6 +1,6 @@
 //! The health check monitoring calls: `GET /healthz`, without signing in,
 //! answers whether Turtle can serve, and `turtle health` asks a running
-//! Turtle so the container image, which has no shell or `curl`, can.
+//! Turtle so the container image, which has no `curl`, can.
 //!
 //! Anyone can call it, so it says which check failed and nothing more: no
 //! Release, path, count or error text. It never waits on the core's
