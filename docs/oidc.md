@@ -39,7 +39,7 @@ The first time someone signs in through the provider, Turtle looks for, in this 
 4. an address in one of the **email domains that may join**: a new Member is created, with a Personal Area;
 5. otherwise nobody: they are told to ask a Workspace Admin for an invitation.
 
-A Workspace Admin sets the email domains under **Settings › Members › Signing in**; there are none at first. Only the domain itself counts, not domains beneath it.
+A Workspace Admin sets the email domains under **Settings › Signing in**; there are none at first. Only the domain itself counts, not domains beneath it.
 
 From then on the account is found by the provider's own identifier for the person, not by the address. When the provider later gives them another address that no other account has, Turtle takes it.
 
@@ -49,7 +49,7 @@ Steps 2 to 4 rely on the email address, so Turtle uses it only when the provider
 
 An account created through the provider has no password; a password reset gives it one.
 
-Once signing in through the provider works, a Workspace Admin can turn off **password sign-in for Members** under **Settings › Members › Signing in**. Members then sign in only through the provider: their passwords are refused like wrong ones, and password resets do nothing for them. Guests keep signing in with their passwords, since they are outside the organisation and its provider usually does not know them. A Guest the provider does know may use either. Members' passwords are kept, so turning it on again works as before. Sessions Members already started with a password are not ended by turning it off.
+Once signing in through the provider works, a Workspace Admin can turn off **password sign-in for Members** under **Settings › Signing in**. Members then sign in only through the provider: their passwords are refused like wrong ones, and password resets do nothing for them. Guests keep signing in with their passwords, since they are outside the organisation and its provider usually does not know them. A Guest the provider does know may use either. Members' passwords are kept, so turning it on again works as before. Sessions Members already started with a password are not ended by turning it off.
 
 It can be turned off only in a session that was itself started through the provider, which shows that it works.
 
@@ -61,7 +61,7 @@ Tokens and connected apps belong to the account, however its owner signs in. The
 
 ### Tokens that need a recent sign-in
 
-Under **Settings › Members › Signing in**, a Workspace Admin can set after how many days without a sign-in through the provider a Member's Tokens and connected apps stop, from 1 to 3650. Nothing is set at first, and then they never stop.
+Under **Settings › Signing in**, a Workspace Admin can set after how many days without a sign-in through the provider a Member's Tokens and connected apps stop, from 1 to 3650. Nothing is set at first, and then they never stop.
 
 - A stopped Token or connected app is refused, through the HTTP API and MCP, with a sentence that says why and what to do. A connected app cannot renew its access meanwhile. Nothing is revoked: everything works again as soon as the Member signs in to Turtle through the provider, and signing in with a password does not bring it back. A connected app that stays stopped, and so unused, for 90 days ends like any connected app unused that long, and has to be connected again.
 - The Member sees it on their **Connected apps** page, with a button to sign in; a Workspace Admin sees it under **All connected apps**.

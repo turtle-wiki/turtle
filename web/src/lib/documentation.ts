@@ -10,3 +10,6 @@ const DOCUMENTATION = 'https://docs.turtle-wiki.app'
  * so the link goes to the Page.
  */
 export const SEARCH_DOCUMENTATION = DOCUMENTATION + pageAddress('6591cc00b48c90ab35723c1b32a25627', 'Search')
+
+/** How whoever runs Turtle lets people sign in through an Identity Provider; it is not a Page of the documentation, which is for people using Turtle. */
+export const IDENTITY_PROVIDER_DOCUMENTATION = 'https://github.com/turtle-wiki/turtle/blob/main/docs/oidc.md'

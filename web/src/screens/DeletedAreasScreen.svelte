@@ -50,11 +50,10 @@
 
 <main class="screen">
   <h1>{t('deleted_areas_screen.heading')}</h1>
+  <p class="lede">{t('deleted_areas_screen.intro')}</p>
   {#if loadError}
     <p class="muted section">{t(loadError)}</p>
   {:else if areas !== null}
-    <p class="muted section">{t('deleted_areas_screen.intro')}</p>
-
     {#if error}
       <p class="error section" role="alert">{error}</p>
     {/if}

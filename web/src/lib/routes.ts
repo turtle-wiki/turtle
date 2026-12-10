@@ -1,3 +1,5 @@
+import { MOVED_SETTINGS, settingsPageAt, type SettingsPageId } from './settings'
+
 /** What an address in the address bar points at (ADR-0007). */
 export type Route =
   | { screen: 'home' }
@@ -13,20 +15,10 @@ export type Route =
   | { screen: 'trash'; areaId: string }
   /** Every result for a query. The query is part of the address, so a search can be shared. */
   | { screen: 'search'; query: string }
-  | { screen: 'members' }
-  /** How to connect an AI client to Turtle. */
-  | { screen: 'connect-ai' }
-  /** Everything that can act as the signed-in Member: connected apps and Tokens made by hand. */
-  | { screen: 'connected-apps' }
-  /** Every Member's connected apps and Tokens, for a Workspace Admin to see and disconnect. */
-  | { screen: 'all-connected-apps' }
-  | { screen: 'agents' }
-  /** The Groups, for a Workspace Admin to manage. */
-  | { screen: 'groups' }
-  /** The PDF Styles, for a Workspace Admin to manage. */
-  | { screen: 'pdf-styles' }
-  /** The deleted Areas, for a Workspace Admin to restore. */
-  | { screen: 'deleted-areas' }
+  /** The Settings screen, at one of its pages, or at none for `/settings` itself. */
+  | { screen: 'settings'; page: SettingsPageId | null }
+  /** An address that moved, such as one a Settings page had before; `to` is where it is now. */
+  | { screen: 'moved'; to: string }
   /** Where an invitation link leads; the secret is the link's last part. */
   | { screen: 'invitation'; secret: string }
   /** Where a password reset link leads. */
@@ -43,14 +35,10 @@ export function parseAddress(pathname: string, query = ''): Route {
   if (pathname === '/sign-in') return { screen: 'sign-in' }
   if (pathname === '/forgot-password') return { screen: 'forgot-password' }
   if (pathname === '/authorize') return { screen: 'authorize', query }
-  if (pathname === '/settings/connect-ai') return { screen: 'connect-ai' }
-  if (pathname === '/settings/members') return { screen: 'members' }
-  if (pathname === '/settings/connected-apps') return { screen: 'connected-apps' }
-  if (pathname === '/settings/all-connected-apps') return { screen: 'all-connected-apps' }
-  if (pathname === '/settings/agents') return { screen: 'agents' }
-  if (pathname === '/settings/groups') return { screen: 'groups' }
-  if (pathname === '/settings/pdf-styles') return { screen: 'pdf-styles' }
-  if (pathname === '/settings/deleted-areas') return { screen: 'deleted-areas' }
+  if (pathname === '/settings' || pathname === '/settings/') return { screen: 'settings', page: null }
+  const settings = settingsPageAt(pathname)
+  if (settings) return { screen: 'settings', page: settings.id }
+  if (pathname in MOVED_SETTINGS) return { screen: 'moved', to: MOVED_SETTINGS[pathname] }
   const link = pathname.match(/^\/(join|reset-password)\/([^/]+)$/)
   if (link) {
     return link[1] === 'join' ? { screen: 'invitation', secret: link[2] } : { screen: 'password-reset', secret: link[2] }

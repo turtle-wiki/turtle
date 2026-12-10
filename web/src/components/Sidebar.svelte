@@ -3,14 +3,13 @@
    * The sidebar of every screen in the shell: the search, the Areas the
    * person can read with the tree of the open one beneath its name, ending in
    * its Trash for those who can see it, and at
-   * the foot the menu with one's own Profile, the settings, the appearance,
+   * the foot the menu with one's own Profile, Settings, the appearance,
    * signing out and which Release of Turtle this is.
    */
   import { onDestroy, untrack } from 'svelte'
   import { areaName } from '../lib/areaName'
   import { APPEARANCES, appearance, chooseAppearance, type Appearance } from '../lib/appearance.svelte'
-  import { language, t } from '../lib/i18n.svelte'
-  import { LANGUAGE_NAMES, LANGUAGES, type Language } from '../lib/language'
+  import { t } from '../lib/i18n.svelte'
   import { cubicOut } from 'svelte/easing'
   import { menuKeys, openMenu } from '../lib/menu'
   import { dur } from '../lib/motion'
@@ -150,31 +149,6 @@
   function choose(choice: Appearance) {
     chooseAppearance(choice)
     accountMenu.hidePopover()
-  }
-
-  async function chooseLanguage(choice: Language | null) {
-    accountMenu.hidePopover()
-    try {
-      await session.chooseLanguage(choice)
-    } catch (caught) {
-      reportFailure(caught, t('language.not_saved'))
-    }
-  }
-
-  /**
-   * The menu stays open, so the tick shows the choice was taken. A second
-   * click waits for the first to be answered, or it would send the same value.
-   */
-  let savingCommentMails = $state(false)
-  async function toggleCommentMails() {
-    savingCommentMails = true
-    try {
-      await session.chooseCommentMails(!session.commentMails)
-    } catch (caught) {
-      reportFailure(caught, t('sidebar.comment_mails_not_saved'))
-    } finally {
-      savingCommentMails = false
-    }
   }
 
   async function signOut() {
@@ -364,20 +338,8 @@
   {#if session.member}
     {@const own = profileAddress(session.member.id, session.member.name)}
     <a class="menu-item" role="menuitem" href={own} onclick={event => go(event, own)}>{t('sidebar.your_profile')}</a>
-    <hr />
   {/if}
-  {#if session.member?.workspace_admin}
-    <a class="menu-item" role="menuitem" href="/settings/members" onclick={event => go(event, '/settings/members')}>{t('sidebar.members')}</a>
-    <a class="menu-item" role="menuitem" href="/settings/groups" onclick={event => go(event, '/settings/groups')}>{t('sidebar.groups')}</a>
-    <a class="menu-item" role="menuitem" href="/settings/all-connected-apps" onclick={event => go(event, '/settings/all-connected-apps')}
-      >{t('sidebar.all_connected_apps')}</a
-    >
-    <a class="menu-item" role="menuitem" href="/settings/agents" onclick={event => go(event, '/settings/agents')}>{t('sidebar.agents')}</a>
-    <a class="menu-item" role="menuitem" href="/settings/pdf-styles" onclick={event => go(event, '/settings/pdf-styles')}>{t('sidebar.pdf_styles')}</a>
-    <a class="menu-item" role="menuitem" href="/settings/deleted-areas" onclick={event => go(event, '/settings/deleted-areas')}>{t('sidebar.deleted_areas')}</a>
-  {/if}
-  <a class="menu-item" role="menuitem" href="/settings/connect-ai" onclick={event => go(event, '/settings/connect-ai')}>{t('sidebar.connect_ai')}</a>
-  <a class="menu-item" role="menuitem" href="/settings/connected-apps" onclick={event => go(event, '/settings/connected-apps')}>{t('sidebar.connected_apps')}</a>
+  <a class="menu-item" role="menuitem" href="/settings" onclick={event => go(event, '/settings')}>{t('sidebar.settings')}</a>
   <hr />
   <div role="group" aria-labelledby="appearance-label">
     <p class="menu-label" id="appearance-label">{t('sidebar.appearance')}</p>
@@ -395,30 +357,6 @@
     {/each}
   </div>
   <hr />
-  <div role="group" aria-labelledby="language-label">
-    <p class="menu-label" id="language-label">{t('language.label')}</p>
-    {#each [null, ...LANGUAGES] as choice (choice)}
-      <button
-        type="button"
-        class="menu-item choice"
-        role="menuitemradio"
-        aria-checked={language.account === choice}
-        lang={choice ?? undefined}
-        onclick={() => chooseLanguage(choice)}
-      >
-        {choice ? LANGUAGE_NAMES[choice] : t('language.same_as_browser')}
-        {#if language.account === choice}<Icon name="check" size={14} />{/if}
-      </button>
-    {/each}
-  </div>
-  <hr />
-  {#if session.member && session.sendsMail}
-    <button type="button" class="menu-item choice" role="menuitemcheckbox" aria-checked={session.commentMails} disabled={savingCommentMails} onclick={toggleCommentMails}>
-      {t('sidebar.comment_mails')}
-      {#if session.commentMails}<Icon name="check" size={14} />{/if}
-    </button>
-    <hr />
-  {/if}
   <button type="button" class="menu-item" role="menuitem" onclick={signOut}>{t('sidebar.sign_out')}</button>
   {#if session.release}
     {@const { number, notes } = session.release}

@@ -8,29 +8,21 @@
   import Icon from './components/Icon.svelte'
   import Sidebar from './components/Sidebar.svelte'
   import { appearance } from './lib/appearance.svelte'
-  import { groupsCreated } from './lib/palette.svelte'
   import { router } from './lib/router.svelte'
   import { inShell, type Route } from './lib/routes'
   import { asksForSearch } from './lib/search'
   import { session } from './lib/session.svelte'
   import { ui } from './lib/ui.svelte'
-  import AgentsScreen from './screens/AgentsScreen.svelte'
-  import GroupsScreen from './screens/GroupsScreen.svelte'
-  import AllConnectedAppsScreen from './screens/AllConnectedAppsScreen.svelte'
-  import ConnectedAppsScreen from './screens/ConnectedAppsScreen.svelte'
   import AreaScreen from './screens/AreaScreen.svelte'
   import AuthorizeScreen from './screens/AuthorizeScreen.svelte'
-  import ConnectAiScreen from './screens/ConnectAiScreen.svelte'
-  import DeletedAreasScreen from './screens/DeletedAreasScreen.svelte'
   import ForgotPasswordScreen from './screens/ForgotPasswordScreen.svelte'
   import InvitationScreen from './screens/InvitationScreen.svelte'
-  import MembersScreen from './screens/MembersScreen.svelte'
   import NotFoundScreen from './screens/NotFoundScreen.svelte'
   import PageScreen from './screens/PageScreen.svelte'
   import PasswordResetScreen from './screens/PasswordResetScreen.svelte'
-  import PdfStylesScreen from './screens/PdfStylesScreen.svelte'
   import ProfileScreen from './screens/ProfileScreen.svelte'
   import SearchScreen from './screens/SearchScreen.svelte'
+  import SettingsScreen from './screens/SettingsScreen.svelte'
   import SetupScreen from './screens/SetupScreen.svelte'
   import SignInScreen from './screens/SignInScreen.svelte'
   import StartScreen from './screens/StartScreen.svelte'
@@ -55,6 +47,8 @@
   /** The address someone must be sent to instead of the one they asked for, if any. */
   function redirect(route: Route): string | null {
     if (session.setupRequired) return route.screen === 'setup' ? null : '/setup'
+    // An address that moved leads on to where it is now, whoever follows it.
+    if (route.screen === 'moved') return route.to
     // Once an account exists, setup is never reachable again.
     if (route.screen === 'setup') return session.member ? '/' : '/sign-in'
     // A link someone was given works whether or not anyone is signed in here.
@@ -86,7 +80,7 @@
   let opener = $state<HTMLElement | null>(null)
 
   /** What is on the screen. A corrected address (ADR-0007) changes the path but not this. */
-  const shown = $derived('id' in route ? `${route.screen} ${route.id}` : route.screen)
+  const shown = $derived('id' in route ? `${route.screen} ${route.id}` : route.screen === 'settings' ? `settings ${route.page}` : route.screen)
 
   // Another screen starts at its top, and the drawer has done its job.
   $effect(() => {
@@ -216,24 +210,8 @@
         {/key}
       {:else if route.screen === 'search'}
         <SearchScreen query={route.query} />
-      {:else if route.screen === 'connect-ai'}
-        <ConnectAiScreen />
-      {:else if route.screen === 'members'}
-        <MembersScreen />
-      {:else if route.screen === 'connected-apps'}
-        <ConnectedAppsScreen />
-      {:else if route.screen === 'all-connected-apps'}
-        <AllConnectedAppsScreen />
-      {:else if route.screen === 'agents'}
-        <AgentsScreen />
-      {:else if route.screen === 'groups'}
-        {#key groupsCreated.count}
-          <GroupsScreen />
-        {/key}
-      {:else if route.screen === 'pdf-styles'}
-        <PdfStylesScreen />
-      {:else if route.screen === 'deleted-areas'}
-        <DeletedAreasScreen />
+      {:else if route.screen === 'settings'}
+        <SettingsScreen page={route.page} />
       {:else}
         <NotFoundScreen />
       {/if}

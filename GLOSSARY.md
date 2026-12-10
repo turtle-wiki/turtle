@@ -240,6 +240,11 @@ A credential that lets an Agent act, either as the Member or Guest who owns it o
 _Avoid_: API key, secret, access key
 _German_: Token
 
+**Settings**:
+The one screen where the signed-in person changes what concerns them, under **You** (their Profile, language and appearance, notifications, connected apps), and a Workspace Admin what concerns the whole Workspace, under **Workspace** (Members, signing in, Groups, Agents, Share Links, PDF Styles, Deleted Areas). Each part is a page of it with its own address under `/settings`. An Area's own settings are not in it.
+_Avoid_: Preferences, account settings, admin panel, Administration
+_German_: Einstellungen (Persönlich, Workspace)
+
 ### Permissions
 
 **Grant**:
@@ -280,6 +285,6 @@ _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 
 **Command palette**:
-The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
+The search field once a leading `>` is typed into it: instead of finding Pages it lists the commands the person may run where they are, each running one operation or opening a settings screen, and the pages of Settings they may open, as "Settings: Members" and so on.
 _Avoid_: Command bar, quick actions, launcher
 _German_: Befehlspalette

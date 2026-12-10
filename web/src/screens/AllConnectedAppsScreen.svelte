@@ -55,7 +55,7 @@
   <h1>{t('all_connected_apps_screen.title')}</h1>
   <p class="lede">
     {#each pieces('all_connected_apps_screen.lede', { link: t('all_connected_apps_screen.lede_link') }) as piece, index (index)}{#if piece.name}<a
-        href="/settings/members" onclick={event => router.follow(event, '/settings/members')}>{piece.text}</a
+        href="/settings/workspace/members" onclick={event => router.follow(event, '/settings/workspace/members')}>{piece.text}</a
       >{:else}{piece.text}{/if}{/each}
   </p>
 

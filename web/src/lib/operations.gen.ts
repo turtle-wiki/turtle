@@ -1029,6 +1029,11 @@ export type ShareLinks = {
   turned_off: boolean
 }
 
+export type ShareLinksSwitch = {
+  /** Whether Share Links work. */
+  on: boolean
+}
+
 export type Sharing = {
   /** The Subtrees beneath the root with Grants of their own, which every
 Share Link on it leaves out, in the order of the tree. */
@@ -2462,6 +2467,11 @@ never if absent. */
     }
     output: null
   }
+  /** Says whether Share Links are on for the whole Workspace, as set_share_links turned them. Only a Workspace Admin may ask. */
+  get_share_links_switch: {
+    input: Record<string, never>
+    output: ShareLinksSwitch
+  }
   /** Creates a Token that lets an Agent act as the caller, or, for a Workspace Admin, one for a standalone Agent to act as itself; optionally only reading, only in chosen Areas, and until a date. Its value is shown only in this answer. */
   create_token: {
     input: {
@@ -2681,6 +2691,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   change_share_link: { browser_only: false, changes: true },
   revoke_share_link: { browser_only: false, changes: true },
   set_share_links: { browser_only: false, changes: true },
+  get_share_links_switch: { browser_only: false, changes: false },
   create_token: { browser_only: true, changes: true },
   list_tokens: { browser_only: true, changes: false },
   list_members_tokens: { browser_only: true, changes: false },

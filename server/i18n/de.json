@@ -241,7 +241,7 @@
   "mail.comment.agent_for": "{agent}, ein Agent für {person}",
   "mail.comment.body": "{author} hat {page} auf Turtle kommentiert:\n\n{text}\n\nDer Kommentar auf der Seite:\n{link}\n",
   "mail.comment.subject": "{author} hat {page} kommentiert",
-  "mail.comment.turn_off": "\nKeine E-Mails zu Kommentaren mehr? Schalten Sie sie im Menü unter Ihrem Namen aus:\n{turtle}\n",
+  "mail.comment.turn_off": "\nKeine E-Mails zu Kommentaren mehr? Schalten Sie sie unter Einstellungen, Benachrichtigungen aus:\n{turtle}\n",
   "mail.guest_grant.body": "{inviter} hat Ihnen auf Turtle Zugriff gegeben, wo Sie jetzt {can} können: {place}.\n\nHier anmelden:\n{sign_in}\n",
   "mail.guest_grant.subject": "{inviter} hat Ihnen auf Turtle Zugriff gegeben: {place}",
   "mail.guest_invitation.body": "{inviter} lädt Sie als Gast auf Turtle ein, wo Sie {can} können: {place}.\n\nHier Ihren Namen und Ihr Passwort wählen:\n{link}\n\nDer Link funktioniert einmal, innerhalb von sieben Tagen.\n",
