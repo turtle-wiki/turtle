@@ -37,8 +37,19 @@ jobs:
   # out only on a pull request from a branch of this repository, which only
   # those who may push here can open; from a fork anyone could name it as
   # author. Anyone else's commit is still checked.
+  #
+  # A pull request from a release branch of this repository into main is
+  # not checked: its commits are the squash commits of pull requests that
+  # each passed this check on their way into the release branch, made
+  # without a sign-off by the agent that merged them. The maintainer signs
+  # off the squash commit that brings the release branch into main, and so
+  # certifies the Release. Only those who may push here can make a release
+  # branch, and branch protection keeps the required check on main.
   sign-off:
-    if: github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'pull_request' &&
+      !(startsWith(github.head_ref, 'release/') &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
