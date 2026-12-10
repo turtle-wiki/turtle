@@ -45,6 +45,8 @@
   "all_connected_apps_screen.title": "Alle verbundenen Apps",
   "app.close_sidebar": "Seitenleiste schließen",
   "app.open_sidebar": "Seitenleiste öffnen",
+  "app.sidebar_width": "Breite der Seitenleiste",
+  "app.sidebar_width_hint": "Ziehen ändert die Breite, Doppelklick stellt die übliche wieder her",
   "app.skip": "Zum Inhalt springen",
   "app.unreachable": "Turtle ist nicht erreichbar. Seite neu laden, um es erneut zu versuchen.",
   "appearance.dark": "Dunkel",

@@ -11,6 +11,7 @@
   import { untrack } from 'svelte'
   import { areaName } from '../lib/areaName'
   import { entryMenuItems } from '../lib/entryMenu'
+  import { fullTitleWhenCut } from '../lib/fullTitle'
   import { t } from '../lib/i18n.svelte'
   import { dropPlace, moveEntry, type DropZone } from '../lib/move'
   import { navigation } from '../lib/navigation.svelte'
@@ -177,7 +178,7 @@
         <!-- The chevron says whether it is open; an empty Folder has nothing to open. -->
         <button type="button" class="label" tabindex="-1" disabled={entry.children.length === 0} onclick={() => toggle(entry.id)}>
           <span class="glyph"><Icon name="folder" size={15} /></span>
-          <span class="title">{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
+          <span class="title" {@attach fullTitleWhenCut}>{entry.title}</span>{#if entry.own_grants}<OwnGrantsMark />{/if}
         </button>
       {:else}
         <a
@@ -188,7 +189,7 @@
           onclick={event => router.follow(event, address)}
         >
           <span class="glyph"></span>
-          <span class="title">{entry.title}</span>{#if entry.template}<TemplateMark template={entry.template} />{/if}{#if entry.own_grants}<OwnGrantsMark />{/if}
+          <span class="title" {@attach fullTitleWhenCut}>{entry.title}</span>{#if entry.template}<TemplateMark template={entry.template} />{/if}{#if entry.own_grants}<OwnGrantsMark />{/if}
         </a>
       {/if}
       {#if entryMenuItems(entry.kind, entry.role).length > 0}
