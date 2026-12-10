@@ -278,6 +278,10 @@ fn the_access_token_is_kept_but_never_given_back() {
     assert_eq!(set.branch, "main");
     assert!(!serde_json::to_string(&set).unwrap().contains("ghp_secret"));
 
+    // An empty token keeps it too.
+    let kept = set_git_backup_target(&core, &admin, GitBackupTarget { address: address.clone(), branch: None, access_token: Some(" ".into()) }).unwrap().output;
+    assert!(kept.has_access_token);
+
     // Changing the branch keeps it; a new address does not get it.
     let changed = set_git_backup_target(&core, &admin, GitBackupTarget { address: address.clone(), branch: Some("backup".into()), access_token: None }).unwrap().output;
     assert!(changed.has_access_token);

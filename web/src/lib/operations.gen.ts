@@ -1623,7 +1623,7 @@ included. Absent for content that is in no Page yet. */
   set_git_backup_target: {
     input: {
       /** An access token that may write to the repository, such as a GitHub
-fine-grained token or a GitLab project access token. If absent, the
+fine-grained token or a GitLab project access token. If absent or empty, the
 one set before is kept while the address stays the same; a new
 address never gets the old token. Turtle keeps it sealed with
 `TURTLE_SECRET_KEY`, and refuses one while that is not set. */

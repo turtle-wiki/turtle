@@ -171,7 +171,7 @@ pub struct GitBackupTarget {
     #[serde(default)]
     pub branch: Option<String>,
     /// An access token that may write to the repository, such as a GitHub
-    /// fine-grained token or a GitLab project access token. If absent, the
+    /// fine-grained token or a GitLab project access token. If absent or empty, the
     /// one set before is kept while the address stays the same; a new
     /// address never gets the old token. Turtle keeps it sealed with
     /// `TURTLE_SECRET_KEY`, and refuses one while that is not set.
@@ -203,12 +203,14 @@ pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBacku
         Some(token) if token.chars().any(char::is_whitespace) => {
             return Err(OpError::InvalidInput("Enter the access token as the host shows it, without spaces.".into()))
         }
-        Some(token) if !token.is_empty() && core.secret_key.is_none() => {
+        // An empty one, as a form sends for a field left empty, keeps the token set.
+        Some("") | None => None,
+        Some(_) if core.secret_key.is_none() => {
             return Err(OpError::InvalidInput(
                 "Turtle can keep an access token only once whoever runs it sets TURTLE_SECRET_KEY. Ask them to set it.".into(),
             ))
         }
-        given => given.map(str::to_string),
+        Some(token) => Some(token.to_string()),
     };
     let db = core.db();
     let existing: Option<(String, String, String, String, String)> = db
@@ -228,7 +230,6 @@ pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBacku
     };
     let sealed = match (access_token, &core.secret_key) {
         (None, _) => kept,
-        (Some(token), _) if token.is_empty() => String::new(),
         (Some(token), Some(key)) => key.seal(&token, &id)?,
         (Some(_), None) => unreachable!("a token without a key is refused above"),
     };
