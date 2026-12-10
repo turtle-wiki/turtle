@@ -50,6 +50,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Turns Share Links on or off for the whole Workspace. While they are off, no Share Link works and none can be made; they are kept, and work again once turned on. Only a Workspace Admin may.",
         set_share_links,
     );
+    catalogue
+        .add(
+            "get_share_links_switch",
+            "Says whether Share Links are on for the whole Workspace, as set_share_links turned them. Only a Workspace Admin may ask.",
+            get_share_links_switch,
+        )
+        .changes = false;
 }
 
 /// What a Share Link was made on.
@@ -177,7 +184,7 @@ pub struct ShareLinkId {
     pub id: String,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ShareLinksSwitch {
     /// Whether Share Links work.
     pub on: bool,
@@ -282,6 +289,11 @@ pub fn set_share_links(core: &Core, principal: &Principal, input: ShareLinksSwit
     super::require_workspace_admin(principal, "Only a Workspace Admin can turn Share Links on or off.")?;
     core.db().execute("UPDATE workspace_settings SET share_links = ?1", [input.on])?;
     Ok(().into())
+}
+
+pub fn get_share_links_switch(core: &Core, principal: &Principal, _: Nothing) -> OpResult<ShareLinksSwitch> {
+    super::require_workspace_admin(principal, "Only a Workspace Admin can see whether Share Links are on.")?;
+    Ok(ShareLinksSwitch { on: share_links_on(&core.db())? }.into())
 }
 
 /// Whether Share Links work in the Workspace: the one place that decides it.
@@ -918,6 +930,19 @@ mod tests {
 
         set_share_links(&core, &ada, ShareLinksSwitch { on: true }).unwrap();
         reader(&core, &link);
+    }
+
+    #[test]
+    fn a_workspace_admin_who_administers_no_area_reads_whether_share_links_are_on() {
+        let core = fresh();
+        let h = handbook(&core);
+        let ada = member(&core, "Ada", true);
+        assert!(get_share_links_switch(&core, &ada, Nothing {}).unwrap().output.on);
+        let refused = get_share_links_switch(&core, &h.grace, Nothing {}).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+
+        set_share_links(&core, &ada, ShareLinksSwitch { on: false }).unwrap();
+        assert!(!get_share_links_switch(&core, &ada, Nothing {}).unwrap().output.on);
     }
 
     fn client(last: u8) -> Client {

@@ -68,6 +68,12 @@ fn table() -> Vec<Row> {
         ("sign_out", |_| json!({}), [OK, OK, OK, OK, OK, OK, OK, OK]),
         ("set_language", |_| json!({"language": "de"}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("set_comment_mails", |_| json!({"comment_mails": false}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
+        // The test Members and Guest have no password.
+        (
+            "change_password",
+            |_| json!({"current_password": "long enough password", "new_password": "another long password"}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED, REFUSED],
+        ),
         ("invite_member", |_| json!({"email": "new@example.org"}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "accept_invitation",
@@ -292,6 +298,7 @@ fn table() -> Vec<Row> {
         ("change_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         ("revoke_share_link", |_| json!({"id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         ("set_share_links", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("get_share_links_switch", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("get_sign_in_settings", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("set_allowed_email_domains", |_| json!({"domains": ["example.org"]}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         // Turning it off needs a session started through the Identity Provider; ops::identity_provider tests that.

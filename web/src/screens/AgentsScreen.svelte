@@ -85,6 +85,7 @@
 <main class="screen">
   <h1>{t('agents_screen.title')}</h1>
   <p class="lede">
+    {t('agents.explained')}
     {t('agents_screen.lede')}
   </p>
   {#if loadError}

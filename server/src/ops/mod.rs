@@ -842,13 +842,14 @@ pub(crate) mod testing {
     }
 
     /// A signed-in Member with their Personal Area, created directly so a
-    /// test needs no invitation.
+    /// test needs no invitation. They have no password, like someone who
+    /// joined through the Identity Provider.
     pub fn member(core: &Core, name: &str, workspace_admin: bool) -> Principal {
         let id = format!("member-{}", name.to_lowercase());
         let db = core.db();
         db.execute(
             "INSERT INTO members (id, email, name, password_hash, workspace_admin, created_at)
-             VALUES (?1, ?2, ?3, 'no password', ?4, 0)",
+             VALUES (?1, ?2, ?3, '', ?4, 0)",
             rusqlite::params![id, format!("{id}@example.org"), name, workspace_admin],
         )
         .unwrap();
@@ -863,13 +864,13 @@ pub(crate) mod testing {
     }
 
     /// A signed-in Guest, created directly so a test needs no invitation.
-    /// A Guest has no Personal Area.
+    /// A Guest has no Personal Area, and this one no password.
     pub fn guest(core: &Core, name: &str) -> Principal {
         let id = format!("guest-{}", name.to_lowercase());
         core.db()
             .execute(
                 "INSERT INTO members (id, email, name, password_hash, workspace_admin, guest, created_at)
-                 VALUES (?1, ?2, ?3, 'no password', 0, 1, 0)",
+                 VALUES (?1, ?2, ?3, '', 0, 1, 0)",
                 rusqlite::params![id, format!("{id}@example.org"), name],
             )
             .unwrap();

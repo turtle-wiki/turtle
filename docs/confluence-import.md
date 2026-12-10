@@ -13,7 +13,7 @@ Confluence can hold more than Turtle does. Turtle keeps a Page to what Markdown 
 
 When the import is done, an **Import report** lies beside what it created, as a Page. It tells how much of the space came across, lists each Page that holds content to check, with what to look for, and names every file that was left out. Check a Page off in the list once you have looked at it.
 
-To undo an import, choose **Imports** in the menu of the Area and then **Undo**. Everything the import created moves to the Trash, from where each Page can be restored.
+To undo an import, an Admin of the Area chooses **Area settings** in the menu of the Area, anyone else **Imports**, and then **Undo** beside the import. Everything the import created moves to the Trash, from where each Page can be restored.
 
 To see the report without importing anything, call the operation `check_confluence_import` with the ZIP, through the HTTP API or as an Agent through MCP. Give it the same `confluence_url` as the import, so it reports each link as the import would make it.
 

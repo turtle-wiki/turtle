@@ -183,6 +183,8 @@
 
   /* Layout */
   --width-side: 280px;
+  /* The navigation of the Settings screen, beside its page. */
+  --width-settings-nav: 240px;
   --width-text: 46rem;
   --width-start: 40rem;
   /* The body of the Quick Note box: three lines when empty, and grows up to about twelve. */

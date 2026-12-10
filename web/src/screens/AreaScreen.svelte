@@ -10,14 +10,11 @@
   import AreaMark from '../components/AreaMark.svelte'
   import EntryMenu from '../components/EntryMenu.svelte'
   import EntryMenuButton, { openFromRow } from '../components/EntryMenuButton.svelte'
-  import AreaShareLinks from '../components/AreaShareLinks.svelte'
-  import Grants from '../components/Grants.svelte'
   import ShareDialog from '../components/ShareDialog.svelte'
   import Icon from '../components/Icon.svelte'
   import OwnGrantsMark from '../components/OwnGrantsMark.svelte'
   import TemplateMark from '../components/TemplateMark.svelte'
   import NameDialog from '../components/NameDialog.svelte'
-  import DefaultTemplateDialog from '../components/DefaultTemplateDialog.svelte'
   import ConfluenceImportDialog from '../components/ConfluenceImportDialog.svelte'
   import ImportsDialog from '../components/ImportsDialog.svelte'
   import MarkdownExportDialog from '../components/MarkdownExportDialog.svelte'
@@ -27,15 +24,12 @@
   import { entryMenuItems } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { navigation } from '../lib/navigation.svelte'
-  import { call, OperationError } from '../lib/ops'
+  import { OperationError } from '../lib/ops'
   import type { Area, Entry, Role } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
-  import { areaAddress, pageAddress } from '../lib/routes'
-  import { ask } from '../lib/confirm.svelte'
+  import { areaAddress, areaSettingsAddress, pageAddress } from '../lib/routes'
   import { chooseZip, importConfluenceFromFile, importFromFile } from '../lib/importing'
-  import { reportFailure } from '../lib/toasts'
   import { t, type MessageKey } from '../lib/i18n.svelte'
-  import { UNDO_DURATION } from '../lib/trash'
   import { createEntry } from '../lib/tree'
   import { templatesFor } from '../lib/templates'
   import { collapsed, ui } from '../lib/ui.svelte'
@@ -60,6 +54,8 @@
   const entries = $derived(navigation.tree(id) ?? null)
   const writable = $derived(area !== null && area.role !== 'read')
   const shares = $derived(area !== null && mayShare(area, !!session.demo))
+  /** An Admin of the whole Area, which a Member is of their Personal Area, finds its settings in Area settings. */
+  const admin = $derived(area !== null && area.role === 'admin' && !area.partial)
 
   // The sidebar shows the tree of the Area that is on the screen.
   ui.openArea = id
@@ -82,11 +78,6 @@
       if (caught instanceof OperationError && caught.kind === 'not_found') missing = true
       else toast.error(t('common.tree_not_reloaded'))
     }
-  }
-
-  /** A Grant changed, and with it perhaps which Areas the person can read and what they may do there. */
-  async function rolesChanged() {
-    await Promise.all([reload(), navigation.refreshAreas()])
   }
 
   $effect(() => {
@@ -116,7 +107,6 @@
     if (location.pathname !== address) router.replace(address)
   })
 
-  let renameDialog = $state<NameDialog>()
   let pdfDialog = $state<PdfExportDialog>()
   let markdownDialog = $state<MarkdownExportDialog>()
   let shareDialog = $state<ShareDialog>()
@@ -124,55 +114,9 @@
   let confluenceDialog = $state<ConfluenceImportDialog>()
   let moreMenu = $state() as HTMLDivElement
   let newPageDialog = $state<NameDialog>()
-  let defaultTemplateDialog = $state<DefaultTemplateDialog>()
   let menu = $state<EntryMenu>()
   /** The Entry whose menu is open, so its row stays marked. */
   let menuFor = $state<string | null>(null)
-
-  async function rename(name: string) {
-    area = await call('rename_area', { id, name })
-    void navigation.refreshAreas()
-  }
-
-  /*
-   * Deleting takes the Area out of everyone's reach, the Admin's too, so the
-   * toast's Undo is their only way back; afterwards a Workspace Admin
-   * restores it from the settings.
-   */
-  async function deleteArea() {
-    if (!area) return
-    const { name } = area
-    const yes = await ask({
-      title: t('area_screen.delete_title', { name }),
-      message: t('area_screen.delete_message', { name }),
-      action: t('area_screen.delete_action'),
-      destructive: true,
-    })
-    if (!yes) return
-    try {
-      await call('delete_area', { id })
-    } catch (caught) {
-      reportFailure(caught, t('area_screen.delete_failed', { name }))
-      return
-    }
-    await navigation.refreshAreas()
-    router.navigate('/')
-    toast(t('area_screen.deleted', { name }), {
-      duration: UNDO_DURATION,
-      action: {
-        label: t('area_screen.undo'),
-        onClick: async () => {
-          try {
-            const restored = await call('restore_area', { id })
-            await navigation.refreshAreas()
-            router.navigate(areaAddress(restored.id, restored.name))
-          } catch (caught) {
-            reportFailure(caught, t('area_screen.restore_failed', { name }))
-          }
-        },
-      },
-    })
-  }
 
   /** Closes the menu before what was picked there opens a dialog of its own. */
   function fromMenu(picked: () => unknown) {
@@ -264,22 +208,17 @@
                 {t('area_screen.import_confluence')}
               </button>
             {/if}
-            {#if !session.reader}
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>{t('area_screen.imports')}</button>
-            {/if}
             {#if shares}
               <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && shareDialog?.open(area))}>{t('area_screen.share')}</button>
             {/if}
-            {#if area.role === 'admin'}
+            {#if admin && !session.reader}
               <!-- Also in a Personal Area, whose Member is its Admin. -->
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && defaultTemplateDialog?.open(area))}>
-                {t('area_screen.default_template')}
-              </button>
-            {/if}
-            {#if area.role === 'admin' && !area.personal}
+              {@const settings = areaSettingsAddress(area.id, area.name)}
               <hr />
-              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => renameDialog?.open(area?.name))}>{t('common.rename')}</button>
-              <button type="button" class="menu-item destructive" role="menuitem" onclick={() => fromMenu(deleteArea)}>{t('area_screen.delete_menu')}</button>
+              <a class="menu-item" role="menuitem" href={settings} onclick={event => fromMenu(() => router.follow(event, settings))}>{t('area_settings.title')}</a>
+            {:else if !session.reader}
+              <hr />
+              <button type="button" class="menu-item" role="menuitem" onclick={() => fromMenu(() => area && importsDialog?.open(area))}>{t('area_screen.imports')}</button>
             {/if}
           </div>
         </div>
@@ -322,16 +261,6 @@
           {/if}
         </div>
       {/if}
-
-      {#if area.role === 'admin' && !area.personal}
-        <!-- Created anew whenever the Role changes, so it never shows a stale list. -->
-        {#key area.role}
-          <Grants areaId={id} onrolechange={rolesChanged} />
-        {/key}
-      {/if}
-      {#if shares}
-        <AreaShareLinks areaId={id} />
-      {/if}
     {/if}
   </main>
 
@@ -341,8 +270,6 @@
   <ShareDialog bind:this={shareDialog} />
   <ImportsDialog bind:this={importsDialog} onundone={reload} />
   <ConfluenceImportDialog bind:this={confluenceDialog} />
-  <DefaultTemplateDialog bind:this={defaultTemplateDialog} onchange={changed => (area = changed)} />
-  <NameDialog bind:this={renameDialog} label={t('area_screen.name_label')} action={t('common.rename')} onsubmit={rename} />
   <NameDialog
     bind:this={newPageDialog}
     label={entries?.length ? t('area_screen.new_page_title', { name: area ? areaName(area) : '' }) : t('area_screen.first_page_title')}
@@ -386,10 +313,6 @@
     margin: var(--space-1) var(--space-2);
     border: 0;
     background: var(--color-line);
-  }
-
-  .destructive {
-    color: var(--color-danger);
   }
 
   .menu {
