@@ -1,6 +1,6 @@
 [package]
 name = "turtle"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 license = "AGPL-3.0-only"
 
@@ -46,6 +46,11 @@ zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2
 typst = "0.15.1"
 typst-pdf = "0.15.1"
 typst-layout = "0.15.1"
+
+[build-dependencies]
+# The entity tag of each file of the web app is its hash, worked out once
+# when the file is embedded.
+sha2 = "0.11.1"
 
 [dev-dependencies]
 # The Identity Provider tests start signs ID tokens with keys read from PEM files.
