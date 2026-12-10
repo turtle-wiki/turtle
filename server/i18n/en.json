@@ -246,7 +246,7 @@
   "mail.comment.agent_for": "{agent}, an Agent acting for {person}",
   "mail.comment.body": "{author} commented on {page} on Turtle:\n\n{text}\n\nSee the Comment on the Page:\n{link}\n",
   "mail.comment.subject": "{author} commented on {page}",
-  "mail.comment.turn_off": "\nTo get no more mails about Comments, turn them off in the menu under your name:\n{turtle}\n",
+  "mail.comment.turn_off": "\nTo get no more mails about Comments, turn them off under Settings, Notifications:\n{turtle}\n",
   "mail.guest_grant.body": "{inviter} gave you access to {place} on Turtle, where you can now {can}.\n\nSign in here:\n{sign_in}\n",
   "mail.guest_grant.subject": "{inviter} gave you access to {place} on Turtle",
   "mail.guest_invitation.body": "{inviter} invites you to {place} on Turtle, as a Guest who can {can}.\n\nChoose your name and password here:\n{link}\n\nThe link works once, within seven days.\n",

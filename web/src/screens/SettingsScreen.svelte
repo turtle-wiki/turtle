@@ -13,9 +13,7 @@
   import { groupsCreated } from '../lib/palette.svelte'
   import { FIRST_SETTINGS_PAGE, SETTINGS_PAGES, settingsPagesFor, type SettingsPage, type SettingsPageId, type SettingsSection } from '../lib/settings'
   import AgentsScreen from './AgentsScreen.svelte'
-  import AllConnectedAppsScreen from './AllConnectedAppsScreen.svelte'
-  import ConnectAiScreen from './ConnectAiScreen.svelte'
-  import ConnectedAppsScreen from './ConnectedAppsScreen.svelte'
+  import AiAndAppsScreen from './AiAndAppsScreen.svelte'
   import DeletedAreasScreen from './DeletedAreasScreen.svelte'
   import GroupsScreen from './GroupsScreen.svelte'
   import LanguageScreen from './LanguageScreen.svelte'
@@ -25,6 +23,7 @@
   import PdfStylesScreen from './PdfStylesScreen.svelte'
   import ShareLinksScreen from './ShareLinksScreen.svelte'
   import SigningInScreen from './SigningInScreen.svelte'
+  import WorkspaceAiAndAppsScreen from './WorkspaceAiAndAppsScreen.svelte'
 
   const { page }: { page: SettingsPageId | null } = $props()
 
@@ -33,12 +32,11 @@
     language: LanguageScreen,
     notifications: NotificationsScreen,
     password: PasswordScreen,
-    'connect-ai': ConnectAiScreen,
-    'connected-apps': ConnectedAppsScreen,
+    'ai-and-apps': AiAndAppsScreen,
     members: MembersScreen,
     'signing-in': SigningInScreen,
     groups: GroupsScreen,
-    'all-connected-apps': AllConnectedAppsScreen,
+    'workspace-ai-and-apps': WorkspaceAiAndAppsScreen,
     agents: AgentsScreen,
     'share-links': ShareLinksScreen,
     'pdf-styles': PdfStylesScreen,
@@ -50,7 +48,8 @@
     { section: 'workspace', heading: 'settings.workspace' },
   ]
 
-  const WIDE = '(min-width: 801px)'
+  // The opposite of the narrow layout's media query below, so no width falls between the two.
+  const WIDE = 'not all and (max-width: 800px)'
 
   const listed = $derived(session.member ? settingsPagesFor(session.member, session.passwordSignIn) : [])
   const shown = $derived(SETTINGS_PAGES.find(known => known.id === page) ?? null)
@@ -76,7 +75,9 @@
   })
 
   $effect(() => {
+    // A page shown sets its own title; the list and a refused page have none of their own.
     if (page === null) document.title = t('document.title', { screen: t('settings.heading') })
+    else if (refused && shown) document.title = t('document.title', { screen: t(shown.name) })
   })
 </script>
 

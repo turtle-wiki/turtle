@@ -15,7 +15,8 @@
     document.title = t('document.title', { screen: t('settings.notifications') })
   })
 
-  async function toggleCommentMails() {
+  async function toggleCommentMails(event: Event & { currentTarget: HTMLInputElement }) {
+    const box = event.currentTarget
     saving = true
     try {
       await session.chooseCommentMails(!session.commentMails)
@@ -23,6 +24,8 @@
       reportFailure(caught, t('sidebar.comment_mails_not_saved'))
     } finally {
       saving = false
+      // The box shows what is saved, also when the click was not.
+      box.checked = session.commentMails
     }
   }
 </script>

@@ -155,12 +155,11 @@ test('Settings has an address, and each of its pages one beneath it', () => {
   const pages = {
     '/settings/you/language': 'language',
     '/settings/you/notifications': 'notifications',
-    '/settings/connect-ai': 'connect-ai',
-    '/settings/connected-apps': 'connected-apps',
+    '/settings/you/ai-and-apps': 'ai-and-apps',
     '/settings/workspace/members': 'members',
     '/settings/workspace/signing-in': 'signing-in',
     '/settings/workspace/groups': 'groups',
-    '/settings/all-connected-apps': 'all-connected-apps',
+    '/settings/workspace/ai-and-apps': 'workspace-ai-and-apps',
     '/settings/workspace/agents': 'agents',
     '/settings/workspace/share-links': 'share-links',
     '/settings/workspace/pdf-styles': 'pdf-styles',
@@ -171,8 +170,11 @@ test('Settings has an address, and each of its pages one beneath it', () => {
   }
 })
 
-test('the old addresses of the Workspace pages lead to their new ones', () => {
+test('the old addresses of the Settings pages lead to their new ones', () => {
   const moved = {
+    '/settings/connect-ai': '/settings/you/ai-and-apps',
+    '/settings/connected-apps': '/settings/you/ai-and-apps#connected-apps',
+    '/settings/all-connected-apps': '/settings/workspace/ai-and-apps',
     '/settings/members': '/settings/workspace/members',
     '/settings/groups': '/settings/workspace/groups',
     '/settings/agents': '/settings/workspace/agents',
