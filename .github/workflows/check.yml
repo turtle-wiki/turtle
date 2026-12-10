@@ -31,8 +31,9 @@ jobs:
   # Every commit a pull request adds is signed off by its author; see
   # CONTRIBUTING.md. Commits already on the base branch are not checked.
   # Dependabot cannot sign off, so on its own pull requests its commits are
-  # left out. The agent of cloud sessions does not sign off either: whoever
-  # merges its work signs it off in the squash commit. Its commits are left
+  # left out. The agent of cloud sessions does not sign off either: the
+  # maintainer signs its work off in the squash commit that brings it into
+  # main. Its commits are left
   # out only on a pull request from a branch of this repository, which only
   # those who may push here can open; from a fork anyone could name it as
   # author. Anyone else's commit is still checked.

@@ -10,6 +10,7 @@ Anything a revert or a later pull request takes back before it reaches an instal
 - operations, API fields and UI before they are in a Release
 - texts, glossary terms and ADRs
 - triage: labels, agent briefs, closing an issue as `wontfix` (it can be reopened)
+- merging a pull request into a release branch, `release/*`, as Merge in `routines.md` says: nothing in it is out until the maintainer merges the release branch into `main`
 
 It decides without asking and without waiting, following `GLOSSARY.md`, `docs/adr/` and `CODING_STANDARDS.md`, and records every choice where the work is: in the agent brief on the issue, or in the pull request under **Decided by an agent**. The maintainer overrules a choice with a comment; the next agent on that issue or pull request follows it.
 
@@ -22,7 +23,7 @@ What takes effect outside the repository or cannot be taken back once out:
 - **What others depend on after a Release**: removing or renaming an operation, an API or MCP field, or an export or import format.
 - **Anything outside the repository**: hosting, DNS, accounts, money, licence and contribution terms.
 
-Merging a pull request stays with the maintainer as well; a pull request that is ready carries `ready-for-human`.
+Merging into `main` stays with the maintainer, and with it the Release: the pull request of a release branch, and any pull request against `main`. A pull request that is ready carries `ready-for-human`.
 
 ## The queue
 
@@ -32,6 +33,6 @@ An open decision is the label `needs-decision` on its issue or pull request, wit
 - the options, with a recommendation and why
 - what the agent did meanwhile
 
-The agent does not wait for the answer. It carries on with everything that does not depend on the decision, and where it can, it builds the irreversible part in the pull request, so the decision is about a concrete change. It never carries out the decision itself.
+The agent does not wait for the answer. It carries on with everything that does not depend on the decision, and where it can, it builds the irreversible part in the pull request, so the decision is about a concrete change. It never carries out the decision itself. A pull request labelled `needs-decision` is not merged into a release branch until the maintainer has decided.
 
 The maintainer answers with a comment and removes the label. All open decisions: [issues and pull requests labelled `needs-decision`](https://github.com/turtle-wiki/turtle/issues?q=is%3Aopen+label%3Aneeds-decision).
