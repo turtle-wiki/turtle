@@ -186,23 +186,32 @@ impl<'a> Work<'a> {
     }
 }
 
-/// What `git` said, as a reason a person can act on.
+/// What `git` said, as a reason a person can act on. Its messages quote
+/// the address and commit IDs, so an HTTP status counts only where `git`
+/// names it as one, and the signs of a moved branch come first.
 fn failure_of(said: &str) -> Failure {
     let said = said.to_lowercase();
-    if ["authentication failed", "remote rejected", "could not read username", "could not read password", "403", "401", "permission to", "denied"]
-        .iter()
-        .any(|sign| said.contains(sign))
-    {
-        Failure::AccessRefused
-    } else if ["fetch first", "non-fast-forward", "rejected", "stale info"].iter().any(|sign| said.contains(sign)) {
+    let any = |signs: &[&str]| signs.iter().any(|sign| said.contains(sign));
+    if any(&["(fetch first)", "(non-fast-forward)", "! [rejected]", "(stale info)"]) {
         Failure::BranchMoved
-    } else if ["not found", "does not appear to be a git repository", "does not exist"].iter().any(|sign| said.contains(sign)) {
-        Failure::NotFound
-    } else if ["could not resolve host", "failed to connect", "connection refused", "timed out", "operation too slow", "network is unreachable"]
-        .iter()
-        .any(|sign| said.contains(sign))
-    {
+    } else if any(&[
+        "authentication failed",
+        "remote rejected",
+        "could not read username",
+        "could not read password",
+        "returned error: 401",
+        "returned error: 403",
+        "error: 401",
+        "error: 403",
+        "permission to",
+        "permission denied",
+        "access denied",
+    ]) {
+        Failure::AccessRefused
+    } else if any(&["could not resolve host", "failed to connect", "connection refused", "timed out", "operation too slow", "network is unreachable"]) {
         Failure::Unreachable
+    } else if any(&["not found", "does not appear to be a git repository", "does not exist"]) {
+        Failure::NotFound
     } else {
         Failure::Other
     }
@@ -236,5 +245,16 @@ mod tests {
         assert_eq!(failure_of(" ! [rejected]        abc -> main (fetch first)"), Failure::BranchMoved);
         assert_eq!(failure_of("fatal: unable to access 'https://x/': Could not resolve host: x"), Failure::Unreachable);
         assert_eq!(failure_of("fatal: something new"), Failure::Other);
+        assert_eq!(failure_of("fatal: unable to access 'https://x/': The requested URL returned error: 403"), Failure::AccessRefused);
+        assert_eq!(failure_of(" ! [remote rejected] abc -> main (pre-receive hook declined)"), Failure::AccessRefused);
+    }
+
+    #[test]
+    fn a_number_in_an_address_or_commit_is_no_http_status() {
+        let moved = " ! [rejected]        3e7e70e4da5403b1c2d4e5f60718293a4b5c6d7e -> main (fetch first)\n\
+                     error: failed to push some refs to 'https://git.example.org/team/wiki-401.git'";
+        assert_eq!(failure_of(moved), Failure::BranchMoved);
+        let unresolved = "fatal: unable to access 'https://git.example.org/team/wiki-2403.git/': Could not resolve host: git.example.org";
+        assert_eq!(failure_of(unresolved), Failure::Unreachable);
     }
 }
