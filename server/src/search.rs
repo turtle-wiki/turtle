@@ -27,7 +27,7 @@ use tantivy::{IndexReader, IndexWriter, TantivyDocument, Term};
 
 /// Changes whenever the schema or the analysis changes, so an index written
 /// by an older Turtle is rebuilt instead of read wrongly.
-const SCHEMA_VERSION: &str = "6";
+const SCHEMA_VERSION: &str = "7";
 const VERSION_FILE: &str = "turtle-search-version";
 /// Present only while no Turtle has the index open and everything was
 /// written before it closed. Without it, changes may have been lost in a
@@ -51,6 +51,8 @@ pub struct PageDocument {
     pub tags: Vec<String>,
     /// The file names of the Page's Attachments.
     pub attachment_names: Vec<String>,
+    /// The texts of the Statuses in its content.
+    pub statuses: Vec<String>,
     /// The IDs of the Pages its content links to, each once.
     pub links: Vec<String>,
     /// The IDs of the Pages its Comments link to, those that count for
@@ -74,6 +76,9 @@ pub struct Search<'a> {
     /// case, for the query's Areas. An Area named in the query and absent
     /// here matches no Page.
     pub areas: &'a HashMap<String, Vec<String>>,
+    /// What each term the database answers matches, such as `path:` or
+    /// `by:`. Such a term absent here matches no Page.
+    pub answered: &'a HashMap<query::Term, Answer>,
     /// Only Pages of this Area; every Area if absent.
     pub area_id: Option<&'a str>,
     /// Only Pages whose `access` is one of these; every Page if absent. A
@@ -83,6 +88,16 @@ pub struct Search<'a> {
     /// Only these Pages; every Page if absent.
     pub pages: Option<&'a [String]>,
     pub limit: usize,
+}
+
+/// What the database answers for a term of the query.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    /// These Pages.
+    Pages(Vec<String>),
+    /// The Pages whose content links to one of these, or whose Comments do
+    /// when `in_comments`.
+    LinkingTo { pages: Vec<String>, in_comments: bool },
 }
 
 /// A Page that matched, best first.
@@ -133,6 +148,8 @@ struct Fields {
     area_id: Field,
     access: Field,
     tags: Field,
+    /// The texts of the Statuses, as `status_form` gives them.
+    statuses: Field,
     /// The Pages the content links to, one value each.
     links: Field,
     /// The Pages the Comments link to, one value each.
@@ -344,7 +361,7 @@ impl Index {
     /// such as words without letters. An excluded word leaves out Pages
     /// that hold it as written or as a word form, but not those with a word
     /// a typo away, which would leave out more than was meant.
-    fn term_query(&self, asked: &query::Term, excluded: bool, areas: &HashMap<String, Vec<String>>) -> Option<Box<dyn Query>> {
+    fn term_query(&self, asked: &query::Term, excluded: bool, search: &Search) -> Option<Box<dyn Query>> {
         // Filters add nothing to the score.
         let filter = |query: Box<dyn Query>| -> Option<Box<dyn Query>> { Some(Box::new(ConstScoreQuery::new(query, 0.0))) };
         match asked {
@@ -371,9 +388,35 @@ impl Index {
             }
             query::Term::Tag(tag) if tag.is_empty() => None,
             query::Term::Tag(tag) => filter(term(self.fields.tags, tag)),
-            query::Term::Area(name) => match areas.get(&name.trim().to_lowercase()) {
+            query::Term::Area(name) => match search.areas.get(&name.trim().to_lowercase()) {
                 Some(ids) => {
                     let terms = ids.iter().map(|id| Term::from_field_text(self.fields.area_id, id));
+                    filter(Box::new(TermSetQuery::new(terms)))
+                }
+                None => filter(Box::new(EmptyQuery)),
+            },
+            query::Term::Status(text) => {
+                let text = status_form(text);
+                (!text.is_empty()).then(|| term(self.fields.statuses, &text)).and_then(filter)
+            }
+            query::Term::Path(_)
+            | query::Term::EditedBy(_)
+            | query::Term::Updated(_)
+            | query::Term::Created(_)
+            | query::Term::HasAttachment
+            | query::Term::HasComment
+            | query::Term::Template
+            | query::Term::LinksTo(_) => match search.answered.get(asked) {
+                Some(Answer::Pages(pages)) => {
+                    let terms = pages.iter().map(|page| Term::from_field_text(self.fields.page_id, page));
+                    filter(Box::new(TermSetQuery::new(terms)))
+                }
+                Some(Answer::LinkingTo { pages, in_comments }) => {
+                    let mut fields = vec![self.fields.links];
+                    if *in_comments {
+                        fields.push(self.fields.comment_links);
+                    }
+                    let terms = fields.into_iter().flat_map(|field| pages.iter().map(move |page| Term::from_field_text(field, page)));
                     filter(Box::new(TermSetQuery::new(terms)))
                 }
                 None => filter(Box::new(EmptyQuery)),
@@ -399,6 +442,9 @@ impl Index {
         document.add_text(fields.access, &page.access);
         for tag in &page.tags {
             document.add_text(fields.tags, tag);
+        }
+        for status in &page.statuses {
+            document.add_text(fields.statuses, status_form(status));
         }
         for link in &page.links {
             document.add_text(fields.links, link);
@@ -455,7 +501,7 @@ impl Index {
         for alternatives in &query.query.required {
             let mut matching: Vec<Box<dyn Query>> = Vec::new();
             for term in alternatives {
-                if let Some(matches) = self.term_query(term, false, query.areas) {
+                if let Some(matches) = self.term_query(term, false, query) {
                     ranked |= matches!(term, query::Term::Words { .. } | query::Term::Phrase { .. });
                     matching.push(matches);
                 }
@@ -471,7 +517,7 @@ impl Index {
             return Ok(Vec::new());
         }
         for term in &query.query.excluded {
-            if let Some(matches) = self.term_query(term, true, query.areas) {
+            if let Some(matches) = self.term_query(term, true, query) {
                 clauses.push((Occur::MustNot, matches));
             }
         }
@@ -568,6 +614,12 @@ fn words(text: &str, being_typed: bool) -> Vec<Word> {
             being_typed: being_typed && index + 1 == count,
         })
         .collect()
+}
+
+/// A Status's text as `status:` compares it: in lower case, with its words
+/// one space apart.
+fn status_form(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 /// Matches a Page with the word as written or as a word form in one piece
@@ -840,6 +892,7 @@ fn schema() -> (Schema, Fields) {
         area_id: builder.add_text_field("area_id", STRING),
         access: builder.add_text_field("access", STRING),
         tags: builder.add_text_field("tags", STRING),
+        statuses: builder.add_text_field("statuses", STRING),
         // Kept as written too, to tell a link in the content from one in a Comment.
         links: builder.add_text_field("links", STRING | STORED),
         comment_links: builder.add_text_field("comment_links", STRING),

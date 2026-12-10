@@ -499,6 +499,17 @@ pub fn mentioned_people(blocks: &[Block]) -> Vec<String> {
     out
 }
 
+/// The texts of the Statuses in the content, in order.
+pub fn statuses(blocks: &[Block]) -> Vec<String> {
+    let mut out = Vec::new();
+    for_each_inline(blocks, &mut |inline| {
+        if let Inline::Status { text, .. } = inline {
+            out.push(text.clone());
+        }
+    });
+    out
+}
+
 /// Calls `visit` with every inline element of the content, in order.
 fn for_each_inline(blocks: &[Block], visit: &mut dyn FnMut(&Inline)) {
     for block in blocks {
