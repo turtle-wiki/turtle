@@ -137,3 +137,23 @@ Before tagging 0.8.0, on another machine than the runs before: a Podman VM on an
 | restarted, search index rebuilt, 2,000 Pages | 42 MB | 36 MB | 41 MB | 33 MB |
 
 No step needs a fifth more. The largest difference, the base64 ZIP Export at 8 % more at its peak and 14 MB more afterwards, is what the allocator keeps of a 75 MB ZIP held about 2.5 times over, and it changed with the machine, not with the code: nothing on the way to an Export changed after the run that measured it.
+
+## Run of 2026-12-10: Release 0.9.0
+
+Before tagging 0.9.0, on yet another machine: a cloud container with 4 cores of an Intel Xeon at 2.1 GHz, 15 GB memory, Linux 6.18 for x86_64; Rust 1.100, release build, glibc 2.39. Before: 0.8.0, the commit tagged `v0.8.0`, measured again on this machine. After: 0.9.0 as prepared for its tag in the pull request that adds this run, which holds the Settings screens and the password changes of 0.9. Each was measured three times, one after the other, and each number is the median of its three.
+
+| Step | Before: peak | after the step | After: peak | after the step |
+| --- | ---: | ---: | ---: | ---: |
+| idle after starting, empty | 28 MB | 28 MB | 28 MB | 28 MB |
+| Confluence import, 2,000 Pages, 75 MB ZIP | 94 MB | 94 MB | 97 MB | 97 MB |
+| settled, search index caught up | 95 MB | 95 MB | 98 MB | 98 MB |
+| 20 searches | 97 MB | 97 MB | 100 MB | 100 MB |
+| Export of the Area as a ZIP (75 MB), as a download | 97 MB | 97 MB | 100 MB | 100 MB |
+| the same Export in base64 | 287 MB | 104 MB | 296 MB | 103 MB |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,529 MB | 116 MB | 1,544 MB | 120 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 2,985 MB | 171 MB | 2,991 MB | 155 MB |
+| idle after all of it | 171 MB | 171 MB | 155 MB | 155 MB |
+| restarted, search index as it was | 29 MB | 29 MB | 28 MB | 28 MB |
+| restarted, search index rebuilt, 2,000 Pages | 41 MB | 36 MB | 42 MB | 36 MB |
+
+No step needs a fifth more, nor more than about 3 % at any step but the memory kept after the PDF Exports. That one varies from run to run with either version: 140 to 173 MB idle after all of it for 0.8.0 and 152 to 187 MB for 0.9.0, what the allocator and Typst's caches keep of the 3 GB peak. Nothing 0.9 changed runs on these steps except the list of common passwords, which is read only when a password is set. Next to the 0.8.0 run above, everything right after starting is 2 to 3 MB higher; measured on the same machine, 0.8.0 is as high, so that came with the machine, an x86_64 build and a newer glibc where the run before was on aarch64.

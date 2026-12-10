@@ -20,4 +20,4 @@ Under a Page, **Linked from** lists the Pages that link to it, so you can follow
 
 Any Page can be a Template. Choose **Make a Template of this Area** from its menu. Whenever someone creates a Page there, the dialog asks what to start from: an empty Page or one of the Templates. The new Page gets a copy of the Template's content, pictures, files and Tags.
 
-A Template can hold **placeholders**, from the toolbar's **Placeholder** button: today's date, or the name of whoever creates the Page, filled in when the Page is made. An Admin of an Area chooses the Template new Pages start from under **More › Template for new Pages…**.
+A Template can hold **placeholders**, from the toolbar's **Placeholder** button: today's date, or the name of whoever creates the Page, filled in when the Page is made. An Admin of an Area chooses the Template new Pages start from in **Area settings**, under **Template for new Pages**: from the Area's **More** menu or the command palette.
