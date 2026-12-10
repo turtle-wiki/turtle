@@ -42,6 +42,7 @@ pub mod profiles;
 pub mod public;
 pub mod quick_notes;
 pub mod recent;
+pub mod replace;
 pub mod search;
 mod search_terms;
 pub mod share_links;
@@ -786,6 +787,7 @@ pub fn catalogue() -> Catalogue {
     versions::register(&mut catalogue);
     moves::register(&mut catalogue);
     content::register(&mut catalogue);
+    replace::register(&mut catalogue);
     export::register(&mut catalogue);
     import::register(&mut catalogue);
     pdf_export::register(&mut catalogue);
