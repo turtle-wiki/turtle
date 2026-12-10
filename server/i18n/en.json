@@ -1,5 +1,6 @@
 {
   "error.1_section_headed_leave_out_occurrence": "1 Section is headed “{heading}”. Leave out the occurrence, or give 1.",
+  "error.access_token_needs_secret_key": "Turtle can keep an access token only once whoever runs it sets TURTLE_SECRET_KEY. Ask them to set it.",
   "error.access_token_without_spaces": "Enter the access token as the host shows it, without spaces.",
   "error.active_their_personal_area_theirs_alone": "{name} is active, and their Personal Area is theirs alone. It can be handed over once they are deactivated.",
   "error.address_starts_https": "Enter an address that starts with https://.",

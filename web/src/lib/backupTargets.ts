@@ -16,6 +16,7 @@ const OUTCOME_MESSAGES: Record<BackupOutcome, MessageKey> = {
   unreachable: 'backup_screen.outcome_unreachable',
   no_git: 'backup_screen.outcome_no_git',
   set_by_no_admin: 'backup_screen.outcome_set_by_no_admin',
+  token_unreadable: 'backup_screen.outcome_token_unreadable',
   failed: 'backup_screen.outcome_failed',
 }
 

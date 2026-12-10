@@ -14,6 +14,8 @@ This text is for the documentation's **Backup** Page, as its section "Backup to 
 
 ## Set it up
 
+Whoever runs Turtle sets `TURTLE_SECRET_KEY` first, the key Turtle seals the access token with ([settings](settings.md)). Without it the settings page says so, and Turtle backs up only to repositories that need no token.
+
 1. **Make a private repository** at your Git host, for example `wiki-backup` on GitHub, GitLab, Gitea or Forgejo. It may be empty.
 2. **Make an access token that may write to that repository and nothing else:**
    - GitHub: a fine-grained personal access token for that one repository, with *Contents: Read and write*.
@@ -49,6 +51,7 @@ A backup writes one commit and pushes it, never by force. If anything goes wrong
 - *The branch changed while Turtle wrote to it*: something else pushed to the branch. Turtle starts from the branch as it is next time.
 - *Turtle could not reach the repository's host*: check the address. A self-hosted Turtle needs to be allowed to connect to the Git host over HTTPS.
 - *Turtle's server has no git program*: the container image has it; if you run the binary, install Git on the server.
+- *Turtle cannot open the access token*: `TURTLE_SECRET_KEY` is not set, or is not the key the token was saved with. Enter the token again.
 
 ## Bring an Area back
 
@@ -62,7 +65,7 @@ To take a copy from an older backup, check out that commit first: `git checkout 
 - Turtle connects to the Git host over HTTPS, so it needs to reach it. `HTTPS_PROXY` and `SSL_CERT_FILE` in Turtle's environment are passed on to Git.
 - Only `https://` addresses are taken. To try it out with a repository on the server's own disk, set `TURTLE_BACKUP_LOCAL_REPOSITORIES=true` and enter an absolute path such as `/backups/wiki.git` ([settings](settings.md)).
 - While a backup runs, Turtle writes the Export into `backup-work/` in the data directory and removes it afterwards, so the data directory needs room for one copy of all Areas.
-- The access token is kept in the database ([ADR-0021](adr/0021-a-backup-targets-access-token-is-kept-in-the-database-and-never-given-back.md)), so a `turtle backup` holds it too. That is why it should be a token that may write to the backup repository only.
+- The access token is kept in the database, sealed with `TURTLE_SECRET_KEY` ([ADR-0021](adr/0021-a-backup-targets-access-token-is-sealed-with-a-key-from-the-environment.md)). Keep the key apart from the data directory: a database or `turtle backup` without it does not give the token away. If the key is lost or changed, Turtle says so at start, backups stop with *Turtle cannot open the access token*, and a Workspace Admin enters the token again. Generate it with `openssl rand -base64 32`; Turtle refuses to start with a value that is no such key.
 
 ## Not yet
 

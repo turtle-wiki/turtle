@@ -23,6 +23,7 @@ mod public_turtle;
 mod public_url;
 mod release;
 mod search;
+mod secret_key;
 mod settings;
 mod share_reader;
 mod store;
@@ -179,6 +180,10 @@ async fn run() -> anyhow::Result<()> {
         Some(other) => anyhow::bail!("TURTLE_BACKUP_LOCAL_REPOSITORIES must be true or false, not {other:?}"),
     };
 
+    // Seals what people give Turtle to keep secret, such as a Backup
+    // Target's access token (ADR-0021).
+    let secret_key = secret_key::from_setting(std::env::var(secret_key::SETTING).ok().as_deref())?;
+
     // Opening the core brings the schema up to date.
     let db_path = store::database_in(&data_dir)?;
     let mut core = ops::Core::open(&db_path)?;
@@ -192,6 +197,7 @@ async fn run() -> anyhow::Result<()> {
     core.set_demo(demo);
     core.set_public(public);
     core.set_local_repositories(local_repositories);
+    core.set_secret_key(secret_key);
     match ops::identity_provider::password_sign_in_notice(&core) {
         Ok(Some(notice)) => eprintln!("{notice}"),
         Ok(None) => {}
@@ -201,6 +207,11 @@ async fn run() -> anyhow::Result<()> {
         Ok(Some(notice)) => eprintln!("{notice}"),
         Ok(None) => {}
         Err(error) => anyhow::bail!("cannot read how people sign in: {}", error.message()),
+    }
+    match ops::backup_targets::secret_key_notice(&core) {
+        Ok(Some(notice)) => eprintln!("{notice}"),
+        Ok(None) => {}
+        Err(error) => anyhow::bail!("cannot read the Backup Targets: {}", error.message()),
     }
     if public {
         match ops::areas::public_announcement(&core) {

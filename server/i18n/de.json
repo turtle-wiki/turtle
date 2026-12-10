@@ -1,5 +1,6 @@
 {
   "error.1_section_headed_leave_out_occurrence": "1 Abschnitt hat die Überschrift „{heading}“. Die Nummer weglassen oder 1 angeben.",
+  "error.access_token_needs_secret_key": "Turtle kann ein Zugriffstoken erst behalten, wenn, wer Turtle betreibt, TURTLE_SECRET_KEY setzt. Darum bitten.",
   "error.access_token_without_spaces": "Das Zugriffstoken so eingeben, wie der Host es zeigt, ohne Leerzeichen.",
   "error.active_their_personal_area_theirs_alone": "{name} ist aktiv, und der Persönliche Bereich gehört allein dieser Person. Er kann übergeben werden, sobald sie deaktiviert ist.",
   "error.address_starts_https": "Eine Adresse eingeben, die mit https:// beginnt.",

@@ -198,7 +198,7 @@ fn table() -> Vec<Row> {
         ("list_backup_targets", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         (
             "set_git_backup_target",
-            |_| json!({"address": "https://github.com/team/wiki-backup.git", "access_token": "token"}),
+            |_| json!({"address": "https://github.com/team/wiki-backup.git"}),
             [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
         ),
         // No Backup Target is set up, so a Workspace Admin finds none.

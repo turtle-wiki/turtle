@@ -129,6 +129,9 @@ pub struct Core {
     /// Whether a Backup Target may be a repository on Turtle's own disk,
     /// for trying it out and for tests (`TURTLE_BACKUP_LOCAL_REPOSITORIES`).
     local_repositories: bool,
+    /// What seals the secrets people give Turtle, such as a Backup Target's
+    /// access token, when `TURTLE_SECRET_KEY` is set (ADR-0021).
+    secret_key: Option<crate::secret_key::SecretKey>,
     /// The core itself, once it is shared, for work that goes on after an
     /// operation has answered.
     me: OnceLock<Weak<Core>>,
@@ -196,6 +199,7 @@ impl Core {
             backup_work_dir: db_path.with_file_name("backup-work"),
             backup_running: Mutex::new(()),
             local_repositories: false,
+            secret_key: None,
             me: OnceLock::new(),
             clock,
             access: tokio::sync::watch::Sender::new(0),
@@ -274,6 +278,11 @@ impl Core {
     /// Lets a Backup Target be a repository on Turtle's own disk, or not.
     pub fn set_local_repositories(&mut self, allowed: bool) {
         self.local_repositories = allowed;
+    }
+
+    /// Sets the key secrets are sealed with, or none.
+    pub fn set_secret_key(&mut self, key: Option<crate::secret_key::SecretKey>) {
+        self.secret_key = key;
     }
 
     /// Makes this a Public Turtle, or not.

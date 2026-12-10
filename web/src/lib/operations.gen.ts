@@ -106,7 +106,7 @@ their titles, at most 500. */
   pages: Backlink[]
 }
 
-export type BackupOutcome = "pushed" | "unchanged" | "access_refused" | "not_found" | "branch_moved" | "unreachable" | "no_git" | "set_by_no_admin" | "failed"
+export type BackupOutcome = "pushed" | "unchanged" | "access_refused" | "not_found" | "branch_moved" | "unreachable" | "no_git" | "set_by_no_admin" | "token_unreadable" | "failed"
 
 export type BackupRun = {
   /** When it ran, in seconds since the Unix epoch. */
@@ -137,6 +137,9 @@ export type BackupTarget = {
 }
 
 export type BackupTargets = {
+  /** Whether an access token can be saved: whoever runs Turtle has set
+`TURTLE_SECRET_KEY`, which seals it (ADR-0021). */
+  can_keep_access_token: boolean
   targets: BackupTarget[]
 }
 
@@ -1622,7 +1625,8 @@ included. Absent for content that is in no Page yet. */
       /** An access token that may write to the repository, such as a GitHub
 fine-grained token or a GitLab project access token. If absent, the
 one set before is kept while the address stays the same; a new
-address never gets the old token. */
+address never gets the old token. Turtle keeps it sealed with
+`TURTLE_SECRET_KEY`, and refuses one while that is not set. */
       access_token?: string | null
       /** The repository's address, starting `https://`, such as
 `https://github.com/team/wiki-backup.git`. A user name the host wants

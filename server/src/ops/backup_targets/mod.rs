@@ -49,6 +49,9 @@ pub(super) fn register(catalogue: &mut Catalogue) {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct BackupTargets {
     pub targets: Vec<BackupTarget>,
+    /// Whether an access token can be saved: whoever runs Turtle has set
+    /// `TURTLE_SECRET_KEY`, which seals it (ADR-0021).
+    pub can_keep_access_token: bool,
 }
 
 /// A place Turtle writes the Workspace's content to by itself.
@@ -104,6 +107,9 @@ pub enum BackupOutcome {
     /// Whoever set the target up is no longer an active Workspace Admin;
     /// a Workspace Admin has to set it up again.
     SetByNoAdmin,
+    /// The access token cannot be opened: `TURTLE_SECRET_KEY` is not set,
+    /// or is not the key it was saved with. It has to be entered again.
+    TokenUnreadable,
     /// Something else went wrong; Turtle's log says what.
     Failed,
 }
@@ -119,6 +125,7 @@ impl BackupOutcome {
             BackupOutcome::Unreachable => "unreachable",
             BackupOutcome::NoGit => "no_git",
             BackupOutcome::SetByNoAdmin => "set_by_no_admin",
+            BackupOutcome::TokenUnreadable => "token_unreadable",
             BackupOutcome::Failed => "failed",
         }
     }
@@ -133,6 +140,7 @@ impl BackupOutcome {
             BackupOutcome::Unreachable,
             BackupOutcome::NoGit,
             BackupOutcome::SetByNoAdmin,
+            BackupOutcome::TokenUnreadable,
         ]
         .into_iter()
         .find(|outcome| outcome.stored() == stored)
@@ -165,7 +173,8 @@ pub struct GitBackupTarget {
     /// An access token that may write to the repository, such as a GitHub
     /// fine-grained token or a GitLab project access token. If absent, the
     /// one set before is kept while the address stays the same; a new
-    /// address never gets the old token.
+    /// address never gets the old token. Turtle keeps it sealed with
+    /// `TURTLE_SECRET_KEY`, and refuses one while that is not set.
     #[serde(default)]
     pub access_token: Option<String>,
 }
@@ -181,7 +190,7 @@ fn require_workspace_admin(principal: &Principal) -> Result<(), OpError> {
 
 pub fn list_backup_targets(core: &Core, principal: &Principal, _: Nothing) -> OpResult<BackupTargets> {
     require_workspace_admin(principal)?;
-    Ok(BackupTargets { targets: all(&core.db())? }.into())
+    Ok(BackupTargets { targets: all(&core.db())?, can_keep_access_token: core.secret_key.is_some() }.into())
 }
 
 pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBackupTarget) -> OpResult<BackupTarget> {
@@ -194,31 +203,33 @@ pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBacku
         Some(token) if token.chars().any(char::is_whitespace) => {
             return Err(OpError::InvalidInput("Enter the access token as the host shows it, without spaces.".into()))
         }
+        Some(token) if !token.is_empty() && core.secret_key.is_none() => {
+            return Err(OpError::InvalidInput(
+                "Turtle can keep an access token only once whoever runs it sets TURTLE_SECRET_KEY. Ask them to set it.".into(),
+            ))
+        }
         given => given.map(str::to_string),
     };
     let db = core.db();
     let existing: Option<(String, String, String)> = db
-        .query_row("SELECT id, address, access_token FROM backup_targets", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .query_row("SELECT id, address, sealed_access_token FROM backup_targets", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
         .optional()?;
-    let now = core.now();
-    let id = match existing {
-        Some((id, old_address, old_token)) => {
-            let access_token = access_token.unwrap_or(if old_address == address { old_token } else { String::new() });
-            db.execute(
-                "UPDATE backup_targets SET address = ?2, branch = ?3, access_token = ?4, set_by = ?5, set_at = ?6 WHERE id = ?1",
-                rusqlite::params![id, address, branch, access_token, set_by, now],
-            )?;
-            id
-        }
-        None => {
-            let id = super::accounts::random_hex(16)?;
-            db.execute(
-                "INSERT INTO backup_targets (id, kind, address, branch, access_token, set_by, set_at) VALUES (?1, 'git', ?2, ?3, ?4, ?5, ?6)",
-                rusqlite::params![id, address, branch, access_token.unwrap_or_default(), set_by, now],
-            )?;
-            id
-        }
+    let (id, kept) = match existing {
+        // A new address never gets the old token.
+        Some((id, old_address, old_sealed)) => (id, if old_address == address { old_sealed } else { String::new() }),
+        None => (super::accounts::random_hex(16)?, String::new()),
     };
+    let sealed = match (access_token, &core.secret_key) {
+        (None, _) => kept,
+        (Some(token), _) if token.is_empty() => String::new(),
+        (Some(token), Some(key)) => key.seal(&token, &id)?,
+        (Some(_), None) => unreachable!("a token without a key is refused above"),
+    };
+    db.execute(
+        "INSERT INTO backup_targets (id, kind, address, branch, sealed_access_token, set_by, set_at) VALUES (?1, 'git', ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (id) DO UPDATE SET address = ?2, branch = ?3, sealed_access_token = ?4, set_by = ?5, set_at = ?6",
+        rusqlite::params![id, address, branch, sealed, set_by, core.now()],
+    )?;
     Ok(one(&db, &id)?.into())
 }
 
@@ -258,6 +269,18 @@ pub fn run_due(core: &Core) -> Result<(), OpError> {
     Ok(())
 }
 
+/// What Turtle tells its operator as it starts when a Backup Target keeps
+/// an access token and `TURTLE_SECRET_KEY` is not set, so nothing can open it.
+pub fn secret_key_notice(core: &Core) -> Result<Option<String>, OpError> {
+    if core.secret_key.is_some() {
+        return Ok(None);
+    }
+    let sealed: bool = core.db().query_row("SELECT EXISTS (SELECT 1 FROM backup_targets WHERE sealed_access_token != '')", [], |row| row.get(0))?;
+    Ok(sealed.then(|| {
+        "A Backup Target keeps an access token, and TURTLE_SECRET_KEY is not set, so Turtle cannot open it and backs up nothing there. Set TURTLE_SECRET_KEY to the key the token was saved with, or have a Workspace Admin enter the token again once it is set.".to_string()
+    }))
+}
+
 /// Removes what a run left behind when Turtle stopped during it.
 pub fn remove_left_behind(directory: &Path) {
     if let Err(error) = std::fs::remove_dir_all(directory) {
@@ -270,16 +293,22 @@ pub fn remove_left_behind(directory: &Path) {
 /// Runs a target, which the caller holds `backup_running` for, and keeps
 /// how it went.
 fn run(core: &Core, id: &str) -> Result<(), OpError> {
-    let (address, branch, access_token, set_by): (String, String, String, String) = core.db().query_row(
-        "SELECT address, branch, access_token, set_by FROM backup_targets WHERE id = ?1",
+    let (address, branch, sealed, set_by): (String, String, String, String) = core.db().query_row(
+        "SELECT address, branch, sealed_access_token, set_by FROM backup_targets WHERE id = ?1",
         [id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;
     // Bound first, so the database is not held while the run writes.
     let reading_as = reader(&core.db(), &set_by)?;
-    let (outcome, commit) = match reading_as {
-        None => (BackupOutcome::SetByNoAdmin, None),
-        Some(principal) => {
+    let access_token = match (sealed.is_empty(), &core.secret_key) {
+        (true, _) => Some(String::new()),
+        (false, Some(key)) => key.open(&sealed, id),
+        (false, None) => None,
+    };
+    let (outcome, commit) = match (reading_as, access_token) {
+        (None, _) => (BackupOutcome::SetByNoAdmin, None),
+        (_, None) => (BackupOutcome::TokenUnreadable, None),
+        (Some(principal), Some(access_token)) => {
             let remote = git::Remote { address: &address, access_token: &access_token, local: core.local_repositories };
             let written = write(core, &principal, remote, &branch);
             remove_left_behind(&core.backup_work_dir);
@@ -387,7 +416,7 @@ fn one(db: &Connection, id: &str) -> Result<BackupTarget, OpError> {
     db.query_row(&format!("{SELECT} WHERE backup_targets.id = ?1"), [id], target_of).optional()?.ok_or_else(no_such_target)
 }
 
-const SELECT: &str = "SELECT backup_targets.id, kind, address, branch, access_token != '', members.name, set_at,
+const SELECT: &str = "SELECT backup_targets.id, kind, address, branch, sealed_access_token != '', members.name, set_at,
                              last_run_at, last_outcome, last_commit
                       FROM backup_targets JOIN members ON members.id = backup_targets.set_by";
 

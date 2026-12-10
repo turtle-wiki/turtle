@@ -13,6 +13,7 @@
   import { exactTime, nowInSeconds, relativeTime } from '../lib/time'
 
   let target = $state.raw<BackupTarget | null>(null)
+  let canKeepToken = $state(false)
   let loaded = $state(false)
   let loadFailed = $state(false)
   let address = $state('')
@@ -26,6 +27,7 @@
   call('list_backup_targets', {})
     .then(found => {
       show(found.targets[0] ?? null)
+      canKeepToken = found.can_keep_access_token
       loaded = true
     })
     .catch(() => (loadFailed = true))
@@ -131,8 +133,12 @@
       </label>
       <label class="stack">
         <strong>{t('backup_screen.token_label')}</strong>
-        <input class="input" type="password" autocomplete="off" bind:value={token} />
-        <small class="hint">{target?.has_access_token ? t('backup_screen.token_set_hint') : t('backup_screen.token_hint')}</small>
+        <input class="input" type="password" autocomplete="off" disabled={!canKeepToken} bind:value={token} />
+        {#if !canKeepToken}
+          <small class="hint">{t('backup_screen.token_needs_secret_key')}</small>
+        {:else}
+          <small class="hint">{target?.has_access_token ? t('backup_screen.token_set_hint') : t('backup_screen.token_hint')}</small>
+        {/if}
       </label>
       {#if target}
         <small class="hint">{t('backup_screen.set_by', { name: target.set_by })}</small>

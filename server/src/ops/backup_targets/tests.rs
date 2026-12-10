@@ -54,11 +54,12 @@ fn git(directory: &std::path::Path, arguments: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-/// A Turtle that may write to repositories on its own disk, with a
-/// Workspace Admin.
+/// A Turtle that may write to repositories on its own disk and keeps
+/// access tokens, with a Workspace Admin.
 fn turtle() -> (TestCore, Principal) {
     let mut core = fresh();
     core.core.set_local_repositories(true);
+    core.core.set_secret_key(Some(crate::secret_key::tests::key(1)));
     let admin = member(&core, "Ada", true);
     (core, admin)
 }
@@ -244,8 +245,61 @@ fn the_access_token_is_kept_but_never_given_back() {
     assert_eq!(changed.id, set.id, "there is one Git target, changed in place");
     let moved = set_git_backup_target(&core, &admin, GitBackupTarget { address: "https://gitlab.com/team/wiki.git".into(), branch: None, access_token: None }).unwrap().output;
     assert!(!moved.has_access_token);
-    let stored: String = core.db().query_row("SELECT access_token FROM backup_targets", [], |row| row.get(0)).unwrap();
+    let stored: String = core.db().query_row("SELECT sealed_access_token FROM backup_targets", [], |row| row.get(0)).unwrap();
     assert_eq!(stored, "");
+}
+
+#[test]
+fn the_access_token_is_kept_sealed_with_the_secret_key() {
+    let (core, admin) = turtle();
+    let input = GitBackupTarget { address: "https://github.com/team/wiki.git".into(), branch: None, access_token: Some("ghp_secret".into()) };
+    let target = set_git_backup_target(&core, &admin, input).unwrap().output;
+    let stored: String = core.db().query_row("SELECT sealed_access_token FROM backup_targets", [], |row| row.get(0)).unwrap();
+    assert!(!stored.contains("ghp_secret"), "{stored}");
+    assert_eq!(crate::secret_key::tests::key(1).open(&stored, &target.id).as_deref(), Some("ghp_secret"));
+}
+
+#[test]
+fn without_a_secret_key_no_access_token_is_kept_but_a_target_without_one_is() {
+    let mut core = fresh();
+    core.core.set_local_repositories(true);
+    let admin = member(&core, "Ada", true);
+    assert!(!list_backup_targets(&core, &admin, Nothing {}).unwrap().output.can_keep_access_token);
+    let with_token = GitBackupTarget { address: "https://github.com/team/wiki.git".into(), branch: None, access_token: Some("ghp_secret".into()) };
+    match set_git_backup_target(&core, &admin, with_token) {
+        Err(OpError::InvalidInput(message)) => {
+            assert_eq!(message, "Turtle can keep an access token only once whoever runs it sets TURTLE_SECRET_KEY. Ask them to set it.")
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(list_backup_targets(&core, &admin, Nothing {}).unwrap().output.targets.is_empty());
+    area(&core, &admin, "Handbook");
+    let repository = Repository::new();
+    let target = target(&core, &admin, &repository);
+    assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::Pushed);
+}
+
+#[test]
+fn a_token_saved_with_a_key_since_lost_or_changed_stops_the_run_until_it_is_entered_again() {
+    let (mut core, admin) = turtle();
+    area(&core, &admin, "Handbook");
+    let repository = Repository::new();
+    let input = GitBackupTarget { address: repository.address(), branch: None, access_token: Some("local-token".into()) };
+    let target = set_git_backup_target(&core, &admin, input).unwrap().output;
+    assert_eq!(secret_key_notice(&core).unwrap(), None);
+
+    core.core.set_secret_key(Some(crate::secret_key::tests::key(2)));
+    assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::TokenUnreadable);
+    core.core.set_secret_key(None);
+    assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::TokenUnreadable);
+    assert!(secret_key_notice(&core).unwrap().unwrap().contains("TURTLE_SECRET_KEY is not set"));
+    assert_eq!(repository.head("main"), None);
+
+    // Entered again under the key there is now, the token opens.
+    core.core.set_secret_key(Some(crate::secret_key::tests::key(2)));
+    let again = GitBackupTarget { address: repository.address(), branch: None, access_token: Some("local-token".into()) };
+    set_git_backup_target(&core, &admin, again).unwrap();
+    assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::Pushed);
 }
 
 #[test]
@@ -301,6 +355,7 @@ fn outcomes_are_stored_and_read_back_as_they_were() {
         BackupOutcome::Unreachable,
         BackupOutcome::NoGit,
         BackupOutcome::SetByNoAdmin,
+        BackupOutcome::TokenUnreadable,
         BackupOutcome::Failed,
     ] {
         assert_eq!(BackupOutcome::from_stored(outcome.stored()), outcome);
