@@ -33,6 +33,7 @@
   import Editor from './Editor.svelte'
   import FindBar from './FindBar.svelte'
   import MarkdownView from './MarkdownView.svelte'
+  import PageTitle from './PageTitle.svelte'
   import PassageComment from './PassageComment.svelte'
   import People from './People.svelte'
   import Tags from './Tags.svelte'
@@ -44,6 +45,7 @@
     ondisconnect,
     onagent,
     ontemplate,
+    onrename,
   }: {
     /** A Page that has been found and may be read. It is opened once and stays open while this lives. */
     page: Page
@@ -53,6 +55,8 @@
     onagent: () => void
     /** Called with what the Page is a Template for, null for none, whenever Turtle says so. */
     ontemplate: (template: TemplateFor | null) => void
+    /** Called with the new title once the Page is renamed from its title. */
+    onrename: (title: string) => void
   } = $props()
   const id = untrack(() => page.id)
   const editable = $derived(page.role !== 'read')
@@ -326,7 +330,7 @@
   <div class="columns">
     <div class="body">
       <div class="head">
-        <h1 class="title">{page.title}</h1>
+        <PageTitle {page} editable={editable && !session.reader} {onrename} />
         <p class="meta">
           {#if edited}
             <span class="edited">
@@ -510,15 +514,6 @@
     position: relative;
   }
 
-  .title {
-    margin: 0;
-    font-size: var(--text-h1);
-    font-weight: var(--weight-strong);
-    line-height: var(--leading-tight);
-    letter-spacing: var(--tracking-display);
-    overflow-wrap: anywhere;
-  }
-
   .meta {
     display: flex;
     flex-wrap: wrap;
@@ -580,10 +575,6 @@
 
     .columns {
       padding: var(--space-6) var(--space-4) 0;
-    }
-
-    .title {
-      font-size: var(--text-h2);
     }
   }
 </style>

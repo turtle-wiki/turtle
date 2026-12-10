@@ -111,6 +111,11 @@
     })
   })
 
+  /** The Page was renamed from its title: the screen shows the new one, and the address follows. */
+  function renamed(title: string) {
+    if (page) page = { ...page, title }
+  }
+
   /**
    * Turtle says what the open Page is a Template for, when it is opened and
    * whenever someone marks or unmarks it. The Page shows it at once, and the
@@ -172,7 +177,7 @@
 {:else if loadFailed}
   <main class="message">{t('page_screen.not_loaded')}</main>
 {:else if page}
-  <PageView {page} ondisconnect={checkAccess} onagent={refresh} ontemplate={templateChanged} />
+  <PageView {page} ondisconnect={checkAccess} onagent={refresh} ontemplate={templateChanged} onrename={renamed} />
 {/if}
 
 <style>
