@@ -129,13 +129,13 @@ async fn page_titled(State(published): State<Published>, Path((id, title)): Path
         return markdown_file(&published, id, headers).await;
     }
     if !public::indexed(&published.core) {
-        return web_app::shell(published.files);
+        return web_app::shell(published.files, &headers);
     }
     let core = published.core.clone();
     match tokio::task::spawn_blocking(move || public::page(&core, &id)).await {
         Ok(Ok(page)) => written(&published, &headers, &page_html(&page)),
         // A Page anyone may not read gets the web app as it is, which says so.
-        _ => web_app::shell(published.files),
+        _ => web_app::shell(published.files, &headers),
     }
 }
 
@@ -173,12 +173,12 @@ async fn area(State(published): State<Published>, Path(id): Path<String>, header
 
 async fn area_titled(State(published): State<Published>, Path((id, _)): Path<(String, String)>, headers: HeaderMap) -> Response {
     if !public::indexed(&published.core) {
-        return web_app::shell(published.files);
+        return web_app::shell(published.files, &headers);
     }
     let core = published.core.clone();
     match tokio::task::spawn_blocking(move || public::area(&core, &id)).await {
         Ok(Ok(area)) => written(&published, &headers, &area_html(&area)),
-        _ => web_app::shell(published.files),
+        _ => web_app::shell(published.files, &headers),
     }
 }
 
