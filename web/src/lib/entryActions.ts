@@ -14,7 +14,7 @@ import { duplicateTitle } from './entryMenu'
 import { call } from './ops'
 import { createEntry, findEntry, renameEntry } from './tree'
 import { moveToTrash } from './trash'
-import { collapsed } from './ui.svelte'
+import { folding } from './ui.svelte'
 
 async function showTree(areaId: string, failed: string) {
   try {
@@ -33,7 +33,7 @@ async function showTree(areaId: string, failed: string) {
 export async function createAndShow(kind: Kind, area: Pick<Area, 'id'>, parent: Pick<Entry, 'id'> | undefined, title: string, templateId?: string) {
   const created = await createEntry(kind, { area_id: area.id, parent_id: parent?.id, title, template_id: templateId })
   // The new Entry is shown where it went.
-  if (parent) collapsed.delete(parent.id)
+  if (parent) folding.unfold(area.id, [parent.id])
   await showTree(area.id, t('common.tree_not_reloaded'))
   if (created.kind === 'page') router.navigate(pageAddress(created.id, created.title))
 }

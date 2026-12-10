@@ -25,7 +25,7 @@
   import { mayShare } from '../lib/shareLinks'
   import { reportFailure } from '../lib/toasts'
   import { UNDO_DURATION } from '../lib/trash'
-  import { ui } from '../lib/ui.svelte'
+  import { openAreas } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   // The screen is created anew for every Area, so the ID never changes underneath it.
@@ -42,7 +42,7 @@
   const shares = $derived(area !== null && mayShare(area, !!session.demo))
 
   // The sidebar shows the tree of the Area whose settings these are.
-  ui.openArea = id
+  openAreas.open(id)
 
   async function load() {
     try {
