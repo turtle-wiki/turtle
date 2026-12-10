@@ -51,16 +51,34 @@ git worktree add --quiet --detach "$work" origin/main
 # A field of a pull request, read with gh's own jq.
 field() { gh api "repos/$REPO/pulls/$1" --jq "$2"; }
 
-# Waits until every check on a commit has finished, and fails unless all passed.
+# The checks a merge waits for: main requires `check`, and `sign-off` is the
+# Developer Certificate of Origin. Any other check that fails (such as
+# `deny`, which fails on main itself while a dependency is yanked) is only
+# reported.
+REQUIRED_CHECKS="check sign-off"
+
+# Waits until the required checks on a commit have finished, and fails unless they passed.
 wait_for_checks() {
-  local sha=$1 waited=0 state
+  local sha=$1 waited=0 state name
   while :; do
-    # "<checks> <still running> <names that did not pass>"
-    state=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq \
-      '"\(.total_count) \([.check_runs[] | select(.status != "completed")] | length) \([.check_runs[] | select(.status == "completed" and (.conclusion | IN("success","skipped","neutral") | not)) | .name] | join(","))"')
-    set -- $state
-    if [ "$1" -gt 0 ] && [ "$2" -eq 0 ]; then
-      [ -z "${3:-}" ] || die "checks failed on $sha: $3"
+    # "<name>=<status>/<conclusion>" for every check run
+    state=$(gh api "repos/$REPO/commits/$sha/check-runs?per_page=100" --jq '[.check_runs[] | "\(.name)=\(.status)/\(.conclusion)"] | join(" ")')
+    local finished=1 failed=""
+    for name in $REQUIRED_CHECKS; do
+      case " $state " in
+        *" $name=completed/success "*|*" $name=completed/skipped "*|*" $name=completed/neutral "*) ;;
+        *" $name=completed/"*) failed="$failed $name" ;;
+        *) finished="" ;;
+      esac
+    done
+    [ -z "$failed" ] || die "checks failed on $sha:$failed"
+    if [ -n "$finished" ]; then
+      for name in $state; do
+        case "$name" in
+          check=*|sign-off=*|*=completed/success|*=completed/skipped|*=completed/neutral) ;;
+          *=completed/*) printf ' (%s did not pass; it does not hold up the merge)' "${name%%=*}" ;;
+        esac
+      done
       return 0
     fi
     [ "$waited" -lt 3600 ] || die "checks on $sha did not finish within an hour"
@@ -120,7 +138,14 @@ for entry in "${ORDER[@]}"; do
     fi
   fi
 
-  sha=$(field "$pr" .head.sha)
+  # The commit to merge is the branch as pushed; GitHub takes a moment to show it on the pull request.
+  git fetch --quiet origin "$branch"
+  sha=$(git rev-parse "origin/$branch")
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [ "$(field "$pr" .head.sha)" = "$sha" ] && break
+    sleep 5
+  done
+  [ "$(field "$pr" .head.sha)" = "$sha" ] || die "#$pr does not show the pushed commit ${sha:0:7} yet; run again in a minute"
   printf 'waiting for the checks on %s ' "${sha:0:7}"
   sleep 15
   wait_for_checks "$sha"
