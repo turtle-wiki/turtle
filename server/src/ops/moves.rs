@@ -212,10 +212,16 @@ fn place_of(db: &Connection, id: &str) -> Result<Place, OpError> {
 }
 
 /// Puts a new Entry directly after `sibling`, beneath the same parent,
-/// before the next sibling that is not in the Trash.
+/// before the next sibling that is not in the Trash. A `sibling` that is gone
+/// or in the Trash, as it may be by now, is no Page to put anything after.
 pub(super) fn put_after(db: &Connection, id: &str, sibling: &str) -> Result<(), OpError> {
-    let (parent_id, position): (String, f64) =
-        db.query_row("SELECT parent_id, position FROM nodes WHERE id = ?1", [sibling], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let place: Option<(String, f64)> = db
+        .query_row("SELECT parent_id, position FROM nodes WHERE id = ?1", [sibling], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    let (parent_id, position) = match place {
+        Some(place) if !permissions::in_trash(db, sibling)? => place,
+        _ => return Err(OpError::NotFound("There is no such Page.".into())),
+    };
     let before_id: Option<String> = db
         .query_row(
             "SELECT id FROM nodes

@@ -252,6 +252,27 @@ mod tests {
     }
 
     #[test]
+    fn a_page_trashed_or_deleted_while_it_is_duplicated_leaves_no_copy() {
+        // What duplicate_page has checked by then: the Page was readable.
+        let s = setup();
+        let trashed = page(&s, None, "Old", "Steps\n");
+        let deleted = page(&s, None, "Gone", "Steps\n");
+        move_to_trash(&s.core, &s.ada, EntryId { id: trashed.clone() }).unwrap();
+        move_to_trash(&s.core, &s.ada, EntryId { id: deleted.clone() }).unwrap();
+        delete_from_trash(&s.core, &s.ada, EntryId { id: deleted.clone() }).unwrap();
+        let nodes = || s.core.db().query_row("SELECT COUNT(*) FROM nodes", [], |row| row.get::<_, i64>(0)).unwrap();
+        let before = nodes();
+
+        for original in [&trashed, &deleted] {
+            let entry = NewEntry { area_id: s.engineering.clone(), parent_id: None, title: "Copy".into() };
+            let refused = super::super::templates::store_copy(&s.core, &s.ken, entry, original, Vec::new(), Some(original)).unwrap_err();
+            assert_eq!((refused.kind(), refused.message()), ("not_found", "There is no such Page."));
+        }
+
+        assert_eq!(nodes(), before);
+    }
+
+    #[test]
     fn a_page_whose_attachment_is_over_the_limit_is_not_duplicated() {
         let s = setup();
         let original = page(&s, None, "Incident", "Steps");
