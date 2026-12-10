@@ -200,6 +200,25 @@ fn a_run_reads_as_whoever_set_it_up_only_while_they_are_workspace_admin() {
 }
 
 #[test]
+fn setting_up_another_repository_or_reader_starts_afresh() {
+    let (core, admin) = turtle();
+    area(&core, &admin, "Handbook");
+    let repository = Repository::new();
+    let target = target(&core, &admin, &repository);
+    back_up(&core, &admin, &target);
+
+    // Saving it unchanged keeps the last run.
+    let same = set_git_backup_target(&core, &admin, GitBackupTarget { address: repository.address(), branch: None, access_token: None }).unwrap().output;
+    assert!(same.last_run.is_some());
+
+    core.advance(60);
+    let other = Repository::new();
+    let moved = set_git_backup_target(&core, &admin, GitBackupTarget { address: other.address(), branch: None, access_token: None }).unwrap().output;
+    assert!(moved.last_run.is_none(), "{moved:?}");
+    assert_eq!(moved.next_run_at, moved.set_at + RUN_EVERY);
+}
+
+#[test]
 fn a_target_is_run_by_itself_a_day_after_its_last_run() {
     let (core, admin) = turtle();
     area(&core, &admin, "Handbook");

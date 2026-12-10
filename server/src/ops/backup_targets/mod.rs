@@ -211,12 +211,19 @@ pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBacku
         given => given.map(str::to_string),
     };
     let db = core.db();
-    let existing: Option<(String, String, String)> = db
-        .query_row("SELECT id, address, sealed_access_token FROM backup_targets", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+    let existing: Option<(String, String, String, String, String)> = db
+        .query_row("SELECT id, address, branch, sealed_access_token, set_by FROM backup_targets", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))
+        })
         .optional()?;
+    // Another repository, branch, token or reader starts afresh: the last
+    // run, its commit and its failure were somewhere else, or are mended.
+    let afresh = existing.as_ref().is_some_and(|(_, old_address, old_branch, _, old_set_by)| {
+        *old_address != address || *old_branch != branch || access_token.is_some() || *old_set_by != set_by
+    });
     let (id, kept) = match existing {
         // A new address never gets the old token.
-        Some((id, old_address, old_sealed)) => (id, if old_address == address { old_sealed } else { String::new() }),
+        Some((id, old_address, _, old_sealed, _)) => (id, if old_address == address { old_sealed } else { String::new() }),
         None => (super::accounts::random_hex(16)?, String::new()),
     };
     let sealed = match (access_token, &core.secret_key) {
@@ -230,6 +237,9 @@ pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBacku
          ON CONFLICT (id) DO UPDATE SET address = ?2, branch = ?3, sealed_access_token = ?4, set_by = ?5, set_at = ?6",
         rusqlite::params![id, address, branch, sealed, set_by, core.now()],
     )?;
+    if afresh {
+        db.execute("UPDATE backup_targets SET last_run_at = NULL, last_outcome = NULL, last_commit = NULL WHERE id = ?1", [&id])?;
+    }
     Ok(one(&db, &id)?.into())
 }
 
