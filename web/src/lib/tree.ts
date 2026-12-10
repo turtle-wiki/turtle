@@ -42,6 +42,11 @@ export function foldable(entries: Entry[]): string[] {
   return entries.flatMap(entry => (entry.children.length > 0 ? [entry.id, ...foldable(entry.children)] : []))
 }
 
+/** The IDs of every Entry in the tree, at any depth. */
+export function entryIds(entries: Entry[]): string[] {
+  return entries.flatMap(entry => [entry.id, ...entryIds(entry.children)])
+}
+
 /** The IDs of the Entries an Entry sits beneath, from the top of the Area down; none when it is at the top or not in the tree. */
 export function above(entries: Entry[], id: string): string[] {
   for (const entry of entries) {

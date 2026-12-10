@@ -92,9 +92,9 @@ export const folding = {
     if (this.unfolded(areaId).has(id)) this.fold(areaId, [id])
     else this.unfold(areaId, [id])
   },
-  /** Drops what can no longer fold, such as a deleted Entry, so the kept list does not grow without end. */
-  keepOnly(areaId: string, foldable: Iterable<string>) {
-    const still = new Set(foldable)
+  /** Drops what is no longer in the Area, such as a deleted Entry, so the kept list does not grow without end. */
+  keepOnly(areaId: string, present: Iterable<string>) {
+    const still = new Set(present)
     this.fold(areaId, [...this.unfolded(areaId)].filter(id => !still.has(id)))
   },
 }

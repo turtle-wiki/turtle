@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Entry } from './operations.gen'
-import { above, createEntry, findEntry, foldable, visibleRows } from './tree'
+import { above, createEntry, entryIds, findEntry, foldable, visibleRows } from './tree'
 
 const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
 const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', own_grants: false, children })
@@ -33,6 +33,10 @@ test('what is unfolded beneath a folded Entry stays hidden until that is unfolde
 
 test('only Entries with something beneath them can fold', () => {
   expect(foldable(tree)).toEqual(['runbooks', 'deploying'])
+})
+
+test('every Entry of a tree is named, at any depth', () => {
+  expect(entryIds(tree)).toEqual(['runbooks', 'deploying', 'rollback', 'empty', 'glossary'])
 })
 
 test('the Entries above one are named from the top down', () => {
