@@ -76,7 +76,10 @@ fn updated(db: &Connection, period: &Period) -> rusqlite::Result<Vec<String>> {
     pages(
         db,
         "SELECT nodes.id FROM nodes
-         LEFT JOIN (SELECT page_id, MAX(recorded_at) AS at FROM versions GROUP BY page_id) AS newest ON newest.page_id = nodes.id
+         LEFT JOIN (SELECT versions.page_id, versions.recorded_at AS at FROM versions
+                    JOIN (SELECT page_id, MAX(number) AS number FROM versions GROUP BY page_id) AS last
+                      ON last.page_id = versions.page_id AND last.number = versions.number) AS newest
+           ON newest.page_id = nodes.id
          WHERE nodes.kind = 'page'
            AND (?1 IS NULL OR coalesce(newest.at, nodes.created_at) >= ?1)
            AND (?2 IS NULL OR coalesce(newest.at, nodes.created_at) < ?2)",
