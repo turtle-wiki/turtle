@@ -72,6 +72,8 @@
     } else if (event.key === 'Escape') {
       event.preventDefault()
       event.stopPropagation()
+      // A rename already sent cannot be called back, so the old title cannot be given back either.
+      if (saving) return
       void stop(true)
     }
   }
