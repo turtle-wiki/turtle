@@ -43,10 +43,16 @@
   // The next person to sign in here starts from nothing.
   onDestroy(() => navigation.forget())
 
-  // The tree of each open Area is fetched once it is opened.
+  // The tree of each open Area is fetched once it is opened. Only once the list
+  // of Areas confirms it: an Area kept open in this browser that the person can
+  // no longer read, or that someone else signed in here opened, is dropped
+  // quietly rather than failing with a toast.
   $effect(() => {
+    const known = navigation.areas
     const ids = openAreas.ids()
-    untrack(() => ids.forEach(id => void navigation.showTree(id)))
+    if (!known) return
+    const readable = new Set(known.map(area => area.id))
+    untrack(() => ids.filter(id => readable.has(id)).forEach(id => void navigation.showTree(id)))
   })
 
   // An Area the person can no longer read does not stay open.
