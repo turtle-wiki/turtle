@@ -155,6 +155,7 @@
   "error.page_says_quote_times": "Die Seite enthält {quoted} {count}-mal. Den Abschnitt angeben, in dem es steht, oder mehr vom Text darum herum zitieren.",
   "error.password_changed_meanwhile": "Ihr Passwort wurde inzwischen geändert. Melden Sie sich mit dem neuen erneut an.",
   "error.password_not_right_try_again": "Dieses Passwort ist nicht richtig. Erneut versuchen.",
+  "error.password_one_most_common_breached": "Dieses Passwort gehört zu den häufigsten oder aus Datenlecks bekannten. Ein anderes wählen.",
   "error.pdf_style_has_no_logo": "Dieser PDF-Stil hat kein Logo.",
   "error.pdf_style_uses_choose_another_font": "Der PDF-Stil {last} verwendet {family}. Zuerst eine andere Schrift dafür wählen.",
   "error.pdf_styles_use_choose_other_fonts": "Die PDF-Stile {others} und {last} verwenden {family}. Zuerst andere Schriften dafür wählen.",

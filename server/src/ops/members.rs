@@ -953,6 +953,26 @@ mod tests {
     }
 
     #[test]
+    fn a_common_password_is_refused_when_joining_and_when_resetting() {
+        let core = fresh();
+        let admin = member(&core, "Ada", true);
+        let common = "Q1W2E3R4T5Y6";
+        let refusal = "This password is one of the most common or breached ones. Choose another.";
+
+        let invitation = invite_member(&core, &admin, Invite { email: "grace@example.org".into() }).unwrap().output;
+        let joining_with = |password: &str| Joining { password: password.into(), ..joining(&invitation, "Grace") };
+        let refused = accept_invitation(&core, &Principal::Anonymous, None, joining_with(common)).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("invalid_input", refusal));
+        let joined = accept_invitation(&core, &Principal::Anonymous, None, joining_with("a long enough password")).unwrap();
+
+        let link = create_password_reset(&core, &admin, MemberId { id: joined.output.id.clone() }).unwrap().output;
+        let resetting_with = |password: &str| NewPassword { password: password.into(), ..new_password(&link) };
+        let refused = reset_password(&core, &Principal::Anonymous, None, resetting_with(common)).unwrap_err();
+        assert_eq!((refused.kind(), refused.message()), ("invalid_input", refusal));
+        reset_password(&core, &Principal::Anonymous, None, resetting_with("an even better password")).unwrap();
+    }
+
+    #[test]
     fn a_reset_link_works_once_and_not_after_it_expires() {
         let core = fresh();
         let admin = member(&core, "Ada", true);
