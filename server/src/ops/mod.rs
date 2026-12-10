@@ -10,6 +10,7 @@ pub mod agents;
 pub mod attempts;
 pub mod attachments;
 pub mod areas;
+pub mod area_marks;
 pub mod comments;
 mod comment_file;
 pub mod connections;
@@ -769,6 +770,7 @@ pub fn catalogue() -> Catalogue {
     identity_provider::register(&mut catalogue);
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
+    area_marks::register(&mut catalogue);
     grants::register(&mut catalogue);
     groups::register(&mut catalogue);
     guests::register(&mut catalogue);

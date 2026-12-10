@@ -3,6 +3,7 @@
 
 use super::{Archive, Bundle, Imported, Incoming, IncomingAttachment, Problem, Progress, Target};
 use crate::model::{Block, Inline, Marks};
+use crate::ops::area_marks;
 use crate::ops::comment_file::{self, IncomingComments};
 use crate::ops::tree::Kind;
 use crate::ops::{Core, OpError, Principal};
@@ -19,6 +20,8 @@ pub(super) struct ReadZip {
     left_out: Vec<String>,
     /// What to look at on each Page that needs it, by the Page's key.
     on_pages: HashMap<String, OnPage>,
+    /// The Area's mark, as an Export holds it at its top.
+    area_mark: Option<Vec<u8>>,
 }
 
 /// What on a Page does not come across as it should.
@@ -55,11 +58,19 @@ pub(super) fn write(
     import_id: &str,
     progress: Progress,
 ) -> Result<Imported, OpError> {
-    let ReadZip { bundle, left_out, mut on_pages } = read;
+    let ReadZip { bundle, left_out, mut on_pages, area_mark } = read;
     let mut to_check = Vec::new();
     pages_to_check(&bundle.entries, &mut Vec::new(), &mut on_pages, &mut to_check);
     let written = super::write_bundle(core, principal, area_id, parent_id, bundle, import_id, progress)?;
     let mut imported = written.imported;
+    // The mark is the Area's, so it comes along only into the top of one.
+    if let (None, Some(content)) = (parent_id, area_mark) {
+        let told = area_marks::imported(core, principal, area_id, &content).unwrap_or_else(|error| {
+            eprintln!("taking the Area's mark from an import failed: {error:?}");
+            vec!["It could not be read, so the Area's mark was left as it is.".into()]
+        });
+        imported.problems.extend(told.into_iter().map(|message| Problem::new(area_marks::FILE_NAME, message)));
+    }
     let not_across = std::mem::take(&mut imported.problems);
     let pages: Vec<report::Checked> = to_check
         .into_iter()
@@ -125,7 +136,7 @@ pub(super) fn read(mut archive: Archive) -> Result<ReadZip, OpError> {
             }
             let path = file.name().unwrap_or_default().to_string();
             // Read with the Markdown, since a Page's Comments are written with its content.
-            if (path.ends_with(".md") || holds_comments(&path)) && !added_by_a_mac(&path) {
+            if (path.ends_with(".md") || holds_comments(&path) || path == area_marks::FILE_NAME) && !added_by_a_mac(&path) {
                 file.read_to_end(&mut content)?;
             }
             Ok(Some(path))
@@ -155,9 +166,11 @@ pub(super) fn read(mut archive: Archive) -> Result<ReadZip, OpError> {
     collect_keys(&entries, &mut taken);
     let mut comments = BTreeMap::new();
     comments_of(&entries, &files, &unreadable, &mut comments, &mut problems, &mut taken);
+    let area_mark = files.get(area_marks::FILE_NAME).cloned();
+    taken.insert(area_marks::FILE_NAME.into());
     let left_out = files.keys().filter(|path| !taken.contains(*path)).cloned().collect();
     let bundle = Bundle { source: "a ZIP of Markdown files".into(), entries, problems, archive, comments };
-    Ok(ReadZip { bundle, left_out, on_pages })
+    Ok(ReadZip { bundle, left_out, on_pages, area_mark })
 }
 
 /// Adds the key of each Page and Folder, which for one read from a file is

@@ -1,12 +1,13 @@
 <script lang="ts">
   /*
    * Area settings: how an Area is set up, in one place, for its Admins. Its
-   * name, the Template its new Pages start from, who has access, its Share
+   * name and mark, the Template its new Pages start from, who has access, its Share
    * Links, its imports and, set apart at the end, deleting it. A Personal
    * Area has only what applies to it: the Template and the imports.
    */
   import { untrack } from 'svelte'
   import { toast } from 'svelte-sonner'
+  import AreaMarkPicker from '../components/AreaMarkPicker.svelte'
   import AreaShareLinks from '../components/AreaShareLinks.svelte'
   import DefaultTemplate from '../components/DefaultTemplate.svelte'
   import Grants from '../components/Grants.svelte'
@@ -168,7 +169,13 @@
               <span class="grow name">{area.name}</span>
               <button type="button" class="btn" onclick={() => renameDialog?.open(area?.name)}>{t('common.rename')}</button>
             </div>
-            <!-- The Area's icon and colour (#230) are to come here, under its name. -->
+            <AreaMarkPicker
+              {area}
+              onchange={changed => {
+                area = changed
+                void navigation.refreshAreas()
+              }}
+            />
           </section>
         {/if}
 

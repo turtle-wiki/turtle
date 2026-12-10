@@ -21,6 +21,9 @@ export type Anchor = {
 }
 
 export type Area = {
+  /** The colour of its mark, as set_area_mark chose it; null for the one
+Turtle derives from the Area's ID. */
+  color?: AreaColor | null
   /** The ID of the Template a new Page of the Area starts from in the web
 app, unless whoever creates it picks an empty Page or another
 Template; set_default_template chooses it. Null when none is chosen,
@@ -28,6 +31,9 @@ or while the one chosen is not a Template list_templates offers the
 caller here. create_page does not start from it by itself: give it
 there as `template_id`. */
   default_template_id?: string | null
+  /** The icon its mark shows in place of the first letter of its name, as
+set_area_mark chose it; null for the letter. */
+  icon?: AreaIcon | null
   id: string
   name: string
   /** Whether the caller reaches only some Subtrees of the Area, through
@@ -40,6 +46,10 @@ granted, renamed or deleted. Nobody else ever sees it. */
   /** The Role the caller holds on the Area. */
   role: Role
 }
+
+export type AreaColor = "green" | "blue" | "sand" | "red" | "purple" | "teal"
+
+export type AreaIcon = "book-open" | "notebook-pen" | "library" | "file-text" | "archive" | "inbox" | "bookmark" | "newspaper" | "briefcase" | "building-2" | "house" | "store" | "landmark" | "users" | "handshake" | "contact" | "rocket" | "target" | "flag" | "trophy" | "star" | "heart" | "lightbulb" | "sparkles" | "code" | "terminal" | "bug" | "server" | "database" | "cpu" | "wrench" | "settings" | "shield" | "lock" | "key" | "scale" | "chart-column" | "chart-line" | "chart-pie" | "calculator" | "wallet" | "receipt" | "shopping-cart" | "package" | "truck" | "megaphone" | "mail" | "message-circle" | "calendar" | "clock" | "graduation-cap" | "flask-conical" | "stethoscope" | "palette" | "pen-tool" | "camera" | "music" | "globe" | "map" | "compass" | "leaf" | "sun" | "coffee" | "puzzle"
 
 export type AreaList = {
   areas: Area[]
@@ -1577,6 +1587,17 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
+  /** Chooses the mark shown beside an Area's name: an icon from Turtle's palette in place of the first letter of its name, and a colour from Turtle's palette in place of the one Turtle derives from the Area's ID. Null goes back to the first letter, or to the derived colour. Returns the Area. Needs the Admin Role on it. A Personal Area keeps its own mark. */
+  set_area_mark: {
+    input: {
+      area_id: string
+      /** The colour; null or absent for the one Turtle derives from the Area's ID. */
+      color?: AreaColor | null
+      /** The icon in place of the first letter; null or absent for the letter. */
+      icon?: AreaIcon | null
+    }
+    output: Area
+  }
   /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests, Groups and standalone Agents a Grant can be given to. A Group's Grant names the active Members in it. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
@@ -2096,7 +2117,7 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. An Export of a whole Area whose mark an Admin chose holds it in `_area.json` at its top: `format` 1, and the `icon` and `color` chosen. Needs the Read Role. */
   export: {
     input: {
       area_id: string
@@ -2114,7 +2135,7 @@ left out when this is. */
     }
     output: Export
   }
-  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role. */
+  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. An Export's `_area.json` gives the Area the mark it had, where an Admin of the Area imports at its top and no mark is chosen yet; anywhere else it is passed over. Needs the Write Role. */
   import: {
     input: {
       area_id: string
@@ -2624,6 +2645,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   get_area: { browser_only: false, changes: false },
   list_areas: { browser_only: false, changes: false },
   rename_area: { browser_only: false, changes: true },
+  set_area_mark: { browser_only: false, changes: true },
   list_grants: { browser_only: false, changes: false },
   set_grant: { browser_only: false, changes: true },
   remove_grant: { browser_only: false, changes: true },
