@@ -42,17 +42,28 @@ export function resetSidebarWidth() {
   setSidebarWidth(SIDEBAR_DEFAULT)
 }
 
-/** The width a key pressed on the edge leads to, or null for a key the edge leaves alone. */
-export function widthForKey(key: string, width: number): number | null {
+/**
+ * The widest the sidebar is shown in a window this wide: never more than half
+ * of it (`--width-side-max`), so the edge stops where the column does.
+ */
+export function widest(windowWidth: number): number {
+  return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(windowWidth / 2)))
+}
+
+/**
+ * The width a key pressed on the edge leads to, up to `max`, or null for a key
+ * the edge leaves alone.
+ */
+export function widthForKey(key: string, width: number, max = SIDEBAR_MAX): number | null {
   switch (key) {
     case 'ArrowRight':
-      return within(width + STEP)
+      return Math.min(max, within(width + STEP))
     case 'ArrowLeft':
-      return within(width - STEP)
+      return Math.min(max, within(width - STEP))
     case 'Home':
       return SIDEBAR_MIN
     case 'End':
-      return SIDEBAR_MAX
+      return max
     default:
       return null
   }

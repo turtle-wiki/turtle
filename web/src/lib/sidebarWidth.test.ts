@@ -90,3 +90,14 @@ test('the keys of the edge move the width by a step, or to either bound', async 
   expect(widthForKey('End', 300)).toBe(480)
   expect(widthForKey('Enter', 300)).toBeNull()
 })
+
+test('in a window narrower than twice the widest sidebar, the edge stops at half the window', async () => {
+  fakeStorage()
+  const { widest, widthForKey } = await load()
+  expect(widest(1280)).toBe(480)
+  expect(widest(900)).toBe(450)
+  expect(widest(300)).toBe(200)
+  expect(widthForKey('End', 300, 450)).toBe(450)
+  expect(widthForKey('ArrowRight', 440, 450)).toBe(450)
+  expect(widthForKey('ArrowLeft', 450, 450)).toBe(434)
+})

@@ -6,7 +6,12 @@
 -->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
-  import { SIDEBAR_MAX, SIDEBAR_MIN, resetSidebarWidth, setSidebarWidth, sidebar, widthForKey } from '../lib/sidebarWidth.svelte'
+  import { SIDEBAR_MIN, resetSidebarWidth, setSidebarWidth, sidebar, widest, widthForKey } from '../lib/sidebarWidth.svelte'
+
+  let windowWidth = $state(window.innerWidth)
+  /** The widest the column is in this window, and the width it has now. */
+  const max = $derived(widest(windowWidth))
+  const shown = $derived(Math.min(sidebar.width, max))
 
   /** Where the drag started: the pointer's x and the width it started from. */
   let drag = $state<{ x: number; width: number } | null>(null)
@@ -15,11 +20,11 @@
     if (event.button !== 0) return
     event.preventDefault()
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
-    drag = { x: event.clientX, width: sidebar.width }
+    drag = { x: event.clientX, width: shown }
   }
 
   function move(event: PointerEvent) {
-    if (drag) setSidebarWidth(drag.width + event.clientX - drag.x)
+    if (drag) setSidebarWidth(Math.min(max, drag.width + event.clientX - drag.x))
   }
 
   function end() {
@@ -27,12 +32,14 @@
   }
 
   function keys(event: KeyboardEvent) {
-    const width = widthForKey(event.key, sidebar.width)
+    const width = widthForKey(event.key, shown, max)
     if (width === null) return
     event.preventDefault()
     setSidebarWidth(width)
   }
 </script>
+
+<svelte:window bind:innerWidth={windowWidth} />
 
 <!-- A focusable separator is a widget: its value changes with the keys and the pointer. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -44,8 +51,8 @@
   aria-orientation="vertical"
   aria-label={t('app.sidebar_width')}
   aria-valuemin={SIDEBAR_MIN}
-  aria-valuemax={SIDEBAR_MAX}
-  aria-valuenow={sidebar.width}
+  aria-valuemax={max}
+  aria-valuenow={shown}
   title={t('app.sidebar_width_hint')}
   onpointerdown={start}
   onpointermove={move}
