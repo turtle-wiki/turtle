@@ -1045,8 +1045,8 @@ fn tell_the_people_concerned(core: &Core, page_id: &str, comment_id: &str, conce
 fn mails_about(core: &Core, page_id: &str, comment_id: &str, concerned: Concerned) -> anyhow::Result<Vec<Mail>> {
     let link = members::full_address(core, &format!("/p/{page_id}#comment-{comment_id}"))
         .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
-    // Where the person turns these mails off: the menu under their name, on every screen.
-    let turtle = members::full_address(core, "/")
+    // Where the person turns these mails off: Settings, Notifications.
+    let turtle = members::full_address(core, "/settings/you/notifications")
         .map_err(|_| anyhow::anyhow!("Turtle sends mail but has no public URL to link to"))?;
     let db = core.db();
     let found: Option<(String, String, Option<String>)> = db
@@ -1606,7 +1606,7 @@ mod tests {
         assert_eq!(
             mails[0].body,
             format!(
-                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n\nKeine E-Mails zu Kommentaren mehr? Schalten Sie sie im Menü unter Ihrem Namen aus:\nhttps://turtle.example.org/\n",
+                "Grace hat Deploy auf Turtle kommentiert:\n\n@Ken, @Linus and @Grace: check step 3.\n\nDer Kommentar auf der Seite:\nhttps://turtle.example.org/p/{page_id}#comment-{}\n\nKeine E-Mails zu Kommentaren mehr? Schalten Sie sie unter Einstellungen, Benachrichtigungen aus:\nhttps://turtle.example.org/settings/you/notifications\n",
                 started.comments[0].id
             )
         );
@@ -1698,7 +1698,7 @@ mod tests {
         let last = mailer.sent().pop().unwrap();
         assert!(
             last.body.ends_with(
-                "\n\nTo get no more mails about Comments, turn them off in the menu under your name:\nhttps://turtle.example.org/\n"
+                "\n\nTo get no more mails about Comments, turn them off under Settings, Notifications:\nhttps://turtle.example.org/settings/you/notifications\n"
             ),
             "{}",
             last.body
@@ -1937,7 +1937,7 @@ mod tests {
         let bodies = || mailer.sent().into_iter().map(|mail| (mail.to, mail.body)).collect::<Vec<_>>();
         let body = |passage: &str, text: &str, comment_id: &str| {
             format!(
-                "{passage}{text}\n\nSee the Comment on the Page:\nhttps://turtle.example.org/p/{page_id}#comment-{comment_id}\n\nTo get no more mails about Comments, turn them off in the menu under your name:\nhttps://turtle.example.org/\n"
+                "{passage}{text}\n\nSee the Comment on the Page:\nhttps://turtle.example.org/p/{page_id}#comment-{comment_id}\n\nTo get no more mails about Comments, turn them off under Settings, Notifications:\nhttps://turtle.example.org/settings/you/notifications\n"
             )
         };
 

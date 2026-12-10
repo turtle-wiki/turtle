@@ -2,7 +2,8 @@
  * The commands of the command palette: what each one is, where it is offered,
  * how what is typed after the `>` finds one, and which come first. Each
  * command runs exactly one operation that MCP exposes too, so whatever an
- * Agent can do from there, a person can do from the keyboard. Running them
+ * Agent can do from there, a person can do from the keyboard, or opens a
+ * settings screen, which runs none. Running them
  * is the palette's (palette.svelte.ts); this module decides only what is listed.
  */
 import { makesWorkspaceTemplates, templateItems } from './entryMenu'
@@ -31,6 +32,7 @@ export type CommandId =
   | 'new-folder-at-top'
   | 'rename-area'
   | 'export-area-markdown'
+  | 'area-settings'
   | 'new-area'
   | 'new-quick-note'
   | 'change-language'
@@ -43,8 +45,10 @@ export type Scope = 'page' | 'area' | 'workspace'
 export type Command = {
   id: CommandId
   scope: Scope
-  /** The operation it runs. */
-  operation: OperationName
+  /** The operation it runs; none when it opens a screen. */
+  operation?: OperationName
+  /** The screen it opens instead of running an operation. */
+  opens?: 'area-settings'
   /** Its name, the one the menus give the same action where they have it. */
   name: MessageKey
 }
@@ -80,6 +84,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'new-folder-at-top', scope: 'area', operation: 'create_folder', name: 'command_palette.new_folder_at_top' },
   { id: 'rename-area', scope: 'area', operation: 'rename_area', name: 'entry_menu.rename' },
   { id: 'export-area-markdown', scope: 'area', operation: 'export', name: 'area_screen.export_markdown' },
+  { id: 'area-settings', scope: 'area', opens: 'area-settings', name: 'area_settings.title' },
   { id: 'new-area', scope: 'workspace', operation: 'create_area', name: 'sidebar.new_area' },
   { id: 'new-quick-note', scope: 'workspace', operation: 'create_quick_note', name: 'command_palette.new_quick_note' },
   { id: 'change-language', scope: 'workspace', operation: 'set_language', name: 'command_palette.change_language' },
@@ -92,7 +97,7 @@ export type Here = {
   /** Who is signed in; nobody when reading a Public Turtle without an account. */
   member: Pick<Member, 'guest' | 'workspace_admin'> | null
   /** The Area being looked at, or the one the open Page is in. */
-  area?: Pick<Area, 'role' | 'personal'>
+  area?: Pick<Area, 'role' | 'personal'> & Partial<Pick<Area, 'partial'>>
   /** The open Page, as its Area's tree has it, with the Role held on it and whether it is a Template. */
   page?: Pick<Entry, 'role'> & Partial<Pick<Entry, 'template'>>
 }
@@ -104,7 +109,8 @@ export type Here = {
  * made a Template, or stops being one, as its menu offers it (templateItems);
  * anyone signed in who reads a Page comments on it, and the Threads they may
  * resolve are told when they ask; renaming an
- * Area needs its Admin, and a Personal Area is never renamed; a Guest
+ * Area needs its Admin, and a Personal Area is never renamed; its settings
+ * open for an Admin of the whole Area, a Personal Area's Member too; a Guest
  * creates no Area and has no Personal Area for a Quick Note; inviting and
  * Groups are for a Workspace Admin. Someone without an account gets none.
  * The server still decides; this only leaves out what it would refuse.
@@ -148,6 +154,8 @@ function offered(id: CommandId, member: NonNullable<Here['member']>, { area, pag
       return area !== undefined && area.role === 'admin' && !area.personal
     case 'export-area-markdown':
       return area !== undefined
+    case 'area-settings':
+      return area !== undefined && area.role === 'admin' && !area.partial
     case 'new-area':
     case 'new-quick-note':
       return !member.guest

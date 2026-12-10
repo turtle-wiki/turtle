@@ -2,25 +2,29 @@
   /*
    * Every Share Link of an Area, for its Admins: what each shows, its label,
    * whether it has a password, its expiry, who made it, and copying,
-   * changing and revoking it. A Workspace Admin turns Share Links off or on
-   * for the whole Workspace here.
+   * changing and revoking it, and making a new one, in Area settings.
+   * While Share Links are off for the Workspace it says so; a Workspace
+   * Admin turns them on again in Settings.
    */
   import { untrack } from 'svelte'
-  import { ask } from '../lib/confirm.svelte'
+  import { pieces } from '../lib/connect'
   import { t } from '../lib/i18n.svelte'
-  import { call, OperationError } from '../lib/ops'
+  import { call } from '../lib/ops'
   import type { ShareLinks } from '../lib/operations.gen'
+  import { router } from '../lib/router.svelte'
   import { session } from '../lib/session.svelte'
   import { sharing } from '../lib/sharing.svelte'
   import ShareLinkItem from './ShareLinkItem.svelte'
 
-  const props: { areaId: string } = $props()
+  const props: {
+    areaId: string
+    /** Asks for a new Share Link of the Area. */
+    onshare: () => void
+  } = $props()
   const area_id = untrack(() => props.areaId)
 
   let list = $state.raw<ShareLinks | null>(null)
   let loadFailed = $state(false)
-  let switching = $state(false)
-  let switchError = $state<string | null>(null)
 
   $effect(() => {
     void sharing.changes
@@ -29,27 +33,7 @@
       .catch(() => (loadFailed = true))
   })
 
-  async function setShareLinks(on: boolean) {
-    if (!on) {
-      const sure = await ask({
-        title: t('area_share_links.turn_off_title'),
-        message: t('area_share_links.turn_off_message'),
-        action: t('area_share_links.turn_off'),
-        destructive: true,
-      })
-      if (!sure) return
-    }
-    switching = true
-    switchError = null
-    try {
-      await call('set_share_links', { on })
-      sharing.changed()
-    } catch (caught) {
-      switchError = caught instanceof OperationError ? caught.message : t('common.something_went_wrong')
-    } finally {
-      switching = false
-    }
-  }
+  const SHARE_LINKS_SETTINGS = '/settings/workspace/share-links'
 </script>
 
 <section class="section stack" aria-labelledby="share-links-title">
@@ -58,7 +42,18 @@
     <p class="muted">{t('area_share_links.load_failed')}</p>
   {:else if list}
     {#if list.turned_off}
-      <p class="notice" role="status">{t('share_links.turned_off')}</p>
+      <!-- One span, since a notice lays out each of its children as a row. -->
+      <p class="notice" role="status">
+        <span>
+          {t('share_links.turned_off')}
+          {#if session.member?.workspace_admin}
+            {#each pieces('settings.share_links_where', { link: t('settings.share_links_where_link') }) as piece, index (index)}{#if piece.name}<a
+                  href={SHARE_LINKS_SETTINGS}
+                  onclick={event => router.follow(event, SHARE_LINKS_SETTINGS)}>{piece.text}</a
+                >{:else}{piece.text}{/if}{/each}
+          {/if}
+        </span>
+      </p>
     {/if}
     {#if list.links.length === 0}
       <p class="muted">{t('area_share_links.empty')}</p>
@@ -69,16 +64,7 @@
         {/each}
       </ul>
     {/if}
-    {#if session.member?.workspace_admin}
-      <div class="controls">
-        {#if list.turned_off}
-          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(true)}>{t('area_share_links.turn_on')}</button>
-        {:else}
-          <button type="button" class="btn" disabled={switching} onclick={() => setShareLinks(false)}>{t('area_share_links.turn_off_workspace')}</button>
-        {/if}
-      </div>
-      {#if switchError}<p class="error" role="alert">{switchError}</p>{/if}
-    {/if}
+    <button type="button" class="btn" onclick={props.onshare}>{t('area_share_links.new')}</button>
   {/if}
 </section>
 
@@ -92,10 +78,5 @@
   .notice,
   .muted {
     margin: 0;
-  }
-
-  .error {
-    margin: 0;
-    color: var(--color-danger);
   }
 </style>

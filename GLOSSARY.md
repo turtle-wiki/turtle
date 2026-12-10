@@ -33,6 +33,11 @@ The Area that belongs to one Member alone: only that Member sees it, and nothing
 _Avoid_: Private space, inbox, drafts, home
 _German_: Persönlicher Bereich
 
+**Area settings**:
+The one screen where an Admin of an Area sees and changes how it is set up: its name, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
+_Avoid_: Area options, Area preferences, Area properties
+_German_: Bereichseinstellungen
+
 **Page**:
 A document with content, placed in the tree of an Area; it may have Pages and Folders beneath it. Whoever may read a Page can also read it as a Markdown file, at its address with `.md` appended, to hand it to an LLM.
 _Avoid_: Site, Seite, document, article
@@ -236,9 +241,14 @@ _Avoid_: Personal agent, delegate
 _German_: Agent im Auftrag einer Person
 
 **Token**:
-A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The "Connected apps" page lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token. Setting a new password through a password reset link revokes every Token its owner has, of both kinds, since whoever knew the old password may have made them. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
+A credential that lets an Agent act, either as the Member or Guest who owns it or as a standalone Agent, and never with more access than its owner has. Its owner creates one by hand, or an app creates one through OAuth once its owner allows it, named after the app; the app then holds only short-lived access tokens for it. The part "Connected apps" of their AI and apps page in Settings lists a person's Tokens of both kinds as apps, and disconnecting one there revokes its Token; a Workspace Admin sees those of every Member under AI and apps of the Workspace. Setting a new password through a password reset link revokes every Token its owner has, of both kinds, since whoever knew the old password may have made them. Changing the password by giving the current one keeps them, since its owner proved they know it. Where a Workspace Admin has set after how many days without a sign-in through the Identity Provider Tokens stop, the Tokens of a Member who signed in through it longer ago are stopped: refused, but not revoked, and working again once that Member signs in through the provider. In code, a Token made through OAuth is called a connection.
 _Avoid_: API key, secret, access key
 _German_: Token
+
+**Settings**:
+The one screen where the signed-in person changes what concerns them, under **You** (their Profile, language and appearance, notifications, AI and apps), and a Workspace Admin what concerns the whole Workspace, under **Workspace** (Members, signing in, Groups, AI and apps, Agents, Share Links, PDF Styles, Deleted Areas). Each part is a page of it with its own address under `/settings`. An Area's own settings are not in it.
+_Avoid_: Preferences, account settings, admin panel, Administration
+_German_: Einstellungen (Persönlich, Workspace)
 
 ### Permissions
 
@@ -280,6 +290,6 @@ _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 
 **Command palette**:
-The search field once a leading `>` is typed into it: instead of finding Pages it lists commands, each running one operation, of those the person may run where they are.
+The search field once a leading `>` is typed into it: instead of finding Pages it lists the commands the person may run where they are, each running one operation or opening a settings screen, and the pages of Settings they may open, as "Settings: Members" and so on.
 _Avoid_: Command bar, quick actions, launcher
 _German_: Befehlspalette

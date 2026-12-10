@@ -22,8 +22,12 @@ const guest = { guest: true, workspace_admin: false }
 const PAGE_CHANGES: CommandId[] = ['new-page', 'new-page-from-template', 'new-folder', 'rename', 'move', 'make-template', 'add-tag', 'trash']
 
 describe('every command', () => {
-  it('runs an operation of the catalogue that MCP exposes', () => {
+  it('runs an operation of the catalogue that MCP exposes, unless it opens a screen', () => {
     for (const command of COMMANDS) {
+      if (command.operation === undefined) {
+        expect(command.opens, `${command.id} neither runs an operation nor opens a screen`).toBeDefined()
+        continue
+      }
       const operation = OPERATIONS[command.operation]
       expect(operation, `${command.id} runs ${command.operation}, which is no operation`).toBeDefined()
       expect(operation.browser_only, `${command.id} runs ${command.operation}, which MCP does not expose`).toBe(false)
@@ -89,6 +93,16 @@ describe('the commands offered', () => {
     expect(area('admin')).toContain('rename-area')
     expect(area('write')).not.toContain('rename-area')
     expect(area('admin', true)).not.toContain('rename-area')
+  })
+
+  it('open the Area settings for an Admin of the whole Area, a Personal Area too', () => {
+    const offered = (area: Here['area']) => ids(availableCommands({ member, area }))
+    expect(offered({ role: 'admin', personal: false })).toContain('area-settings')
+    expect(offered({ role: 'admin', personal: true })).toContain('area-settings')
+    expect(offered({ role: 'admin', personal: false, partial: true })).not.toContain('area-settings')
+    expect(offered({ role: 'write', personal: false })).not.toContain('area-settings')
+    expect(offered({ role: 'read', personal: false })).not.toContain('area-settings')
+    expect(ids(availableCommands({ member }))).not.toContain('area-settings')
   })
 
   it('hold neither a new Area nor a Quick Note for a Guest, nor what is reserved for a Workspace Admin', () => {

@@ -197,8 +197,8 @@ async fn run() -> anyhow::Result<()> {
     }
     let core = core.shared();
     // Whether Turtle looks reachable only from its intranet may take a name
-    // lookup; it is found out now, off the async workers, so the Connect AI
-    // page need not wait for it.
+    // lookup; it is found out now, off the async workers, so the AI and
+    // apps page need not wait for it.
     tokio::task::spawn_blocking({
         let core = core.clone();
         move || core.looks_intranet_only()

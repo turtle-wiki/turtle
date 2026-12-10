@@ -50,6 +50,13 @@ pub(super) fn register(catalogue: &mut Catalogue) {
         "Turns Share Links on or off for the whole Workspace. While they are off, no Share Link works and none can be made; they are kept, and work again once turned on. Only a Workspace Admin may.",
         set_share_links,
     );
+    catalogue
+        .add(
+            "get_share_links_switch",
+            "Says whether Share Links are on for the whole Workspace, as set_share_links turned them. Only a Workspace Admin may ask.",
+            get_share_links_switch,
+        )
+        .changes = false;
 }
 
 /// What a Share Link was made on.
@@ -177,7 +184,7 @@ pub struct ShareLinkId {
     pub id: String,
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
 pub struct ShareLinksSwitch {
     /// Whether Share Links work.
     pub on: bool,
@@ -205,7 +212,7 @@ pub fn create_share_link(core: &Core, principal: &Principal, input: NewShareLink
     let label = valid_label(input.label.as_deref())?;
     let password_hash = match input.password {
         Some(password) => {
-            accounts::check_password(&password)?;
+            accounts::check_password_length(&password)?;
             Some(accounts::hash_password(&password)?)
         }
         None => None,
@@ -258,7 +265,7 @@ pub fn change_share_link(core: &Core, principal: &Principal, input: ChangedShare
             db.execute("UPDATE share_links SET password_hash = NULL WHERE id = ?1", [&input.id])?;
         }
         PasswordChange::Set(password) => {
-            accounts::check_password(&password)?;
+            accounts::check_password_length(&password)?;
             let hash = accounts::hash_password(&password)?;
             db.execute("UPDATE share_links SET password_hash = ?1 WHERE id = ?2", [&hash, &input.id])?;
         }
@@ -282,6 +289,11 @@ pub fn set_share_links(core: &Core, principal: &Principal, input: ShareLinksSwit
     super::require_workspace_admin(principal, "Only a Workspace Admin can turn Share Links on or off.")?;
     core.db().execute("UPDATE workspace_settings SET share_links = ?1", [input.on])?;
     Ok(().into())
+}
+
+pub fn get_share_links_switch(core: &Core, principal: &Principal, _: Nothing) -> OpResult<ShareLinksSwitch> {
+    super::require_workspace_admin(principal, "Only a Workspace Admin can see whether Share Links are on.")?;
+    Ok(ShareLinksSwitch { on: share_links_on(&core.db())? }.into())
 }
 
 /// Whether Share Links work in the Workspace: the one place that decides it.
@@ -920,6 +932,19 @@ mod tests {
         reader(&core, &link);
     }
 
+    #[test]
+    fn a_workspace_admin_who_administers_no_area_reads_whether_share_links_are_on() {
+        let core = fresh();
+        let h = handbook(&core);
+        let ada = member(&core, "Ada", true);
+        assert!(get_share_links_switch(&core, &ada, Nothing {}).unwrap().output.on);
+        let refused = get_share_links_switch(&core, &h.grace, Nothing {}).unwrap_err();
+        assert_eq!(refused.kind(), "not_permitted");
+
+        set_share_links(&core, &ada, ShareLinksSwitch { on: false }).unwrap();
+        assert!(!get_share_links_switch(&core, &ada, Nothing {}).unwrap().output.on);
+    }
+
     fn client(last: u8) -> Client {
         Some(std::net::IpAddr::from([192, 0, 2, last]))
     }
@@ -943,6 +968,17 @@ mod tests {
         assert_eq!(open(&core, &secret, kept).unwrap(), Opened::Locked);
         change_share_link(&core, &h.grace, changed(&link.id, None, PasswordChange::Remove)).unwrap();
         assert!(matches!(open(&core, &secret, |_| None).unwrap(), Opened::Reading(_)));
+    }
+
+    #[test]
+    fn a_share_link_may_have_a_common_password_since_it_protects_no_account() {
+        let core = fresh();
+        let h = handbook(&core);
+        let common = "q1w2e3r4t5y6";
+        let input = NewShareLink { area_id: h.area.clone(), entry_id: None, label: None, password: Some(common.into()), expires_at: None };
+        let link = create_share_link(&core, &h.grace, input).unwrap().output;
+        change_share_link(&core, &h.grace, changed(&link.id, None, PasswordChange::Set(common.into()))).unwrap();
+        unlock(&core, client(1), &secret_of(&link), common).unwrap();
     }
 
     #[test]
