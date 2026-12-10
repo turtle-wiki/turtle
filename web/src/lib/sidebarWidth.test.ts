@@ -101,3 +101,13 @@ test('in a window narrower than twice the widest sidebar, the edge stops at half
   expect(widthForKey('ArrowRight', 440, 450)).toBe(450)
   expect(widthForKey('ArrowLeft', 450, 450)).toBe(434)
 })
+
+test('a width only shown, as during a drag, is not kept until it is set', async () => {
+  const storage = fakeStorage()
+  const { sidebar, setSidebarWidth, showSidebarWidth } = await load()
+  showSidebarWidth(350)
+  expect(sidebar.width).toBe(350)
+  expect(storage.has('turtle-sidebar-width')).toBe(false)
+  setSidebarWidth(sidebar.width)
+  expect(storage.get('turtle-sidebar-width')).toBe('350')
+})

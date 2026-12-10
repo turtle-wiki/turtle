@@ -27,9 +27,17 @@ function kept(): number {
 
 export const sidebar = $state({ width: kept() })
 
+/**
+ * Shows the width without keeping it, for each step of a drag: storage is
+ * written synchronously, so the drag keeps it once, when it ends.
+ */
+export function showSidebarWidth(width: number) {
+  sidebar.width = within(width)
+}
+
 /** Sets the width, at once and for the next visit. */
 export function setSidebarWidth(width: number) {
-  sidebar.width = within(width)
+  showSidebarWidth(width)
   try {
     if (sidebar.width === SIDEBAR_DEFAULT) localStorage.removeItem(KEY)
     else localStorage.setItem(KEY, String(sidebar.width))

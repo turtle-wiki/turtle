@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { t } from '../lib/i18n.svelte'
-  import { SIDEBAR_MIN, resetSidebarWidth, setSidebarWidth, sidebar, widest, widthForKey } from '../lib/sidebarWidth.svelte'
+  import { SIDEBAR_MIN, resetSidebarWidth, setSidebarWidth, showSidebarWidth, sidebar, widest, widthForKey } from '../lib/sidebarWidth.svelte'
 
   let windowWidth = $state(window.innerWidth)
   /** The widest the column is in this window, and the width it has now. */
@@ -24,10 +24,11 @@
   }
 
   function move(event: PointerEvent) {
-    if (drag) setSidebarWidth(Math.min(max, drag.width + event.clientX - drag.x))
+    if (drag) showSidebarWidth(Math.min(max, drag.width + event.clientX - drag.x))
   }
 
   function end() {
+    if (drag) setSidebarWidth(sidebar.width)
     drag = null
   }
 
