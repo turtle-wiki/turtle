@@ -140,20 +140,20 @@ No step needs a fifth more. The largest difference, the base64 ZIP Export at 8 %
 
 ## Run of 2026-12-10: Release 0.9.0
 
-Before tagging 0.9.0, on yet another machine: a cloud container with 4 cores of an Intel Xeon at 2.1 GHz, 15 GB memory, Linux 6.18 for x86_64; Rust 1.100, release build, glibc 2.39. Before: the 0.8.0 run above. After: 0.9.0 as prepared for its tag in the pull request that adds this run, which holds the Settings screens and the password changes of 0.9.
+Before tagging 0.9.0, on yet another machine: a cloud container with 4 cores of an Intel Xeon at 2.1 GHz, 15 GB memory, Linux 6.18 for x86_64; Rust 1.100, release build, glibc 2.39. Before: 0.8.0, the commit tagged `v0.8.0`, measured again on this machine. After: 0.9.0 as prepared for its tag in the pull request that adds this run, which holds the Settings screens and the password changes of 0.9. Each was measured three times, one after the other, and each number is the median of its three.
 
 | Step | Before: peak | after the step | After: peak | after the step |
 | --- | ---: | ---: | ---: | ---: |
-| idle after starting, empty | 26 MB | 26 MB | 29 MB | 29 MB |
-| Confluence import, 2,000 Pages, 75 MB ZIP | 94 MB | 94 MB | 98 MB | 98 MB |
-| settled, search index caught up | 95 MB | 95 MB | 100 MB | 100 MB |
-| 20 searches | 97 MB | 97 MB | 102 MB | 102 MB |
-| Export of the Area as a ZIP (75 MB), as a download | 97 MB | 97 MB | 102 MB | 102 MB |
-| the same Export in base64 | 295 MB | 114 MB | 286 MB | 111 MB |
-| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,557 MB | 147 MB | 1,543 MB | 120 MB |
-| PDF Export of the Area, 2,000 Pages (29 MB) | 3,031 MB | 168 MB | 3,024 MB | 174 MB |
-| idle after all of it | 168 MB | 168 MB | 174 MB | 174 MB |
-| restarted, search index as it was | 26 MB | 26 MB | 30 MB | 30 MB |
-| restarted, search index rebuilt, 2,000 Pages | 41 MB | 33 MB | 44 MB | 36 MB |
+| idle after starting, empty | 28 MB | 28 MB | 28 MB | 28 MB |
+| Confluence import, 2,000 Pages, 75 MB ZIP | 94 MB | 94 MB | 97 MB | 97 MB |
+| settled, search index caught up | 95 MB | 95 MB | 98 MB | 98 MB |
+| 20 searches | 97 MB | 97 MB | 100 MB | 100 MB |
+| Export of the Area as a ZIP (75 MB), as a download | 97 MB | 97 MB | 100 MB | 100 MB |
+| the same Export in base64 | 287 MB | 104 MB | 296 MB | 103 MB |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,529 MB | 116 MB | 1,544 MB | 120 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 2,985 MB | 171 MB | 2,991 MB | 155 MB |
+| idle after all of it | 171 MB | 171 MB | 155 MB | 155 MB |
+| restarted, search index as it was | 29 MB | 29 MB | 28 MB | 28 MB |
+| restarted, search index rebuilt, 2,000 Pages | 41 MB | 36 MB | 42 MB | 36 MB |
 
-No step needs a fifth more. The largest differences are 3 to 4 MB more right after starting (15 % at most, on 26 MB), carried along into the steps after it, and they come with the machine: an x86_64 build and a newer glibc, where the run before was on aarch64. Nothing 0.9 changed runs on these steps except the list of common passwords, which is read only when a password is set, and the binary's other code, which a process maps but does not need to hold.
+No step needs a fifth more, nor more than about 3 % at any step but the memory kept after the PDF Exports. That one varies from run to run with either version: 140 to 173 MB idle after all of it for 0.8.0 and 152 to 187 MB for 0.9.0, what the allocator and Typst's caches keep of the 3 GB peak. Nothing 0.9 changed runs on these steps except the list of common passwords, which is read only when a password is set. Next to the 0.8.0 run above, everything right after starting is 2 to 3 MB higher; measured on the same machine, 0.8.0 is as high, so that came with the machine, an x86_64 build and a newer glibc where the run before was on aarch64.
