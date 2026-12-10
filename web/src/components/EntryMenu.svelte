@@ -20,7 +20,7 @@
   import type { Area, Entry, Kind } from '../lib/operations.gen'
   import { reportFailure } from '../lib/toasts'
   import { templatesFor } from '../lib/templates'
-  import { collapsed } from '../lib/ui.svelte'
+  import { folding } from '../lib/ui.svelte'
   import AccessDialog from './AccessDialog.svelte'
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
   import MoveDialog from './MoveDialog.svelte'
@@ -166,7 +166,7 @@
       imported = !!file && (await importFromFile(where, file, entry.title))
     }
     if (!imported) return
-    collapsed.delete(entry.id)
+    folding.unfold(area.id, [entry.id])
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {

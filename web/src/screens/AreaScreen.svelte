@@ -32,7 +32,7 @@
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { createEntry } from '../lib/tree'
   import { templatesFor } from '../lib/templates'
-  import { collapsed, ui } from '../lib/ui.svelte'
+  import { folding, ui } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   const ROLE_SENTENCES: Record<Role, MessageKey> = {
@@ -154,7 +154,7 @@
   /** A Folder has no screen of its own: it opens in the sidebar's tree. */
   function openFolder(entry: Entry) {
     ui.openArea = id
-    collapsed.delete(entry.id)
+    folding.unfold(id, [entry.id])
   }
 
   async function showMenu(entry: Entry, trigger: HTMLElement) {
