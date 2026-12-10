@@ -9,7 +9,7 @@
   import { pageAddress } from '../lib/routes'
   import { session } from '../lib/session.svelte'
   import { above, findEntry } from '../lib/tree'
-  import { ui } from '../lib/ui.svelte'
+  import { openAreas, ui } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   // The screen is created anew for every Page, so the ID never changes underneath it.
@@ -146,9 +146,9 @@
     if (page) document.title = t('document.title', { screen: page.title })
   })
 
-  // The sidebar shows the tree of the Area the Page is in.
+  // The sidebar shows the tree of the Area the Page is in, beside any others open.
   $effect(() => {
-    if (page) ui.openArea = page.area.id
+    if (page) openAreas.open(page.area.id)
   })
 
   // The command palette offers the Area's commands even before that tree has loaded.

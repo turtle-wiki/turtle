@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { accessAfterMove, dropPlace, newPlace, placesBeneath, writableAreas } from './move'
+import { accessAfterMove, dropPlace, newPlace, placesBeneath, topPlace, writableAreas } from './move'
 import type { Area, Entry } from './operations.gen'
 
 const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
@@ -40,6 +40,24 @@ test('a drop that leaves an Entry where it is moves nothing', () => {
   expect(dropPlace(tree, 'faq', 'glossary', 'after')).toBeNull()
   expect(dropPlace(tree, 'faq', 'faq', 'before')).toBeNull()
   expect(dropPlace(tree, 'empty', 'runbooks', 'inside')).toBeNull()
+})
+
+test('an Entry from another Area goes before, after or beneath the row it is dropped on', () => {
+  expect(dropPlace(tree, 'elsewhere', 'glossary', 'before')).toEqual({ parent_id: undefined, before_id: 'glossary' })
+  expect(dropPlace(tree, 'elsewhere', 'runbooks', 'after')).toEqual({ parent_id: undefined, before_id: 'glossary' })
+  expect(dropPlace(tree, 'elsewhere', 'faq', 'after')).toEqual({ parent_id: undefined, before_id: undefined })
+  expect(dropPlace(tree, 'elsewhere', 'deploying', 'inside')).toEqual({ parent_id: 'deploying', before_id: undefined })
+})
+
+test('dropped on the head of an Area, an Entry goes to its top', () => {
+  expect(topPlace(tree, 'elsewhere')).toEqual({ parent_id: undefined, before_id: 'runbooks' })
+  expect(topPlace(tree, 'glossary')).toEqual({ parent_id: undefined, before_id: 'runbooks' })
+  expect(topPlace(tree, 'rollback')).toEqual({ parent_id: undefined, before_id: 'runbooks' })
+  expect(topPlace([], 'elsewhere')).toEqual({ parent_id: undefined, before_id: undefined })
+})
+
+test('an Entry already at the top of its Area is not moved by a drop on the Area', () => {
+  expect(topPlace(tree, 'runbooks')).toBeNull()
 })
 
 test('the places to move an Entry beneath leave out the Entry and everything beneath it', () => {
