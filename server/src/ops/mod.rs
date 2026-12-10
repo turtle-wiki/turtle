@@ -10,6 +10,7 @@ pub mod agents;
 pub mod attempts;
 pub mod attachments;
 pub mod areas;
+pub mod backup_targets;
 pub mod comments;
 mod comment_file;
 pub mod connections;
@@ -121,6 +122,13 @@ pub struct Core {
     /// until it is fetched.
     downloads_dir: std::path::PathBuf,
     downloads: downloads::Downloads,
+    /// Where a Backup Target's run writes what it sends, while it runs.
+    backup_work_dir: std::path::PathBuf,
+    /// Held while a Backup Target runs, so only one runs at a time.
+    backup_running: Mutex<()>,
+    /// Whether a Backup Target may be a repository on Turtle's own disk,
+    /// for trying it out and for tests (`TURTLE_BACKUP_LOCAL_REPOSITORIES`).
+    local_repositories: bool,
     /// The core itself, once it is shared, for work that goes on after an
     /// operation has answered.
     me: OnceLock<Weak<Core>>,
@@ -152,6 +160,7 @@ impl Core {
         // An upload does not outlast Turtle stopping.
         import::remove_uploads_left_behind(&db_path.with_file_name("uploads"));
         downloads::remove_left_behind(&db_path.with_file_name("downloads"));
+        backup_targets::remove_left_behind(&db_path.with_file_name("backup-work"));
         Core::with_search(db_path, clock, crate::search::Index::open(&db_path.with_file_name("search"))?)
     }
 
@@ -184,6 +193,9 @@ impl Core {
             uploads: Arc::default(),
             downloads_dir: db_path.with_file_name("downloads"),
             downloads: downloads::Downloads::default(),
+            backup_work_dir: db_path.with_file_name("backup-work"),
+            backup_running: Mutex::new(()),
+            local_repositories: false,
             me: OnceLock::new(),
             clock,
             access: tokio::sync::watch::Sender::new(0),
@@ -257,6 +269,11 @@ impl Core {
     /// one: anyone may sign in to it, and it is reset from time to time.
     pub fn identity_provider(&self) -> Option<&identity_provider::ProviderSettings> {
         self.identity_provider.as_ref().filter(|_| self.demo.is_none())
+    }
+
+    /// Lets a Backup Target be a repository on Turtle's own disk, or not.
+    pub fn set_local_repositories(&mut self, allowed: bool) {
+        self.local_repositories = allowed;
     }
 
     /// Makes this a Public Turtle, or not.
@@ -769,6 +786,7 @@ pub fn catalogue() -> Catalogue {
     identity_provider::register(&mut catalogue);
     profiles::register(&mut catalogue);
     areas::register(&mut catalogue);
+    backup_targets::register(&mut catalogue);
     grants::register(&mut catalogue);
     groups::register(&mut catalogue);
     guests::register(&mut catalogue);

@@ -634,6 +634,26 @@ const MIGRATIONS: &[&str] = &[
     // Comment makes no Thread wait for anyone.
     "ALTER TABLE comments ADD COLUMN author_name TEXT;
      ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
+    // Backup Targets (#229): where Turtle writes the Export of every Area
+    // but the Personal Areas by itself, once a day and when asked. For now
+    // one Git repository, reached over HTTPS with an access token that no
+    // operation gives back (ADR-0021); `kind` lets other places fit later.
+    // A run reads as the Workspace Admin who set the target up. The last
+    // run's outcome is kept for the settings screen: `last_outcome` is
+    // `pushed`, `unchanged` or why it failed, `last_commit` what the branch
+    // then held.
+    "CREATE TABLE backup_targets (
+         id TEXT PRIMARY KEY,
+         kind TEXT NOT NULL CHECK (kind IN ('git')),
+         address TEXT NOT NULL,
+         branch TEXT NOT NULL,
+         access_token TEXT NOT NULL,
+         set_by TEXT NOT NULL REFERENCES members (id),
+         set_at INTEGER NOT NULL,
+         last_run_at INTEGER,
+         last_outcome TEXT,
+         last_commit TEXT
+     );",
 ];
 
 /// Refuses a database that the running Turtle has not brought up to this

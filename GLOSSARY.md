@@ -158,6 +158,11 @@ Everything an installation keeps, as of one moment, written by `turtle backup` a
 _Avoid_: Snapshot, dump
 _German_: Backup
 
+**Backup Target**:
+A place outside Turtle where it writes the Export of every Area but the Personal Areas by itself, once a day and when a Workspace Admin asks; for now one Git repository per Workspace, reached over HTTPS with an access token. Each run replaces what the branch holds with one directory per Area and commits only when something changed, so the repository's history stands in for Versions. Unlike a Backup it holds no Versions, Comments, Members or Tokens, and it is read back by importing an Area's directory.
+_Avoid_: Backup destination, Git sync
+_German_: Backup-Ziel
+
 **Trash**:
 Where deleted Pages, Folders and Areas are kept for 30 days so they can be brought back. Every Area has its own Trash for its Pages and Folders; a deleted Area is out of reach of its own Admins, so only a Workspace Admin brings it back.
 _Avoid_: Recycle bin, archive, Papierkorb

@@ -26,9 +26,9 @@ const STORED_FILES: [(&str, &str); 4] = [
 
 /// What else Turtle keeps beside the database and no backup holds: the
 /// search index, which Turtle builds from the database, and files that do
-/// not outlast Turtle stopping.
+/// not outlast Turtle stopping, such as what a Backup Target's run sends.
 #[cfg(test)]
-const LEFT_OUT: [&str; 3] = ["search", "uploads", "downloads"];
+const LEFT_OUT: [&str; 4] = ["search", "uploads", "downloads", "backup-work"];
 
 /// How often a backup starts over when a file its database names was
 /// removed while it was written, before it gives up.

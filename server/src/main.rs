@@ -64,6 +64,9 @@ const SEARCH_INTERVAL: Duration = Duration::from_secs(1);
 /// How often what has been in the Trash for too long is removed.
 const TRASH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
+/// How often Backup Targets are looked at, to run those that are due.
+const BACKUP_TARGETS_INTERVAL: Duration = Duration::from_secs(10 * 60);
+
 /// How often uploads no import has read are looked for, to remove those
 /// kept long enough.
 const UPLOADS_INTERVAL: Duration = Duration::from_secs(10 * 60);
@@ -167,6 +170,15 @@ async fn run() -> anyhow::Result<()> {
         _ => None,
     };
 
+    // A Backup Target is a repository over HTTPS. One on Turtle's own disk,
+    // for trying it out, has to be allowed: otherwise a Workspace Admin could
+    // have Turtle write wherever it may write.
+    let local_repositories = match std::env::var("TURTLE_BACKUP_LOCAL_REPOSITORIES").ok().as_deref().map(str::trim) {
+        None | Some("" | "false") => false,
+        Some("true") => true,
+        Some(other) => anyhow::bail!("TURTLE_BACKUP_LOCAL_REPOSITORIES must be true or false, not {other:?}"),
+    };
+
     // Opening the core brings the schema up to date.
     let db_path = store::database_in(&data_dir)?;
     let mut core = ops::Core::open(&db_path)?;
@@ -179,6 +191,7 @@ async fn run() -> anyhow::Result<()> {
     core.set_mailer(mailer.map(|smtp| Arc::new(smtp) as Arc<dyn mail::Mailer>));
     core.set_demo(demo);
     core.set_public(public);
+    core.set_local_repositories(local_repositories);
     match ops::identity_provider::password_sign_in_notice(&core) {
         Ok(Some(notice)) => eprintln!("{notice}"),
         Ok(None) => {}
@@ -260,6 +273,21 @@ async fn run() -> anyhow::Result<()> {
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => eprintln!("emptying the Trash failed: {error:#}"),
                 Err(error) => eprintln!("emptying the Trash panicked: {error}"),
+            }
+        }
+    });
+
+    // A Backup Target is run a day after its last run, first at start.
+    let backups = core.clone();
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(BACKUP_TARGETS_INTERVAL);
+        loop {
+            tick.tick().await;
+            let core = backups.clone();
+            match tokio::task::spawn_blocking(move || ops::backup_targets::run_due(&core)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => eprintln!("running the Backup Targets failed: {}", error.message()),
+                Err(error) => eprintln!("running the Backup Targets panicked: {error}"),
             }
         }
     });
@@ -908,6 +936,7 @@ mod tests {
             ("TURTLE_HOST", format!("`{}`", Ipv4Addr::LOCALHOST)),
             ("TURTLE_PORT", format!("`{DEFAULT_PORT}`")),
             ("TURTLE_PUBLIC", "`false`".to_string()),
+            ("TURTLE_BACKUP_LOCAL_REPOSITORIES", "`false`".to_string()),
             ("TURTLE_OIDC_NAME", format!("`{}`", oidc::DEFAULT_NAME)),
             ("TURTLE_OIDC_TRUST_EMAIL_WITHOUT_VERIFIED", "`false`".to_string()),
             ("TURTLE_MAX_ATTACHMENT_MB", format!("`{}`", mb(ops::attachments::DEFAULT_ATTACHMENT_LIMIT))),

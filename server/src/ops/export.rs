@@ -82,6 +82,19 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
     Ok(Export { file_name, content: Some(base64::engine::general_purpose::STANDARD.encode(zip)), download_url: None }.into())
 }
 
+/// The Export of a whole Area, as `export` makes it without Comments,
+/// written as a ZIP to `to`: what a Backup Target holds of each Area.
+pub(super) fn write_area<W: Write + std::io::Seek>(core: &Core, principal: &Principal, area_id: &str, to: W) -> Result<W, OpError> {
+    let placed = {
+        let db = core.db();
+        let (_, readable) = readable_subtree(&db, principal, area_id, None)?;
+        let mut placed = Vec::new();
+        place(&db, &readable, &[], &mut Names::default(), false, &mut placed)?;
+        placed
+    };
+    write_zip(core, principal, &placed, &Addresses::of(&placed), to)
+}
+
 /// Writes the ZIP of what is placed to `to`, and hands `to` back.
 fn write_zip<W: Write + std::io::Seek>(
     core: &Core,
@@ -364,12 +377,12 @@ pub(super) fn for_each_inline(blocks: &mut [Block], change: &mut impl FnMut(&mut
 /// The names taken in one directory. File systems that ignore case would
 /// take two names differing only in case for one.
 #[derive(Default)]
-struct Names(HashSet<String>);
+pub(super) struct Names(HashSet<String>);
 
 impl Names {
     /// The first of `stem`, `stem (2)`, `stem (3)`… that is free with every
     /// suffix, all of which it then takes.
-    fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
+    pub(super) fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
         let candidates = std::iter::once(stem.to_string()).chain((2..).map(|n| format!("{stem} ({n})")));
         for candidate in candidates {
             let taken: Vec<String> = suffixes.iter().map(|suffix| format!("{candidate}{suffix}").to_lowercase()).collect();
