@@ -64,14 +64,18 @@
   }
 
   const collapseAll = (area: Area) => folding.fold(area.id, foldable(navigation.tree(area.id) ?? []))
-  const expandAll = (area: Area) => folding.unfold(area.id, foldable(navigation.tree(area.id) ?? []))
+  // An Area opened with Alt for the first time has no tree yet; what is in it is known once it is loaded.
+  async function expandAll(area: Area) {
+    await navigation.showTree(area.id)
+    folding.unfold(area.id, foldable(navigation.tree(area.id) ?? []))
+  }
 
   /* The chevron shows and hides the tree without leaving the screen. With
      Option or Alt held it also opens or closes everything inside, as in Finder. */
   function toggleArea(event: MouseEvent, area: Area) {
     const opening = ui.openArea !== area.id
     ui.openArea = opening ? area.id : null
-    if (event.altKey) (opening ? expandAll : collapseAll)(area)
+    if (event.altKey) void (opening ? expandAll : collapseAll)(area)
   }
 
   /* ---- The menu of an Area ---------------------------------------------- */
