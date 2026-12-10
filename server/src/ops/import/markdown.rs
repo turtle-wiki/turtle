@@ -67,7 +67,7 @@ pub(super) fn write(
     if let (None, Some(content)) = (parent_id, area_mark) {
         let told = area_marks::imported(core, principal, area_id, &content).unwrap_or_else(|error| {
             eprintln!("taking the Area's mark from an import failed: {error:?}");
-            vec!["It could not be read, so the Area's mark was left as it is.".into()]
+            vec!["Turtle could not take the Area's mark from it, so the mark was left as it is.".into()]
         });
         imported.problems.extend(told.into_iter().map(|message| Problem::new(area_marks::FILE_NAME, message)));
     }
