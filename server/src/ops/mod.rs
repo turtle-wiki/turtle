@@ -15,6 +15,7 @@ mod comment_file;
 pub mod connections;
 pub mod content;
 pub mod downloads;
+pub mod duplicate;
 pub mod export;
 pub mod fonts;
 #[cfg(test)]
@@ -780,6 +781,7 @@ pub fn catalogue() -> Catalogue {
     search::register(&mut catalogue);
     tags::register(&mut catalogue);
     templates::register(&mut catalogue);
+    duplicate::register(&mut catalogue);
     comments::register(&mut catalogue);
     versions::register(&mut catalogue);
     moves::register(&mut catalogue);

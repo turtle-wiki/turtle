@@ -1942,6 +1942,16 @@ null for new Pages to start empty. */
     }
     output: Area
   }
+  /** Makes a copy of a Page right after it, beneath the same parent, and returns it. The copy has the Page's content as it is now as its first Version, by the caller, with copies of the Page's Attachments, which its content shows and links to instead, and the Page's Tags. It has no Comments and no Grants of its own, as it inherits like any new Page, and is no Template; placeholders stay as they are. The Page alone is copied, without its Subpages. The copy is titled as given, or else like the Page followed by " (copy)". Needs the Read Role on the Page and the Write Role where it is. */
+  duplicate_page: {
+    input: {
+      page_id: string
+      /** The title of the copy. If absent, the Page's title followed by
+" (copy)", the Page's title shortened as far as it must be to fit. */
+      title?: string | null
+    }
+    output: Entry
+  }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
     input: {
@@ -2682,6 +2692,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_templates: { browser_only: false, changes: false },
   set_template: { browser_only: false, changes: true },
   set_default_template: { browser_only: false, changes: true },
+  duplicate_page: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },

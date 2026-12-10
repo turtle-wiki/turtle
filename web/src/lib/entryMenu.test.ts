@@ -1,13 +1,13 @@
 import { beforeEach, expect, test, vi } from 'vitest'
-import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates } from './entryMenu'
+import { canManageAccess, copyLink, duplicateTitle, entryMenuItems, makesWorkspaceTemplates } from './entryMenu'
 
 const toast = vi.hoisted(() => vi.fn())
 vi.mock('svelte-sonner', () => ({ toast }))
 
 beforeEach(() => toast.mockClear())
 
-test('with Write or Admin, a Page offers creating beneath it, renaming, moving, importing beneath it, making it a Template, copying its link, exporting it as a PDF or as Markdown and moving it to the Trash', () => {
-  const all = ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'export-pdf', 'export-markdown', 'trash']
+test('with Write or Admin, a Page offers creating beneath it, renaming, duplicating, moving, importing beneath it, making it a Template, copying its link, exporting it as a PDF or as Markdown and moving it to the Trash', () => {
+  const all = ['new-page', 'new-folder', 'rename', 'duplicate', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'export-pdf', 'export-markdown', 'trash']
   expect(entryMenuItems('page', 'write')).toEqual(all)
   expect(entryMenuItems('page', 'admin')).toEqual(all)
 })
@@ -63,7 +63,7 @@ test('an Admin of the Area manages access to any Entry, an Admin of an Entry onl
 
 test('an Admin of the whole Area may share a Page or Folder, after copying its link', () => {
   expect(entryMenuItems('page', 'admin', { shares: true })).toEqual([
-    'new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
+    'new-page', 'new-folder', 'rename', 'duplicate', 'move', 'import-markdown', 'import-confluence', 'make-template', 'copy-link', 'share', 'export-pdf', 'export-markdown', 'trash',
   ])
   expect(entryMenuItems('folder', 'admin', { shares: true })).toContain('share')
   expect(entryMenuItems('folder', 'admin')).not.toContain('share')
@@ -88,4 +88,10 @@ test('only a Workspace Admin makes a Template of the whole Workspace, and change
   expect(makesWorkspaceTemplates(true, { personal: false })).toBe(true)
   expect(makesWorkspaceTemplates(true, { personal: true })).toBe(false)
   expect(makesWorkspaceTemplates(false, { personal: false })).toBe(false)
+})
+
+test('a copy is titled like its Page with the mark of a copy, the Page’s title shortened as far as it must be to fit', () => {
+  expect(duplicateTitle('Weekly')).toBe('Weekly (copy)')
+  const long = 'x'.repeat(200)
+  expect(duplicateTitle(long)).toBe(`${'x'.repeat(193)} (copy)`)
 })
