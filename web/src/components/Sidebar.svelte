@@ -22,7 +22,7 @@
   import { reportFailure } from '../lib/toasts'
   import { createEntry, foldable } from '../lib/tree'
   import { templatesFor } from '../lib/templates'
-  import { collapsed, ui } from '../lib/ui.svelte'
+  import { folding, ui } from '../lib/ui.svelte'
   import AreaMark from './AreaMark.svelte'
   import Icon from './Icon.svelte'
   import Logo from './Logo.svelte'
@@ -42,7 +42,6 @@
   // The next person to sign in here starts from nothing.
   onDestroy(() => {
     navigation.forget()
-    collapsed.clear()
     ui.openArea = null
   })
 
@@ -64,15 +63,19 @@
     if (event.defaultPrevented) ui.openArea = area.id
   }
 
-  const collapseAll = (area: Area) => foldable(navigation.tree(area.id) ?? []).forEach(id => collapsed.add(id))
-  const expandAll = (area: Area) => foldable(navigation.tree(area.id) ?? []).forEach(id => collapsed.delete(id))
+  const collapseAll = (area: Area) => folding.fold(area.id, foldable(navigation.tree(area.id) ?? []))
+  // An Area opened with Alt for the first time has no tree yet; what is in it is known once it is loaded.
+  async function expandAll(area: Area) {
+    await navigation.showTree(area.id)
+    folding.unfold(area.id, foldable(navigation.tree(area.id) ?? []))
+  }
 
   /* The chevron shows and hides the tree without leaving the screen. With
      Option or Alt held it also opens or closes everything inside, as in Finder. */
   function toggleArea(event: MouseEvent, area: Area) {
     const opening = ui.openArea !== area.id
     ui.openArea = opening ? area.id : null
-    if (event.altKey) (opening ? expandAll : collapseAll)(area)
+    if (event.altKey) void (opening ? expandAll : collapseAll)(area)
   }
 
   /* ---- The menu of an Area ---------------------------------------------- */

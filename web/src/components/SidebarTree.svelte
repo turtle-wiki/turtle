@@ -16,9 +16,9 @@
   import type { Area, Entry } from '../lib/operations.gen'
   import { router } from '../lib/router.svelte'
   import { pageAddress } from '../lib/routes'
-  import { above, visibleRows } from '../lib/tree'
+  import { above, entryIds, visibleRows } from '../lib/tree'
   import { reportFailure } from '../lib/toasts'
-  import { collapsed } from '../lib/ui.svelte'
+  import { folding } from '../lib/ui.svelte'
   import EntryMenu from './EntryMenu.svelte'
   import EntryMenuButton, { openFromRow } from './EntryMenuButton.svelte'
   import Icon from './Icon.svelte'
@@ -37,13 +37,20 @@
     currentId: string | null
   } = $props()
 
-  const rows = $derived(visibleRows(entries, collapsed))
+  const rows = $derived(visibleRows(entries, folding.unfolded(area.id)))
 
   // Opening a Page unfolds what it sits beneath, so its row is there to be marked.
   // Only then: what someone folds afterwards stays folded.
   $effect(() => {
     const id = currentId
-    if (id) untrack(() => above(entries, id).forEach(parent => collapsed.delete(parent)))
+    if (id) untrack(() => folding.unfold(area.id, above(entries, id)))
+  })
+
+  // What is no longer in the tree, such as a deleted Folder, is not kept. A Folder
+  // that is only empty for a while keeps being unfolded.
+  $effect(() => {
+    const now = entryIds(entries)
+    untrack(() => folding.keepOnly(area.id, now))
   })
 
   let menu: EntryMenu
@@ -93,7 +100,7 @@
     dragEnd()
     const place = entry && dropPlace(entries, entry.id, target.id, zone)
     if (!entry || !place) return
-    if (zone === 'inside') collapsed.delete(target.id)
+    if (zone === 'inside') folding.unfold(area.id, [target.id])
     try {
       await moveEntry(entry, { area_id: area.id, ...place }, areaIds => navigation.reloadTrees(areaIds))
     } catch (caught) {
@@ -106,10 +113,7 @@
     dropOn = null
   }
 
-  function toggle(id: string) {
-    if (collapsed.has(id)) collapsed.delete(id)
-    else collapsed.add(id)
-  }
+  const toggle = (id: string) => folding.toggle(area.id, id)
 </script>
 
 <ul aria-label={t('sidebar_tree.label', { area: areaName(area) })}>

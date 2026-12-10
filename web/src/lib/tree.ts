@@ -22,24 +22,29 @@ export type Row = {
   entry: Entry
   /** How many Entries sit above it; the top of the Area is 0. */
   depth: number
-  /** False when what is beneath it is folded away. */
+  /** True when what is beneath it shows: someone unfolded it. */
   open: boolean
 }
 
 /**
- * The lines the sidebar shows for a tree, top to bottom. `collapsed` holds the
- * IDs of the Entries that are folded; what is beneath one of them is left out.
+ * The lines the sidebar shows for a tree, top to bottom. `unfolded` holds the
+ * IDs of the Entries that are unfolded; what is beneath any other is left out.
  */
-export function visibleRows(entries: Entry[], collapsed: ReadonlySet<string>, depth = 0): Row[] {
+export function visibleRows(entries: Entry[], unfolded: ReadonlySet<string>, depth = 0): Row[] {
   return entries.flatMap(entry => {
-    const open = !collapsed.has(entry.id)
-    return [{ entry, depth, open }, ...(open ? visibleRows(entry.children, collapsed, depth + 1) : [])]
+    const open = unfolded.has(entry.id)
+    return [{ entry, depth, open }, ...(open ? visibleRows(entry.children, unfolded, depth + 1) : [])]
   })
 }
 
 /** The IDs of the Entries that have something beneath them, which are the ones that can fold. */
 export function foldable(entries: Entry[]): string[] {
   return entries.flatMap(entry => (entry.children.length > 0 ? [entry.id, ...foldable(entry.children)] : []))
+}
+
+/** The IDs of every Entry in the tree, at any depth. */
+export function entryIds(entries: Entry[]): string[] {
+  return entries.flatMap(entry => [entry.id, ...entryIds(entry.children)])
 }
 
 /** The IDs of the Entries an Entry sits beneath, from the top of the Area down; none when it is at the top or not in the tree. */
