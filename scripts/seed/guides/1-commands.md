@@ -6,7 +6,7 @@ Most of what the menus do, you can also do from the keyboard. Press **⌘K** (**
 
 ## What it lists
 
-The palette lists only what you may do where you are, grouped by what a command concerns: the open Page, the Area you look at, or the whole Workspace. The commands you ran last come first, under **Recently used**.
+The palette lists only what you may do where you are, grouped by what a command concerns: the open Page, the Area you look at, or the whole Workspace. The commands you ran last come first, under **Recently used**. After the commands come the Settings pages you may open, such as **Settings: Notifications**: choosing one opens it.
 
 ## Running a command
 
