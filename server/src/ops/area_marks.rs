@@ -181,6 +181,9 @@ fn named<T: for<'de> Deserialize<'de>>(name: &str) -> Option<T> {
 /// The file at the top of an Export of a whole Area that holds its mark.
 pub(super) const FILE_NAME: &str = "_area.json";
 
+/// The format of `_area.json` this Turtle writes and the newest it reads.
+const FORMAT: u32 = 1;
+
 /// What an Export writes into `_area.json`, and an import reads from it.
 #[derive(Serialize, Deserialize)]
 struct MarkFile {
@@ -198,7 +201,7 @@ pub(super) fn exported(db: &Connection, area_id: &str) -> rusqlite::Result<Optio
     if !mark.chosen() {
         return Ok(None);
     }
-    let file = MarkFile { format: 1, icon: mark.icon.map(name_of), color: mark.color.map(name_of) };
+    let file = MarkFile { format: FORMAT, icon: mark.icon.map(name_of), color: mark.color.map(name_of) };
     Ok(Some(format!("{}\n", serde_json::to_string_pretty(&file).expect("a mark is written as JSON"))))
 }
 
@@ -216,6 +219,9 @@ pub(super) fn imported(core: &Core, principal: &Principal, area_id: &str, conten
     let Ok(file) = serde_json::from_slice::<MarkFile>(content) else {
         return Ok(vec!["It could not be read, so the Area's mark was left as it is.".into()]);
     };
+    if file.format > FORMAT {
+        return Ok(vec!["It was written by a newer Turtle than this one, so the Area's mark was left as it is. Update Turtle and import again.".into()]);
+    }
     let mut problems = Vec::new();
     let mark = Mark { icon: known(file.icon, "icon", &mut problems), color: known(file.color, "colour", &mut problems) };
     store(&db, area_id, mark)?;
@@ -335,6 +341,16 @@ mod tests {
         let answer = catalogue.call(&core, &grace, "set_area_mark", json!({"area_id": area, "icon": "building-2", "color": "teal"})).unwrap().output;
         assert_eq!((answer["icon"].clone(), answer["color"].clone()), (json!("building-2"), json!("teal")));
         assert_eq!(told(&core, &grace, &area), (Some(AreaIcon::Building2), Some(AreaColor::Teal)));
+    }
+
+    #[test]
+    fn a_mark_file_of_a_newer_format_is_left_as_it_is() {
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area = create_area(&core, &grace, NewArea { name: "Engineering".into() }).unwrap().output.id;
+        let problems = imported(&core, &grace, &area, br#"{"format": 2, "icon": "rocket", "color": "blue"}"#).unwrap();
+        assert_eq!(problems, ["It was written by a newer Turtle than this one, so the Area's mark was left as it is. Update Turtle and import again."]);
+        assert_eq!(told(&core, &grace, &area), (None, None));
     }
 
     #[test]
