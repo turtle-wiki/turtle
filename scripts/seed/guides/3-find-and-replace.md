@@ -25,3 +25,7 @@ Press **⌘⌥F** (**Ctrl+H** on Windows and Linux), or **Replace** in the find 
 - **⌘Z** (**Ctrl+Z**) takes a replacement back, even **Replace all** in one step.
 
 You can replace only on a Page you may edit; on any other Page, the find bar only finds.
+
+## Across many Pages
+
+To change a word in many Pages at once, search for it first, then choose **Replace in…** above the results. Replace it in the Pages found, or in a whole Area, or beneath one Page or Folder in it. **Show matches** lists every match with the text around it; uncheck a Page or a match to leave it as it is, then **Replace**. Each Page changed gets a Version of its own, from which it can be restored. Pages you may only read are listed, and left alone.

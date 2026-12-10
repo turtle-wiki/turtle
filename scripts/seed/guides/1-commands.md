@@ -20,4 +20,5 @@ The palette lists only what you may do where you are, grouped by what a command 
 - **Export as PDF…** makes a PDF of the open Page. It asks whether to take its Subpages along, if it has any, and for the subtitle on the cover, which you may leave empty.
 - **Comment on this Page…** writes a Comment without leaving the keyboard, and **Resolve a Thread…** closes one.
 - **Add a Tag…**, **Rename…** and **Move…** tidy up the open Page.
+- **Duplicate** makes a copy of the open Page right after it, with its content, Attachments and Tags, and opens the copy.
 - **New Quick Note…** jots something down in your Personal Area, wherever you are.
