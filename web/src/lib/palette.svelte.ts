@@ -13,7 +13,7 @@ import { availableCommands, commandFilter, listCommands, matches, readRecent, re
 import { areaName } from './areaName'
 import { copyMarkdown } from './copyPage'
 import { oneLine } from './comments'
-import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from './entryActions'
+import { createAndShow, duplicateAndShow, markTemplate, renameAndShow, trashAndLeave } from './entryActions'
 import { exportPdfToFile, exportToFile } from './exporting'
 import { language, t } from './i18n.svelte'
 import { LANGUAGE_NAMES, LANGUAGES, type Language } from './language'
@@ -127,6 +127,8 @@ async function begin(id: CommandId, { area, page }: Context): Promise<Step | (()
         return text(t('entry_menu.new_folder_label', { title: page.title }), title => createAndShow('folder', area, page, title.trim()))
       case 'rename':
         return text(t('entry_menu.rename_label', { title: page.title }), title => renameAndShow(page, area, title.trim()), page.title)
+      case 'duplicate':
+        return () => duplicateAndShow(page, area)
       case 'move':
         return moving(page)
       case 'make-template':

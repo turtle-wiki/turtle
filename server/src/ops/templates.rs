@@ -257,36 +257,52 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
         let (area, _) = tree::writable_parent(&db, principal, &entry.area_id, entry.parent_id.as_deref())?;
         offered(&db, principal, &area.id, template_id)?;
         // Checked before anything is created, so a refusal leaves nothing behind.
-        let limit = core.attachment_limit();
-        let too_large = attachments::stored_of(&db, template_id)?.into_iter().find(|(attachment, _)| attachment.size > limit);
-        if let Some((attachment, _)) = too_large {
-            let name = attachment.name;
-            let size = attachments::size_in_words(limit);
+        if let Some(name) = attachments::larger_than_limit(core, &db, template_id)? {
+            let size = attachments::size_in_words(core.attachment_limit());
             return Err(OpError::InvalidInput(format!(
                 "The Attachment {name} of this Template is larger than {size}, the most this Turtle accepts, so no Page was created from it. Remove it from the Template, or ask whoever runs Turtle to raise the limit."
             )));
         }
     }
-    let author = super::tokens::author_of(core, principal)?;
     let mut content = core.live().content(template_id)?;
     // Filled in before the Page is made, so a failure leaves nothing behind.
     fill_placeholders(core, principal, &mut content)?;
+    Ok(store_copy(core, principal, entry, template_id, content, None)?.into())
+}
+
+/// Stores a new Page made from `source`: `content`, the source's as the
+/// caller made it, as its first Version by the principal, copies of the
+/// source's Attachments, which the content is pointed at, and its Tags. It
+/// goes last beneath its parent, or right after `after`. The Page is there
+/// with all of that, or not at all.
+pub(super) fn store_copy(
+    core: &Core,
+    principal: &Principal,
+    entry: NewEntry,
+    source: &str,
+    mut content: Vec<crate::model::Block>,
+    after: Option<&str>,
+) -> Result<Entry, OpError> {
+    let author = super::tokens::author_of(core, principal)?;
     let now = core.now();
     let created = {
         let mut db = core.db();
-        // The Page and all the Template gives it are one step: when any of it
+        // The Page and all the source gives it are one step: when any of it
         // fails, the transaction is dropped and nothing of the Page is left.
         // The Attachment files need no undoing, for a copy holds the file the
-        // Template's Attachment holds. It takes the write lock before it reads:
+        // source's Attachment holds. It takes the write lock before it reads:
         // a deferred one that reads first fails at its first write when the
         // open Pages' connection has saved in between.
         let transaction = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let created = tree::insert_page(&transaction, principal, entry, now)?;
-        let copies = attachments::copy_all(&transaction, template_id, &created.id, now)?;
+        if let Some(after) = after {
+            super::moves::put_after(&transaction, &created.id, after)?;
+        }
+        let copies = attachments::copy_all(&transaction, source, &created.id, now)?;
         point_at_copies(&mut content, &copies);
         transaction.execute(
             "INSERT INTO page_tags (page_id, tag) SELECT ?1, tag FROM page_tags WHERE page_id = ?2",
-            [created.id.as_str(), template_id],
+            [created.id.as_str(), source],
         )?;
         if !content.is_empty() {
             crate::live::Pages::store_new(&transaction, &created.id, &content, &author, now)?;
@@ -295,7 +311,7 @@ pub(super) fn create_from_template(core: &Core, principal: &Principal, entry: Ne
         created
     };
     core.page_changed(&created.id);
-    Ok(created.into())
+    Ok(created)
 }
 
 /// Turns each placeholder of a Template's content into the plain text it
