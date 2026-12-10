@@ -8,7 +8,7 @@
   }: {
     label: string
     value?: string
-    type?: 'text' | 'email' | 'password'
+    type?: 'text' | 'email'
     autocomplete: AutoFill
     hint?: string
   } = $props()
