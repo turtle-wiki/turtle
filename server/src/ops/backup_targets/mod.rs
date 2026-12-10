@@ -245,7 +245,7 @@ pub fn remove_backup_target(core: &Core, principal: &Principal, input: BackupTar
 pub fn back_up_now(core: &Core, principal: &Principal, input: BackupTargetId) -> OpResult<BackupTarget> {
     require_workspace_admin(principal)?;
     one(&core.db(), &input.id)?;
-    let Ok(_running) = core.backup_running.try_lock() else {
+    let Some(_running) = start_running(core) else {
         return Err(OpError::Conflict("A backup is being written right now. Wait a moment and look again.".into()));
     };
     run(core, &input.id)?;
@@ -256,7 +256,7 @@ pub fn back_up_now(core: &Core, principal: &Principal, input: BackupTargetId) ->
 /// `RUN_EVERY` ago, unless one is running already. Called now and then
 /// while Turtle runs.
 pub fn run_due(core: &Core) -> Result<(), OpError> {
-    let Ok(_running) = core.backup_running.try_lock() else { return Ok(()) };
+    let Some(_running) = start_running(core) else { return Ok(()) };
     let due: Vec<String> = {
         let db = core.db();
         let mut statement = db.prepare("SELECT id FROM backup_targets WHERE COALESCE(last_run_at, set_at) + ?1 <= ?2")?;
@@ -279,6 +279,17 @@ pub fn secret_key_notice(core: &Core) -> Result<Option<String>, OpError> {
     Ok(sealed.then(|| {
         "A Backup Target keeps an access token, and TURTLE_SECRET_KEY is not set, so Turtle cannot open it and backs up nothing there. Set TURTLE_SECRET_KEY to the key the token was saved with, or have a Workspace Admin enter the token again once it is set.".to_string()
     }))
+}
+
+/// Holds `backup_running` unless a run holds it. A run that panicked leaves
+/// it poisoned; it is taken all the same, as `write` starts afresh, so one
+/// panic does not stop every later run.
+fn start_running(core: &Core) -> Option<std::sync::MutexGuard<'_, ()>> {
+    match core.backup_running.try_lock() {
+        Ok(running) => Some(running),
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    }
 }
 
 /// Removes what a run left behind when Turtle stopped during it.

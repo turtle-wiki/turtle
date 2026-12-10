@@ -231,6 +231,26 @@ fn only_one_run_happens_at_a_time() {
 }
 
 #[test]
+fn a_run_that_panicked_does_not_stop_later_runs() {
+    let (core, admin) = turtle();
+    area(&core, &admin, "Handbook");
+    let repository = Repository::new();
+    let target = target(&core, &admin, &repository);
+    let panicked = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let _running = core.backup_running.lock().unwrap();
+                panic!("a run panics");
+            })
+            .join()
+    });
+    assert!(panicked.is_err());
+    assert!(core.backup_running.is_poisoned());
+
+    assert_eq!(back_up(&core, &admin, &target).outcome, BackupOutcome::Pushed);
+}
+
+#[test]
 fn the_access_token_is_kept_but_never_given_back() {
     let (core, admin) = turtle();
     let address = "https://github.com/team/wiki-backup.git".to_string();
