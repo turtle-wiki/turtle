@@ -160,6 +160,14 @@ export type Comparison = {
   to: VersionSummary
 }
 
+export type Confirmed = {
+  /** The digest the listing gave the Page. */
+  digest: string
+  /** The numbers of its matches to leave as they are, as the listing numbered them. */
+  leave_out?: number[]
+  page_id: string
+}
+
 export type Connecting = {
   /** Whether Turtle looks reachable only from inside its network, judged
 from its public address alone, so that claude.ai, which reaches an
@@ -567,6 +575,16 @@ lead to Confluence. */
   skipped: number
 }
 
+export type Match = {
+  /** The text after it, to the end of its block or ending in "…". */
+  after: string
+  /** The text before it, from the start of its block or ending in "…". */
+  before: string
+  number: number
+  /** What matched. */
+  text: string
+}
+
 export type Member = {
   email: string
   /** An outside person invited to chosen Areas or Subtrees: no Personal
@@ -720,6 +738,28 @@ export type PageMarkdown = {
   id: string
   markdown: string
   title: string
+}
+
+export type PageMatches = {
+  area_id: string
+  /** How many matches it holds. */
+  count: number
+  /** Stands for its matches, what each says in order. Hand it back in `confirm`. */
+  digest: string
+  /** Its matches in the order they stand, numbered from 1; empty when `too_many`. */
+  matches: Match[]
+  /** Whether the caller may change it. One they may only read is skipped. */
+  may_change: boolean
+  /** What became of it; none when the matches were only listed. */
+  outcome?: ReplaceOutcome | null
+  page_id: string
+  /** The Folders and Pages above it, top first. */
+  path: PathEntry[]
+  /** How many matches were replaced in it. */
+  replaced: number
+  title: string
+  /** The Version that holds the change, when it was changed. */
+  version?: VersionSummary | null
 }
 
 export type PageTags = {
@@ -919,6 +959,21 @@ export type Release = {
 `0.2.0+dev` when the commit is not known. */
   number: string
 }
+
+export type Replaced = {
+  /** False when the matches were only listed and nothing changed. */
+  applied: boolean
+  /** How many matches these Pages hold together. */
+  count: number
+  /** Each Page with a match that the caller may read, in the order of the
+tree or of the Pages given. */
+  pages: PageMatches[]
+  /** True when they hold more than are replaced at once: the Pages are then
+listed without their matches, and only some of them can be confirmed. */
+  too_many: boolean
+}
+
+export type ReplaceOutcome = "changed" | "left_out" | "read_only" | "changed_since_listed" | "failed"
 
 export type Restored = {
   /** The new Version, which says what the restored one said. None when the
@@ -1862,7 +1917,7 @@ document update, in base64. The web app sends it in place of
     }
     output: RecentPageList
   }
-  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
+  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; path:Runbooks or path:"Engineering/Runbooks" for the Pages beneath a Folder or Page by its title, after the titles above it; status:done for a Status in the content; by:Grace or by:me for who wrote the newest Version; updated:>2026-01-01, created:2025-06 or created:<2025 for when a Page was last changed or created, by UTC day, month or year; has:attachment, has:comment (an open Thread) and is:template; linksto:"Release plan" for the Pages that link to a Page of that title; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. Without words or phrases to rank by, the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
   search: {
     input: {
       /** The Area to search in; everything the caller can read if absent. */
@@ -1881,13 +1936,33 @@ shown while typing. Besides plain words:
   written: no typos, no other word forms.
 - `area:Handbook`, `area:"Team notes"`: in an Area of that name,
   whatever its case; an Area the caller cannot read matches nothing.
+- `path:Runbooks`, `path:"Engineering/Runbooks/Database"`: beneath a
+  Folder or Page of that title, or that Page itself, whatever its case.
+  Titles before it, each followed by `/`, are those right above it,
+  and the first may be its Area's name. Only what the caller can read
+  counts, so a Folder above that they cannot read is never matched.
+- `status:done`, `status:"on track"`: the content holds a Status with
+  that text, whatever its case.
+- `by:Grace`, `by:"Grace Hopper"`, `by:me`: the newest Version holds
+  changes of the person or Agent of that name, or one word of it,
+  whatever its case. Never matches for a caller without an account.
+- `updated:2026-01-31`, `created:2026-01`, `updated:2026`: last changed
+  (the newest Version, or when created if nobody has written in it) or
+  created on that day, in that month or in that year, in UTC; after
+  `>`, `>=`, `<` or `<=`, after, from, before or until it.
+- `has:attachment`; `has:comment`, an open Thread, which never matches
+  for a caller without an account; `is:template`.
+- `linksto:"Release plan"`: the content, or an open Thread, links to a
+  Page of that title the caller can read, whatever its case; only the
+  content for a caller without an account.
 - `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
   `NOT word`: leaves out the Pages that match it.
 - `a OR b`: either of the two; `OR` and `NOT` only in capitals.
 
 A field name is English and of any case. Whatever does not read as
-one of these, such as an unknown field or an unclosed quote, is
-searched as plain words; a query is never refused. A query of only
+one of these, such as an unknown field, a value a field does not take
+(`has:foo`, `updated:yesterday`) or an unclosed quote, is searched as
+plain words; a query is never refused. A query of only
 exclusions finds nothing. */
       query: string
     }
@@ -1942,6 +2017,16 @@ null for new Pages to start empty. */
       template_id?: string | null
     }
     output: Area
+  }
+  /** Makes a copy of a Page right after it, beneath the same parent, and returns it. The copy has the Page's content as it is now as its first Version, by the caller, with copies of the Page's Attachments, which its content shows and links to instead, and the Page's Tags. It has no Comments and no Grants of its own, as it inherits like any new Page, and is no Template; placeholders stay as they are. The Page alone is copied, without its Subpages. The copy is titled as given, or else like the Page followed by " (copy)". Needs the Read Role on the Page and the Write Role where it is. */
+  duplicate_page: {
+    input: {
+      page_id: string
+      /** The title of the copy. If absent, the Page's title followed by
+" (copy)", the Page's title shortened as far as it must be to fit. */
+      title?: string | null
+    }
+    output: Entry
   }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
@@ -2116,6 +2201,32 @@ of the Page. Needed only when several Sections have this heading. */
       page_id: string
     }
     output: Written
+  }
+  /** Replaces text across Pages: every Page of an Area (area_id), a Page or Folder with everything beneath it (entry_id), or the Pages given (page_ids, such as those search found). Without `confirm` it changes nothing and lists the matches: each Page there with a match that the caller may read, its matches numbered from 1 with the text around them, whether the caller may change it, and a digest. To replace, call it again with the same input and `confirm` listing the Pages to change with their digests and the numbers of any matches to leave out. A Page where a match was added, removed or changed since they were listed is skipped, as is one the caller may only read. Only text is matched, block by block, never across a Page link, Mention, Status, image or line break; link targets are not searched. The replacement is plain text with the formatting of the match's first character. People editing a Page keep their work, and each Page changed gets one Version. At most 1000 matches are replaced at once. Needs the Write Role on each Page changed. */
+  replace_in_pages: {
+    input: {
+      /** Every Page of this Area. Give exactly one of area_id, entry_id and page_ids. */
+      area_id?: string | null
+      /** Leave out to list the matches. To replace: the Pages from that listing
+to change, each with its digest. Pages of the listing not named here are
+left as they are. */
+      confirm?: Confirmed[] | null
+      /** This Page or Folder and everything beneath it. */
+      entry_id?: string | null
+      /** The text to look for. It cannot hold a line break. */
+      find: string
+      /** Whether upper and lower case must match as given. */
+      match_case?: boolean
+      /** These Pages, at most 100. Those that do not exist, are in the Trash or
+cannot be read are left out. */
+      page_ids?: string[] | null
+      /** What takes its place, as plain text; empty to delete what is found. It
+cannot hold a line break. */
+      replace_with?: string
+      /** Whether only whole words match, not part of a longer word. */
+      whole_word?: boolean
+    }
+    output: Replaced
   }
   /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. An Export of a whole Area whose mark an Admin chose holds it in `_area.json` at its top: `format` 1, and the `icon` and `color` chosen. Needs the Read Role. */
   export: {
@@ -2684,6 +2795,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_templates: { browser_only: false, changes: false },
   set_template: { browser_only: false, changes: true },
   set_default_template: { browser_only: false, changes: true },
+  duplicate_page: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },
@@ -2700,6 +2812,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   replace_page: { browser_only: false, changes: true },
   replace_section: { browser_only: false, changes: true },
   append_to_page: { browser_only: false, changes: true },
+  replace_in_pages: { browser_only: false, changes: true },
   export: { browser_only: false, changes: false },
   import: { browser_only: false, changes: true },
   start_import: { browser_only: false, changes: true },

@@ -212,6 +212,7 @@ fn table() -> Vec<Row> {
         ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("list_templates", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("set_template", |f| json!({"page_id": f.page_id, "template": "area"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("duplicate_page", |f| json!({"page_id": f.page_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("set_default_template", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         ("list_comments", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
@@ -307,6 +308,8 @@ fn table() -> Vec<Row> {
         ("set_tokens_need_sign_in", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        // Listing the matches: someone with Read sees what they could not change. ops::replace tests replacing.
+        ("replace_in_pages", |f| json!({"find": "notes", "area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
         (
             "replace_section",

@@ -16,6 +16,12 @@
     ['search_syntax.exclude_example', 'search_syntax.exclude'],
     ['search_syntax.or_example', 'search_syntax.or'],
     ['search_syntax.area_example', 'search_syntax.area'],
+    ['search_syntax.path_example', 'search_syntax.path'],
+    ['search_syntax.status_example', 'search_syntax.status'],
+    ['search_syntax.by_example', 'search_syntax.by'],
+    ['search_syntax.date_example', 'search_syntax.date'],
+    ['search_syntax.has_example', 'search_syntax.has'],
+    ['search_syntax.links_to_example', 'search_syntax.links_to'],
   ]
 
   const id = `search-syntax-${Math.random().toString(36).slice(2)}`

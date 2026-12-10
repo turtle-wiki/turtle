@@ -32,7 +32,7 @@
   import { t, type MessageKey } from '../lib/i18n.svelte'
   import { createEntry } from '../lib/tree'
   import { templatesFor } from '../lib/templates'
-  import { collapsed, ui } from '../lib/ui.svelte'
+  import { folding, openAreas } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   const ROLE_SENTENCES: Record<Role, MessageKey> = {
@@ -58,7 +58,7 @@
   const admin = $derived(area !== null && area.role === 'admin' && !area.partial)
 
   // The sidebar shows the tree of the Area that is on the screen.
-  ui.openArea = id
+  openAreas.open(id)
 
   async function fetchTree() {
     area = (await navigation.loadTree(id)).area
@@ -153,8 +153,8 @@
 
   /** A Folder has no screen of its own: it opens in the sidebar's tree. */
   function openFolder(entry: Entry) {
-    ui.openArea = id
-    collapsed.delete(entry.id)
+    openAreas.open(id)
+    folding.unfold(id, [entry.id])
   }
 
   async function showMenu(entry: Entry, trigger: HTMLElement) {

@@ -183,6 +183,8 @@
 
   /* Layout */
   --width-side: 280px;
+  /* The most of a wide window the sidebar takes, however far its edge is dragged. */
+  --width-side-max: 50vw;
   /* The navigation of the Settings screen, beside its page. */
   --width-settings-nav: 240px;
   --width-text: 46rem;
