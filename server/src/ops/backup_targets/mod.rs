@@ -185,7 +185,7 @@ pub struct BackupTargetId {
 }
 
 fn require_workspace_admin(principal: &Principal) -> Result<(), OpError> {
-    super::require_workspace_admin(principal, "Only a Workspace Admin can manage backups.")
+    super::require_workspace_admin(principal, "Only a Workspace Admin can manage Backup Targets.")
 }
 
 pub fn list_backup_targets(core: &Core, principal: &Principal, _: Nothing) -> OpResult<BackupTargets> {
@@ -196,7 +196,7 @@ pub fn list_backup_targets(core: &Core, principal: &Principal, _: Nothing) -> Op
 pub fn set_git_backup_target(core: &Core, principal: &Principal, input: GitBackupTarget) -> OpResult<BackupTarget> {
     require_workspace_admin(principal)?;
     // A run reads as a person, so the Operator, who is none, sets no target.
-    let set_by = areas::signed_in_member(principal, "Only a Workspace Admin can manage backups.")?;
+    let set_by = areas::signed_in_member(principal, "Only a Workspace Admin can manage Backup Targets.")?;
     let address = valid_address(&input.address, core.local_repositories)?;
     let branch = valid_branch(input.branch.as_deref().unwrap_or(DEFAULT_BRANCH))?;
     let access_token = match input.access_token.as_deref().map(str::trim) {
@@ -257,7 +257,7 @@ pub fn back_up_now(core: &Core, principal: &Principal, input: BackupTargetId) ->
     require_workspace_admin(principal)?;
     one(&core.db(), &input.id)?;
     let Some(_running) = start_running(core) else {
-        return Err(OpError::Conflict("A backup is being written right now. Wait a moment and look again.".into()));
+        return Err(OpError::Conflict("A Backup Target is being written to right now. Wait a moment and look again.".into()));
     };
     run(core, &input.id)?;
     Ok(one(&core.db(), &input.id)?.into())
