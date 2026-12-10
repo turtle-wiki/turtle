@@ -28,6 +28,12 @@ Plain words are all you usually need. When they find too much, a query can say m
 - **`-`** or **`NOT`** before a word, a Tag or a phrase leaves out the Pages that match it, such as `-#ops` or `NOT draft`.
 - **`OR`** between two terms finds the Pages with either of them.
 - **`area:Platform`** keeps only the Pages of the Area of that name. Write a name with spaces in quotes: `area:"Team notes"`.
+- **`path:Runbooks`** keeps the Pages beneath a Folder or Page of that title, and the Page itself. Titles above it go before it with `/`: `path:"Platform/Runbooks"`.
+- **`status:done`** keeps the Pages with that Status in their content.
+- **`by:Grace`** or **`by:me`** keeps the Pages whose newest Version holds that person's changes.
+- **`updated:>2026-01-01`** and **`created:2025-06`** keep the Pages last changed or created on that day, in that month or year, or before (`<`) or after (`>`) it.
+- **`has:attachment`**, **`has:comment`** and **`is:template`** keep the Pages with Attachments, with an open Thread, or that are Templates.
+- **`linksto:"Release plan"`** keeps the Pages that link to a Page of that title.
 
 Try these in this Turtle. They find Pages in the Area Platform, so from here in the Handbook switch the search to **Every Area** first:
 
