@@ -91,6 +91,12 @@ pub enum AreaIcon {
     Sun,
     Coffee,
     Puzzle,
+    Car,
+    Shirt,
+    Ham,
+    Fence,
+    Snowflake,
+    Turtle,
 }
 
 /// A colour an Area's mark can have: the fills and letters of
