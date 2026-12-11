@@ -27,7 +27,7 @@
         "description": "Looking for an Outline alternative? Turtle is an AGPL wiki with email and password sign-in, one binary and SQLite. See where Outline is still ahead.",
         "url": "https://turtle-wiki.app/outline-alternative",
         "datePublished": "2026-11-27",
-        "dateModified": "2026-11-27",
+        "dateModified": "2026-12-11",
         "image": "https://turtle-wiki.app/og.jpg",
         "author": {
           "@type": "Person",
@@ -92,7 +92,7 @@
         </div>
         <div class="byline">
           <img src="/assets/jeremie-constant-128.webp" alt="Jérémie Constant" width="44" height="44">
-          <span><strong>Jérémie Constant</strong>Builds Turtle at novalutions. Updated 27 November 2026.</span>
+          <span><strong>Jérémie Constant</strong>Builds Turtle at novalutions. Updated 11 December 2026.</span>
         </div>
       </div>
 
@@ -135,9 +135,9 @@
         <h3>Sign in with email and password</h3>
         <p>Outline does not store passwords. Sign-in goes through an identity provider, a passkey or an emailed link that needs SMTP. In Turtle, members sign in with email and password, and no Google, Microsoft or OIDC server is required. Since 0.5 they can sign in through an OIDC identity provider instead.</p>
         <h3>One binary instead of a stack</h3>
-        <p>Self-hosted Outline needs PostgreSQL and Redis, with storage on disk or S3. Turtle keeps everything in SQLite plus a data directory. <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">Start it</a> with <code>docker compose up -d</code>. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">To back up</a>, stop Turtle and copy the data directory.</p>
+        <p>Self-hosted Outline needs PostgreSQL and Redis, with storage on disk or S3. Turtle keeps everything in SQLite plus a data directory. <a href="https://docs.turtle-wiki.app/p/0cafd57309c4682cfaa18c08cb4e97cd/installing-turtle">Start it</a> with <code>docker compose up -d</code>. <a href="https://docs.turtle-wiki.app/p/8c9e296e418258974eae3d97005940c4/backup">To back up</a>, run <code>turtle backup</code>, also while Turtle is running; it writes a copy of the data directory.</p>
         <figure class="shot">
-          <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with page tree, toolbar and tags" width="1450" height="840" decoding="async">
+          <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with two Areas open in the sidebar, toolbar and tags" width="1450" height="840" decoding="async">
         </figure>
         <p>Both tools offer MCP. In Turtle, an agent never has more access than the member who connected it, and edits appear as, for example, "Demo Member via Claude". You can <a href="https://docs.turtle-wiki.app/p/bc0fd540efa051762b38074dbbb6ee11/connecting-an-agent">limit a connection</a> to reading or single areas.</p>
         <figure class="shot">
@@ -147,7 +147,7 @@
         <h2 id="moving-from-outline">Moving from Outline to Turtle</h2>
         <p>Outline exports collections as Markdown, and Turtle <a href="https://docs.turtle-wiki.app/p/598c2ff22912822df83b4e5276376498/importing-markdown">imports Markdown</a> into an area. Check links, images and nesting afterwards.</p>
         <figure class="shot narrow">
-          <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
+          <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle area menu with PDF and Markdown export, Markdown import and Import from Confluence" width="870" height="504" loading="lazy" decoding="async">
         </figure>
         <h3>When Outline is the better choice</h3>
         <p>Pick Outline if your team relies on SAML. It is mature, available in 17 languages and has more than 20 integrations. Its Business plan adds AI question answering and an audit log. If you want a hosted wiki today, Outline Cloud is ready and Turtle's is not.</p>

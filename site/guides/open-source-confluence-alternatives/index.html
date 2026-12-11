@@ -129,7 +129,7 @@
         <p><strong>Licence:</strong> AGPL-3.0. No paid edition, no enterprise edition, no CLA.</p>
         <p><a href="/">Turtle</a> is a self-hosted wiki where people and AI agents write documentation together. It ships as one Rust binary with the web app built in and stores data in SQLite plus a data directory, so you run no database server. Live editing, versions, Markdown export and a built-in MCP server are included. Turtle imports Confluence spaces from Data Center and Cloud, and you can try it in the demo. Export the space as CSV or XML with attachments. The tree, attachments, page links, labels and mentions come across, some macros only approximately, and every import leaves an Import report and can be undone. Turtle is early. Per-page permissions and guests came with 0.4, groups and OIDC sign-in with 0.5, comments, backlinks and templates with 0.6. SAML is not supported. The data format may change before 1.0.</p>
         <figure class="shot">
-          <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with page tree, toolbar and tags" width="1450" height="840" decoding="async">
+          <img src="/assets/screenshots/02-page-editor-deploying-to-production.webp" alt="Turtle page editor with two Areas open in the sidebar, toolbar and tags" width="1450" height="840" decoding="async">
         </figure>
 
         <h3>2. Docmost</h3>
@@ -162,7 +162,7 @@
         <p><strong>Marketplace.</strong> Confluence has a large app marketplace. XWiki has about 900 community extensions. The others have integrations or APIs but no marketplace on that scale. Turtle has no plugin marketplace and none is planned. It offers an HTTP API and an MCP server instead.</p>
         <p><strong>Deep permissions.</strong> Confluence supports space permissions, page restrictions and groups. XWiki's migrator can bring those across. Docmost and Outline put page-level permissions or SAML behind paid tiers. Turtle has roles (Read, Write, Admin) per Area and, since 0.4, per page or folder, guests and read-only share links, and since 0.5 groups.</p>
         <figure class="shot narrow">
-          <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle Area menu with PDF and Markdown export and Markdown import" width="870" height="504" loading="lazy" decoding="async">
+          <img src="/assets/screenshots/06-area-menu-export-pdf-markdown-import.webp" alt="Turtle Area menu with PDF and Markdown export, Markdown import and Import from Confluence" width="870" height="504" loading="lazy" decoding="async">
         </figure>
         <p>For step-by-step planning, read <a href="/guides/migrate-from-confluence">How to migrate from Confluence</a>.</p>
 
