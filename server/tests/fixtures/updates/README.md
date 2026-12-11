@@ -34,6 +34,7 @@ in its name.
 | v0.6.0 | 2026-12-09 | `turtle 0.6.0+f1bc981`, built on macOS (aarch64) | 504 KB |
 | v0.7.0 | 2026-12-09 | `turtle 0.7.0+24c728b`, built on macOS (aarch64) | 504 KB |
 | v0.8.0 | 2026-12-09 | `turtle 0.8.0+9cdd057`, built on macOS (aarch64) | 504 KB |
+| v0.9.0 | 2026-12-10 | `turtle 0.9.0+33169ab`, built on Linux (x86_64) | 496 KB |
 
 ## Rules
 
