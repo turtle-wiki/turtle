@@ -14,6 +14,7 @@
   import { FIRST_SETTINGS_PAGE, SETTINGS_PAGES, settingsPagesFor, type SettingsPage, type SettingsPageId, type SettingsSection } from '../lib/settings'
   import AgentsScreen from './AgentsScreen.svelte'
   import AiAndAppsScreen from './AiAndAppsScreen.svelte'
+  import BackupScreen from './BackupScreen.svelte'
   import DeletedAreasScreen from './DeletedAreasScreen.svelte'
   import GroupsScreen from './GroupsScreen.svelte'
   import LanguageScreen from './LanguageScreen.svelte'
@@ -40,6 +41,7 @@
     agents: AgentsScreen,
     'share-links': ShareLinksScreen,
     'pdf-styles': PdfStylesScreen,
+    backup: BackupScreen,
     'deleted-areas': DeletedAreasScreen,
   }
 

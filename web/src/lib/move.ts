@@ -18,12 +18,13 @@ export type PlaceInArea = Pick<Place, 'parent_id' | 'before_id'>
 
 /**
  * Where dropping the Entry `draggedId` on the row of `targetId` puts it in
- * the same tree, or `null` when the drop moves nothing: onto itself or
- * beneath itself, or back where it is.
+ * the tree `entries`, or `null` when the drop moves nothing: onto itself or
+ * beneath itself, or back where it is. An Entry from another Area's tree
+ * goes wherever it is dropped.
  */
 export function dropPlace(entries: Entry[], draggedId: string, targetId: string, zone: DropZone): PlaceInArea | null {
   const dragged = findEntry(entries, draggedId)
-  if (!dragged || draggedId === targetId || findEntry(dragged.children, targetId)) return null
+  if (dragged && (draggedId === targetId || findEntry(dragged.children, targetId))) return null
   const place =
     zone === 'inside'
       ? { parent_id: targetId, before_id: undefined }
@@ -31,8 +32,16 @@ export function dropPlace(entries: Entry[], draggedId: string, targetId: string,
           parent_id: parentOf(entries, targetId),
           before_id: zone === 'before' ? targetId : nextSibling(entries, targetId, draggedId),
         }
+  if (!dragged) return place
   const now = { parent_id: parentOf(entries, draggedId), before_id: nextSibling(entries, draggedId, draggedId) }
   return place.parent_id === now.parent_id && place.before_id === now.before_id ? null : place
+}
+
+/** Where dropping the Entry `draggedId` on the head of the Area with the tree `entries` puts it: at its top; `null` when it is there already. */
+export function topPlace(entries: Entry[], draggedId: string): PlaceInArea | null {
+  const first = entries[0]
+  if (first?.id === draggedId) return null
+  return { parent_id: undefined, before_id: first?.id }
 }
 
 function parentOf(entries: Entry[], id: string): string | undefined {

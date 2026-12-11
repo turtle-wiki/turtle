@@ -11,6 +11,7 @@ export type EntryMenuItem =
   | 'new-page'
   | 'new-folder'
   | 'rename'
+  | 'duplicate'
   | 'move'
   | 'make-template'
   | 'make-workspace-template'
@@ -26,8 +27,8 @@ export type EntryMenuItem =
 
 /**
  * The items of the menu of an Entry, in order, for someone holding `role` on
- * its Area. Changing it, moving it and importing beneath it included, needs Write. Only Pages have
- * an address, so only they offer a link. Anyone who sees it may export it,
+ * its Area. Changing it, moving it and importing beneath it included, needs Write. Only Pages are
+ * duplicated, and only they have an address, so only they offer a link. Anyone who sees it may export it,
  * as a PDF first, and as Markdown when `signedIn`: someone reading a Public
  * Turtle without an account gets the PDF alone. Its Grants are offered when
  * `managesAccess` (see canManageAccess), and a Share Link when `shares`
@@ -45,7 +46,8 @@ export function entryMenuItems(
     workspaceTemplates = false,
   }: { signedIn?: boolean; managesAccess?: boolean; shares?: boolean; template?: TemplateFor | null; workspaceTemplates?: boolean } = {},
 ): EntryMenuItem[] {
-  const changing: EntryMenuItem[] = role === 'read' ? [] : ['new-page', 'new-folder', 'rename', 'move', 'import-markdown', 'import-confluence']
+  const changing: EntryMenuItem[] =
+    role === 'read' ? [] : ['new-page', 'new-folder', 'rename', ...(kind === 'page' ? (['duplicate'] as const) : []), 'move', 'import-markdown', 'import-confluence']
   if (kind === 'page' && role !== 'read') changing.push(...templateItems(template, workspaceTemplates))
   if (managesAccess) changing.push('access')
   const link: EntryMenuItem[] = kind === 'page' ? ['copy-link'] : []
@@ -65,6 +67,18 @@ export function templateItems(template: TemplateFor | null, workspaceTemplates: 
   if (template === 'workspace') return workspaceTemplates ? ['make-template', 'stop-template'] : []
   const forArea: EntryMenuItem = template === 'area' ? 'stop-template' : 'make-template'
   return workspaceTemplates ? [forArea, 'make-workspace-template'] : [forArea]
+}
+
+/** The longest title a Page may have, as the server holds it. */
+const MAX_TITLE_LENGTH = 200
+
+/**
+ * The title of a copy of a Page: its own with the mark of a copy, in the
+ * person's language, its own shortened as far as it must be to fit.
+ */
+export function duplicateTitle(title: string): string {
+  const room = MAX_TITLE_LENGTH - [...t('entry_menu.duplicate_title', { title: '' })].length
+  return t('entry_menu.duplicate_title', { title: [...title].slice(0, room).join('').trimEnd() })
 }
 
 /** Whether someone may make Templates of the whole Workspace from Pages of an Area: a Workspace Admin, outside a Personal Area. */

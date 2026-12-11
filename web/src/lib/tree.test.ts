@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Entry } from './operations.gen'
-import { above, createEntry, findEntry, foldable, visibleRows } from './tree'
+import { above, createEntry, entryIds, findEntry, foldable, visibleRows } from './tree'
 
 const page = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'page', title: id, role: 'write', own_grants: false, children })
 const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'folder', title: id, role: 'write', own_grants: false, children })
@@ -12,23 +12,31 @@ const folder = (id: string, children: Entry[] = []): Entry => ({ id, kind: 'fold
 // Glossary
 const tree = [folder('runbooks', [page('deploying', [page('rollback')]), folder('empty')]), page('glossary')]
 
-const shown = (collapsed: string[]) =>
-  visibleRows(tree, new Set(collapsed)).map(row => `${row.depth} ${row.entry.id}${row.open ? '' : ' (folded)'}`)
+const shown = (unfolded: string[]) =>
+  visibleRows(tree, new Set(unfolded)).map(row => `${row.depth} ${row.entry.id}${row.entry.children.length > 0 && !row.open ? ' (folded)' : ''}`)
 
-test('with nothing folded, every Entry is a row, indented by how deep it sits', () => {
-  expect(shown([])).toEqual(['0 runbooks', '1 deploying', '2 rollback', '1 empty', '0 glossary'])
+test('with nothing unfolded, only the top of the Area shows, folded', () => {
+  expect(shown([])).toEqual(['0 runbooks (folded)', '0 glossary'])
 })
 
-test('a folded Entry hides everything beneath it and says it is folded', () => {
-  expect(shown(['runbooks'])).toEqual(['0 runbooks (folded)', '0 glossary'])
+test('with everything unfolded, every Entry is a row, indented by how deep it sits', () => {
+  expect(shown(['runbooks', 'deploying'])).toEqual(['0 runbooks', '1 deploying', '2 rollback', '1 empty', '0 glossary'])
 })
 
-test('what is folded beneath a folded Entry is still folded when it is opened again', () => {
-  expect(shown(['deploying'])).toEqual(['0 runbooks', '1 deploying (folded)', '1 empty', '0 glossary'])
+test('unfolding an Entry shows what is beneath it, still folded unless it was unfolded too', () => {
+  expect(shown(['runbooks'])).toEqual(['0 runbooks', '1 deploying (folded)', '1 empty', '0 glossary'])
+})
+
+test('what is unfolded beneath a folded Entry stays hidden until that is unfolded', () => {
+  expect(shown(['deploying'])).toEqual(['0 runbooks (folded)', '0 glossary'])
 })
 
 test('only Entries with something beneath them can fold', () => {
   expect(foldable(tree)).toEqual(['runbooks', 'deploying'])
+})
+
+test('every Entry of a tree is named, at any depth', () => {
+  expect(entryIds(tree)).toEqual(['runbooks', 'deploying', 'rollback', 'empty', 'glossary'])
 })
 
 test('the Entries above one are named from the top down', () => {

@@ -32,6 +32,7 @@ test('a Workspace Admin sees the Workspace pages too, Members, Signing in and Gr
     'agents',
     'share-links',
     'pdf-styles',
+    'backup',
     'deleted-areas',
   ])
   expect(settingsPagesFor(admin).filter(page => page.section === 'workspace')[0].id).toBe('members')

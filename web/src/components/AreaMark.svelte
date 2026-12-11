@@ -1,14 +1,24 @@
 <script lang="ts">
   /*
    * An Area's mark: a rounded square with its first letter in the Area's
-   * colour, so an Area is recognised at a glance wherever it shows. The
+   * colour, so an Area is recognised at a glance wherever it shows. Its
+   * Admin may choose an icon in place of the letter, and the colour. The
    * Personal Area has a person instead, being the one that is yours alone.
    */
-  import { areaColor, areaInitial } from '../lib/areaMark'
+  import { areaInitial, markColor, markIcon } from '../lib/areaMark'
+  import type { AreaColor, AreaIcon as IconName } from '../lib/operations.gen'
+  import AreaIcon from './AreaIcon.svelte'
   import Icon from './Icon.svelte'
 
-  const { area, large = false }: { area: { id: string; name: string; personal: boolean }; large?: boolean } = $props()
-  const color = $derived(areaColor(area.id))
+  const {
+    area,
+    large = false,
+  }: {
+    area: { id: string; name: string; personal: boolean; icon?: IconName | null; color?: AreaColor | null }
+    large?: boolean
+  } = $props()
+  const color = $derived(markColor(area))
+  const drawing = $derived(markIcon(area))
 </script>
 
 <span
@@ -21,6 +31,8 @@
 >
   {#if area.personal}
     <Icon name="person" size={large ? 18 : 12} />
+  {:else if drawing}
+    <AreaIcon {drawing} size={large ? 18 : 12} />
   {:else}
     {areaInitial(area.name)}
   {/if}

@@ -140,6 +140,7 @@ fn table() -> Vec<Row> {
         ("get_area", |f| json!({"id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, OK, OK]),
         ("list_areas", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, OK, OK]),
         ("rename_area", |f| json!({"id": f.area_id, "name": "Renamed"}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
+        ("set_area_mark", |f| json!({"area_id": f.area_id, "icon": "rocket", "color": "blue"}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         ("create_page", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("create_folder", |f| json!({"area_id": f.area_id, "title": "New"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("rename_page", |f| json!({"id": f.page_id, "title": "Renamed"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
@@ -195,6 +196,15 @@ fn table() -> Vec<Row> {
         ("list_members_tokens", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("describe_connecting", |_| json!({}), [OK, OK, OK, OK, OK, REFUSED, REFUSED, OK]),
         ("set_connecting_ai", |_| json!({"on": true}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        ("list_backup_targets", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
+        (
+            "set_git_backup_target",
+            |_| json!({"address": "https://github.com/team/wiki-backup.git"}),
+            [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED],
+        ),
+        // No Backup Target is set up, so a Workspace Admin finds none.
+        ("remove_backup_target", |_| json!({"id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
+        ("back_up_now", |_| json!({"id": "made-up"}), [REFUSED, REFUSED, REFUSED, REFUSED, HIDDEN, REFUSED, REFUSED, REFUSED]),
         // This Turtle offers no OAuth, so no connection request exists.
         ("describe_connection_request", |_| json!({"client_id": "made-up"}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
         ("answer_connection_request", |_| json!({"client_id": "made-up", "allow": true}), [HIDDEN, HIDDEN, HIDDEN, HIDDEN, HIDDEN, REFUSED, REFUSED, HIDDEN]),
@@ -211,6 +221,7 @@ fn table() -> Vec<Row> {
         ("remove_tag", |f| json!({"page_id": f.page_id, "tag": "Runbook"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("list_templates", |f| json!({"area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("set_template", |f| json!({"page_id": f.page_id, "template": "area"}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        ("duplicate_page", |f| json!({"page_id": f.page_id}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("set_default_template", |f| json!({"area_id": f.area_id}), [OK, REFUSED, REFUSED, HIDDEN, OK, REFUSED, REFUSED, REFUSED]),
         ("list_comments", |f| json!({"page_id": f.page_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         (
@@ -306,6 +317,8 @@ fn table() -> Vec<Row> {
         ("set_tokens_need_sign_in", |_| json!({}), [REFUSED, REFUSED, REFUSED, REFUSED, OK, REFUSED, REFUSED, REFUSED]),
         ("replace_page", |f| json!({"page_id": f.page_id, "markdown": "New."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
         ("append_to_page", |f| json!({"page_id": f.page_id, "markdown": "More."}), [OK, OK, REFUSED, HIDDEN, OK, REFUSED, REFUSED, OK]),
+        // Listing the matches: someone with Read sees what they could not change. ops::replace tests replacing.
+        ("replace_in_pages", |f| json!({"find": "notes", "area_id": f.area_id}), [OK, OK, OK, HIDDEN, OK, REFUSED, REFUSED, OK]),
         // The Page has no headings, so those who may change it learn that.
         (
             "replace_section",
@@ -436,8 +449,9 @@ fn every_operation_respects_the_role_of_its_caller() {
 }
 
 /// What a Personal Area's own Member cannot do there, though they are its Admin.
-const NEVER_IN_A_PERSONAL_AREA: [&str; 12] = [
+const NEVER_IN_A_PERSONAL_AREA: [&str; 13] = [
     "rename_area",
+    "set_area_mark",
     "list_grants",
     "set_grant",
     "remove_grant",

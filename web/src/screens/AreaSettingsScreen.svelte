@@ -1,12 +1,13 @@
 <script lang="ts">
   /*
    * Area settings: how an Area is set up, in one place, for its Admins. Its
-   * name, the Template its new Pages start from, who has access, its Share
+   * name and mark, the Template its new Pages start from, who has access, its Share
    * Links, its imports and, set apart at the end, deleting it. A Personal
    * Area has only what applies to it: the Template and the imports.
    */
   import { untrack } from 'svelte'
   import { toast } from 'svelte-sonner'
+  import AreaMarkPicker from '../components/AreaMarkPicker.svelte'
   import AreaShareLinks from '../components/AreaShareLinks.svelte'
   import DefaultTemplate from '../components/DefaultTemplate.svelte'
   import Grants from '../components/Grants.svelte'
@@ -25,7 +26,7 @@
   import { mayShare } from '../lib/shareLinks'
   import { reportFailure } from '../lib/toasts'
   import { UNDO_DURATION } from '../lib/trash'
-  import { ui } from '../lib/ui.svelte'
+  import { openAreas } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   // The screen is created anew for every Area, so the ID never changes underneath it.
@@ -42,7 +43,7 @@
   const shares = $derived(area !== null && mayShare(area, !!session.demo))
 
   // The sidebar shows the tree of the Area whose settings these are.
-  ui.openArea = id
+  openAreas.open(id)
 
   async function load() {
     try {
@@ -168,7 +169,13 @@
               <span class="grow name">{area.name}</span>
               <button type="button" class="btn" onclick={() => renameDialog?.open(area?.name)}>{t('common.rename')}</button>
             </div>
-            <!-- The Area's icon and colour (#230) are to come here, under its name. -->
+            <AreaMarkPicker
+              {area}
+              onchange={changed => {
+                area = changed
+                void navigation.refreshAreas()
+              }}
+            />
           </section>
         {/if}
 

@@ -157,3 +157,23 @@ Before tagging 0.9.0, on yet another machine: a cloud container with 4 cores of 
 | restarted, search index rebuilt, 2,000 Pages | 41 MB | 36 MB | 42 MB | 36 MB |
 
 No step needs a fifth more, nor more than about 3 % at any step but the memory kept after the PDF Exports. That one varies from run to run with either version: 140 to 173 MB idle after all of it for 0.8.0 and 152 to 187 MB for 0.9.0, what the allocator and Typst's caches keep of the 3 GB peak. Nothing 0.9 changed runs on these steps except the list of common passwords, which is read only when a password is set. Next to the 0.8.0 run above, everything right after starting is 2 to 3 MB higher; measured on the same machine, 0.8.0 is as high, so that came with the machine, an x86_64 build and a newer glibc where the run before was on aarch64.
+
+## Run of 2026-12-10: Release 0.10.0
+
+Before tagging 0.10.0, on the same kind of machine as the run for 0.9.0 above: a cloud container with 4 cores of an Intel Xeon at 2.1 GHz, Linux 6.18 for x86_64; Rust 1.100, release build, glibc 2.39. 0.10.0 as prepared for its tag in the pull request that adds this run, measured three times, one after the other; each number is the median of its three. Beside it, the 0.9.0 numbers of the run above, not measured again.
+
+| Step | 0.9.0: peak | after the step | 0.10.0: peak | after the step |
+| --- | ---: | ---: | ---: | ---: |
+| idle after starting, empty | 28 MB | 28 MB | 30 MB | 30 MB |
+| Confluence import, 2,000 Pages, 75 MB ZIP | 97 MB | 97 MB | 100 MB | 100 MB |
+| settled, search index caught up | 98 MB | 98 MB | 100 MB | 100 MB |
+| 20 searches | 100 MB | 100 MB | 102 MB | 102 MB |
+| Export of the Area as a ZIP (75 MB), as a download | 100 MB | 100 MB | 102 MB | 102 MB |
+| the same Export in base64 | 296 MB | 103 MB | 295 MB | 104 MB |
+| PDF Export of a Subtree, 1,000 Pages (14 MB) | 1,544 MB | 120 MB | 1,571 MB | 120 MB |
+| PDF Export of the Area, 2,000 Pages (29 MB) | 2,991 MB | 155 MB | 3,062 MB | 183 MB |
+| idle after all of it | 155 MB | 155 MB | 183 MB | 183 MB |
+| restarted, search index as it was | 28 MB | 28 MB | 31 MB | 31 MB |
+| restarted, search index rebuilt, 2,000 Pages | 42 MB | 36 MB | 45 MB | 38 MB |
+
+No step needs a fifth more. Right after starting, 0.10.0 holds 2 to 3 MB more, which carries through the steps after it. I did not pin down where it goes; new at start is a loop that looks every 10 minutes for a Backup Target that is due. Rebuilding the search index peaks 3 MB higher, as the index now keeps the Statuses of every Page for `status:`. The memory kept after the PDF Exports, 178 to 187 MB over the three runs, is within what 0.9.0 kept in its runs, 152 to 187 MB. Nothing else 0.10 changed runs on these steps: Replace across Pages, Duplicate and a backup run are not measured here.

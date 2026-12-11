@@ -42,7 +42,7 @@ pub use uploads::{forget_old as forget_old_uploads, receive as receive_upload, r
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "import",
-        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role.",
+        "Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. An Export's `_area.json` gives the Area the mark it had, where an Admin of the Area imports at its top and no mark is chosen yet; anywhere else it is passed over. Needs the Write Role.",
         import,
     );
     catalogue.add(
@@ -814,6 +814,74 @@ mod tests {
 
     fn import_zip(core: &Core, by: &Principal, area_id: &str, zip: &str) -> Imported {
         import(core, by, ToImport { area_id: area_id.into(), parent_id: None, zip: ZipGiven::sent(zip.to_string()) }).unwrap().output
+    }
+
+    fn mark_of(core: &Core, reader: &Principal, area_id: &str) -> (Option<crate::ops::area_marks::AreaIcon>, Option<crate::ops::area_marks::AreaColor>) {
+        let area = crate::ops::areas::get_area(core, reader, crate::ops::areas::AreaId { id: area_id.into() }).unwrap().output;
+        (area.icon, area.color)
+    }
+
+    #[test]
+    fn an_admin_importing_an_export_at_the_top_of_an_area_brings_its_mark_back() {
+        use crate::ops::area_marks::{set_area_mark, AreaColor, AreaIcon, NewAreaMark};
+        use crate::ops::export::{export, ToExport};
+        use crate::ops::permissions::Role;
+        use crate::ops::testing::give_role;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let ken = member(&core, "Ken", false);
+        let handbook = area(&core, &grace, "Handbook");
+        let entry = NewEntry { area_id: handbook.clone(), parent_id: None, title: "Runbook".into() };
+        crate::ops::tree::create_page(&core, &grace, entry.into()).unwrap();
+        set_area_mark(&core, &grace, NewAreaMark { area_id: handbook.clone(), icon: Some(AreaIcon::Rocket), color: Some(AreaColor::Blue) }).unwrap();
+        let zip = export(&core, &grace, ToExport { area_id: handbook, entry_id: None, comments: false, as_download: false }).unwrap().output.content.unwrap();
+
+        // A Writer brings in the Pages, not the mark.
+        let written = area(&core, &grace, "Written");
+        give_role(&core, &written, &ken, Role::Write);
+        let imported = import_zip(&core, &ken, &written, &zip);
+        assert_eq!(outline(&core, &grace, &written), ["Runbook"]);
+        assert_eq!(mark_of(&core, &grace, &written), (None, None));
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+
+        // Nor does an import beneath a Page.
+        let beneath = area(&core, &grace, "Beneath");
+        let parent = crate::ops::tree::create_page(&core, &grace, NewEntry { area_id: beneath.clone(), parent_id: None, title: "Top".into() }.into()).unwrap().output.id;
+        let input = ToImport { area_id: beneath.clone(), parent_id: Some(parent), zip: ZipGiven::sent(zip.clone()) };
+        assert!(import(&core, &grace, input).unwrap().output.problems.is_empty());
+        assert_eq!(mark_of(&core, &grace, &beneath), (None, None));
+
+        // An Admin's import at the top of an Area brings it back.
+        let engineering = area(&core, &grace, "Engineering");
+        let imported = import_zip(&core, &grace, &engineering, &zip);
+        assert_eq!(mark_of(&core, &grace, &engineering), (Some(AreaIcon::Rocket), Some(AreaColor::Blue)));
+        assert!(imported.problems.is_empty(), "{:?}", imported.problems);
+        assert_eq!(imported.report_page_id, None);
+
+        // But never over a mark chosen there.
+        let chosen = area(&core, &grace, "Chosen");
+        set_area_mark(&core, &grace, NewAreaMark { area_id: chosen.clone(), icon: None, color: Some(AreaColor::Teal) }).unwrap();
+        import_zip(&core, &grace, &chosen, &zip);
+        assert_eq!(mark_of(&core, &grace, &chosen), (None, Some(AreaColor::Teal)));
+    }
+
+    #[test]
+    fn a_mark_the_import_does_not_know_is_left_out_and_told() {
+        use crate::ops::area_marks::AreaColor;
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+
+        let imported = import_into(&core, &grace, &area_id, &[("_area.json", r#"{"format": 1, "icon": "unicorn", "color": "green"}"#), ("Runbook.md", "Hi\n")]);
+
+        assert_eq!(mark_of(&core, &grace, &area_id), (None, Some(AreaColor::Green)));
+        let told: Vec<(&str, &str)> = imported.problems.iter().map(|problem| (problem.file.as_str(), problem.message.as_str())).collect();
+        assert_eq!(told, [("_area.json", "Its icon \"unicorn\" is not one this Turtle offers, so the Area's mark has none chosen.")]);
+
+        let other = area(&core, &grace, "Other");
+        let imported = import_into(&core, &grace, &other, &[("_area.json", "not JSON")]);
+        assert_eq!(mark_of(&core, &grace, &other), (None, None));
+        assert_eq!(imported.problems[0].message, "It could not be read, so the Area's mark was left as it is.");
     }
 
     #[test]

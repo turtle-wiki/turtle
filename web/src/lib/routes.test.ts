@@ -176,6 +176,7 @@ test('Settings has an address, and each of its pages one beneath it', () => {
     '/settings/workspace/agents': 'agents',
     '/settings/workspace/share-links': 'share-links',
     '/settings/workspace/pdf-styles': 'pdf-styles',
+    '/settings/workspace/backup': 'backup',
     '/settings/workspace/deleted-areas': 'deleted-areas',
   }
   for (const [address, page] of Object.entries(pages)) {

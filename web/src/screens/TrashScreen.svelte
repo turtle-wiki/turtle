@@ -19,7 +19,7 @@
   import { exactTime, relativeTime } from '../lib/time'
   import { reportFailure } from '../lib/toasts'
   import { daysLeft, deletedBy, endsSoon, whereItWas } from '../lib/trash'
-  import { ui } from '../lib/ui.svelte'
+  import { openAreas } from '../lib/ui.svelte'
   import NotFoundScreen from './NotFoundScreen.svelte'
 
   // The screen is created anew for every Area, so the ID never changes underneath it.
@@ -37,7 +37,7 @@
   const unfolded = new SvelteSet<string>()
 
   // The sidebar shows the tree of the Area whose Trash this is.
-  ui.openArea = areaId
+  openAreas.open(areaId)
 
   async function load() {
     try {

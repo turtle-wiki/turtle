@@ -21,6 +21,9 @@ export type Anchor = {
 }
 
 export type Area = {
+  /** The colour of its mark, as set_area_mark chose it; null for the one
+Turtle derives from the Area's ID. */
+  color?: AreaColor | null
   /** The ID of the Template a new Page of the Area starts from in the web
 app, unless whoever creates it picks an empty Page or another
 Template; set_default_template chooses it. Null when none is chosen,
@@ -28,6 +31,9 @@ or while the one chosen is not a Template list_templates offers the
 caller here. create_page does not start from it by itself: give it
 there as `template_id`. */
   default_template_id?: string | null
+  /** The icon its mark shows in place of the first letter of its name, as
+set_area_mark chose it; null for the letter. */
+  icon?: AreaIcon | null
   id: string
   name: string
   /** Whether the caller reaches only some Subtrees of the Area, through
@@ -40,6 +46,10 @@ granted, renamed or deleted. Nobody else ever sees it. */
   /** The Role the caller holds on the Area. */
   role: Role
 }
+
+export type AreaColor = "green" | "blue" | "sand" | "red" | "purple" | "teal"
+
+export type AreaIcon = "book-open" | "notebook-pen" | "library" | "file-text" | "archive" | "inbox" | "bookmark" | "newspaper" | "briefcase" | "building-2" | "house" | "store" | "landmark" | "users" | "handshake" | "contact" | "rocket" | "target" | "flag" | "trophy" | "star" | "heart" | "lightbulb" | "sparkles" | "code" | "terminal" | "bug" | "server" | "database" | "cpu" | "wrench" | "settings" | "shield" | "lock" | "key" | "scale" | "chart-column" | "chart-line" | "chart-pie" | "calculator" | "wallet" | "receipt" | "shopping-cart" | "package" | "truck" | "megaphone" | "mail" | "message-circle" | "calendar" | "clock" | "graduation-cap" | "flask-conical" | "stethoscope" | "palette" | "pen-tool" | "camera" | "music" | "globe" | "map" | "compass" | "leaf" | "sun" | "coffee" | "puzzle"
 
 export type AreaList = {
   areas: Area[]
@@ -106,6 +116,43 @@ their titles, at most 500. */
   pages: Backlink[]
 }
 
+export type BackupOutcome = "pushed" | "unchanged" | "access_refused" | "not_found" | "branch_moved" | "unreachable" | "no_git" | "set_by_no_admin" | "token_unreadable" | "failed"
+
+export type BackupRun = {
+  /** When it ran, in seconds since the Unix epoch. */
+  at: number
+  /** The commit the branch held after it, for a run that worked. */
+  commit?: string | null
+  outcome: BackupOutcome
+}
+
+export type BackupTarget = {
+  /** The repository's HTTPS address. */
+  address: string
+  /** The branch Turtle writes to. */
+  branch: string
+  /** Whether an access token is set; the token itself is never given back. */
+  has_access_token: boolean
+  id: string
+  /** What kind of place it is: `git`, a Git repository, for now the only kind. */
+  kind: string
+  /** How the last run went; none before the first. */
+  last_run?: BackupRun | null
+  /** When the next run is due by itself, in seconds since the Unix epoch. */
+  next_run_at: number
+  /** When it was last set up, in seconds since the Unix epoch. */
+  set_at: number
+  /** The name of the Workspace Admin who set it up, as whom a run reads. */
+  set_by: string
+}
+
+export type BackupTargets = {
+  /** Whether an access token can be saved: whoever runs Turtle has set
+`TURTLE_SECRET_KEY`, which seals it (ADR-0021). */
+  can_keep_access_token: boolean
+  targets: BackupTarget[]
+}
+
 export type CallingAgent = {
   id: string
   name: string
@@ -148,6 +195,14 @@ export type Comparison = {
   from: VersionSummary
   lines: ComparedLine[]
   to: VersionSummary
+}
+
+export type Confirmed = {
+  /** The digest the listing gave the Page. */
+  digest: string
+  /** The numbers of its matches to leave as they are, as the listing numbered them. */
+  leave_out?: number[]
+  page_id: string
 }
 
 export type Connecting = {
@@ -557,6 +612,16 @@ lead to Confluence. */
   skipped: number
 }
 
+export type Match = {
+  /** The text after it, to the end of its block or ending in "…". */
+  after: string
+  /** The text before it, from the start of its block or ending in "…". */
+  before: string
+  number: number
+  /** What matched. */
+  text: string
+}
+
 export type Member = {
   email: string
   /** An outside person invited to chosen Areas or Subtrees: no Personal
@@ -710,6 +775,28 @@ export type PageMarkdown = {
   id: string
   markdown: string
   title: string
+}
+
+export type PageMatches = {
+  area_id: string
+  /** How many matches it holds. */
+  count: number
+  /** Stands for its matches, what each says in order. Hand it back in `confirm`. */
+  digest: string
+  /** Its matches in the order they stand, numbered from 1; empty when `too_many`. */
+  matches: Match[]
+  /** Whether the caller may change it. One they may only read is skipped. */
+  may_change: boolean
+  /** What became of it; none when the matches were only listed. */
+  outcome?: ReplaceOutcome | null
+  page_id: string
+  /** The Folders and Pages above it, top first. */
+  path: PathEntry[]
+  /** How many matches were replaced in it. */
+  replaced: number
+  title: string
+  /** The Version that holds the change, when it was changed. */
+  version?: VersionSummary | null
 }
 
 export type PageTags = {
@@ -909,6 +996,21 @@ export type Release = {
 `0.2.0+dev` when the commit is not known. */
   number: string
 }
+
+export type Replaced = {
+  /** False when the matches were only listed and nothing changed. */
+  applied: boolean
+  /** How many matches these Pages hold together. */
+  count: number
+  /** Each Page with a match that the caller may read, in the order of the
+tree or of the Pages given. */
+  pages: PageMatches[]
+  /** True when they hold more than are replaced at once: the Pages are then
+listed without their matches, and only some of them can be confirmed. */
+  too_many: boolean
+}
+
+export type ReplaceOutcome = "changed" | "left_out" | "read_only" | "changed_since_listed" | "failed"
 
 export type Restored = {
   /** The new Version, which says what the restored one said. None when the
@@ -1577,6 +1679,54 @@ included. Absent for content that is in no Page yet. */
     }
     output: Area
   }
+  /** Chooses the mark shown beside an Area's name: an icon from Turtle's palette in place of the first letter of its name, and a colour from Turtle's palette in place of the one Turtle derives from the Area's ID. Null goes back to the first letter, or to the derived colour. Returns the Area. Needs the Admin Role on it. A Personal Area keeps its own mark. */
+  set_area_mark: {
+    input: {
+      area_id: string
+      /** The colour; null or absent for the one Turtle derives from the Area's ID. */
+      color?: AreaColor | null
+      /** The icon in place of the first letter; null or absent for the letter. */
+      icon?: AreaIcon | null
+    }
+    output: Area
+  }
+  /** Lists the Backup Targets: where Turtle writes the Export of every Area but the Personal Areas by itself, once a day and when asked, with how the last run went. For now there is at most one, a Git repository. Its access token is never given back, only whether one is set. Only a Workspace Admin can list them. */
+  list_backup_targets: {
+    input: Record<string, never>
+    output: BackupTargets
+  }
+  /** Makes a Git repository the Workspace's Backup Target, or changes the one there is. Turtle then writes the Export of every Area but the Personal Areas into the branch, as one directory per Area, once a day and on back_up_now, and replaces whatever else the branch holds, so give it a branch nothing else writes to. It reads as the Workspace Admin who sets the target, also Pages a Grant keeps from others, so the repository must be as private as the Workspace. Only a Workspace Admin can set it. */
+  set_git_backup_target: {
+    input: {
+      /** An access token that may write to the repository, such as a GitHub
+fine-grained token or a GitLab project access token. If absent or empty, the
+one set before is kept while the address stays the same; a new
+address never gets the old token. Turtle keeps it sealed with
+`TURTLE_SECRET_KEY`, and refuses one while that is not set. */
+      access_token?: string | null
+      /** The repository's address, starting `https://`, such as
+`https://github.com/team/wiki-backup.git`. A user name the host wants
+with the token goes before the host, as in `https://oauth2@gitlab.com/…`. */
+      address: string
+      /** The branch to write to; `main` if absent. */
+      branch?: string | null
+    }
+    output: BackupTarget
+  }
+  /** Stops writing to a Backup Target and forgets it with its access token. What was written to it stays there. Only a Workspace Admin can remove it. */
+  remove_backup_target: {
+    input: {
+      id: string
+    }
+    output: null
+  }
+  /** Writes the Export of every Area but the Personal Areas to a Backup Target now, and answers with the target once it is done, its last run telling how it went. Only one run happens at a time. Only a Workspace Admin can start it. */
+  back_up_now: {
+    input: {
+      id: string
+    }
+    output: BackupTarget
+  }
   /** Lists the Grants of an Area, or with entry_id those of a Page or Folder that has its own, the invitations of Guests there not accepted yet, and the active Members, Guests, Groups and standalone Agents a Grant can be given to. A Group's Grant names the active Members in it. The Admins of the Area are listed on a Page or Folder too, as Admin of the Area. Needs the Admin Role on the Area, or on the Page or Folder. A Personal Area has no Grants. */
   list_grants: {
     input: {
@@ -1841,7 +1991,7 @@ document update, in base64. The web app sends it in place of
     }
     output: RecentPageList
   }
-  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
+  /** Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; "an exact phrase" for words next to each other as written, without typos or other word forms; area:Handbook or area:"Team notes" for an Area by its name; path:Runbooks or path:"Engineering/Runbooks" for the Pages beneath a Folder or Page by its title, after the titles above it; status:done for a Status in the content; by:Grace or by:me for who wrote the newest Version; updated:>2026-01-01, created:2025-06 or created:<2025 for when a Page was last changed or created, by UTC day, month or year; has:attachment, has:comment (an open Thread) and is:template; linksto:"Release plan" for the Pages that link to a Page of that title; -word, -tag:draft, -"a phrase" or NOT word to leave out what matches; a OR b for either of two. Without words or phrases to rank by, the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear. */
   search: {
     input: {
       /** The Area to search in; everything the caller can read if absent. */
@@ -1860,13 +2010,33 @@ shown while typing. Besides plain words:
   written: no typos, no other word forms.
 - `area:Handbook`, `area:"Team notes"`: in an Area of that name,
   whatever its case; an Area the caller cannot read matches nothing.
+- `path:Runbooks`, `path:"Engineering/Runbooks/Database"`: beneath a
+  Folder or Page of that title, or that Page itself, whatever its case.
+  Titles before it, each followed by `/`, are those right above it,
+  and the first may be its Area's name. Only what the caller can read
+  counts, so a Folder above that they cannot read is never matched.
+- `status:done`, `status:"on track"`: the content holds a Status with
+  that text, whatever its case.
+- `by:Grace`, `by:"Grace Hopper"`, `by:me`: the newest Version holds
+  changes of the person or Agent of that name, or one word of it,
+  whatever its case. Never matches for a caller without an account.
+- `updated:2026-01-31`, `created:2026-01`, `updated:2026`: last changed
+  (the newest Version, or when created if nobody has written in it) or
+  created on that day, in that month or in that year, in UTC; after
+  `>`, `>=`, `<` or `<=`, after, from, before or until it.
+- `has:attachment`; `has:comment`, an open Thread, which never matches
+  for a caller without an account; `is:template`.
+- `linksto:"Release plan"`: the content, or an open Thread, links to a
+  Page of that title the caller can read, whatever its case; only the
+  content for a caller without an account.
 - `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
   `NOT word`: leaves out the Pages that match it.
 - `a OR b`: either of the two; `OR` and `NOT` only in capitals.
 
 A field name is English and of any case. Whatever does not read as
-one of these, such as an unknown field or an unclosed quote, is
-searched as plain words; a query is never refused. A query of only
+one of these, such as an unknown field, a value a field does not take
+(`has:foo`, `updated:yesterday`) or an unclosed quote, is searched as
+plain words; a query is never refused. A query of only
 exclusions finds nothing. */
       query: string
     }
@@ -1921,6 +2091,16 @@ null for new Pages to start empty. */
       template_id?: string | null
     }
     output: Area
+  }
+  /** Makes a copy of a Page right after it, beneath the same parent, and returns it. The copy has the Page's content as it is now as its first Version, by the caller, with copies of the Page's Attachments, which its content shows and links to instead, and the Page's Tags. It has no Comments and no Grants of its own, as it inherits like any new Page, and is no Template; placeholders stay as they are. The Page alone is copied, without its Subpages. The copy is titled as given, or else like the Page followed by " (copy)". Needs the Read Role on the Page and the Write Role where it is. */
+  duplicate_page: {
+    input: {
+      page_id: string
+      /** The title of the copy. If absent, the Page's title followed by
+" (copy)", the Page's title shortened as far as it must be to fit. */
+      title?: string | null
+    }
+    output: Entry
   }
   /** Lists the Comments on a Page in their Threads, the oldest Thread first, each Comment after the one it follows. A Thread about a passage gives the text it quoted and whether that passage is still in the Page. Resolved Threads are left out unless asked for; how many there are is told either way. Needs the Read Role. */
   list_comments: {
@@ -2096,7 +2276,33 @@ of the Page. Needed only when several Sections have this heading. */
     }
     output: Written
   }
-  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role. */
+  /** Replaces text across Pages: every Page of an Area (area_id), a Page or Folder with everything beneath it (entry_id), or the Pages given (page_ids, such as those search found). Without `confirm` it changes nothing and lists the matches: each Page there with a match that the caller may read, its matches numbered from 1 with the text around them, whether the caller may change it, and a digest. To replace, call it again with the same input and `confirm` listing the Pages to change with their digests and the numbers of any matches to leave out. A Page where a match was added, removed or changed since they were listed is skipped, as is one the caller may only read. Only text is matched, block by block, never across a Page link, Mention, Status, image or line break; link targets are not searched. The replacement is plain text with the formatting of the match's first character. People editing a Page keep their work, and each Page changed gets one Version. At most 1000 matches are replaced at once. Needs the Write Role on each Page changed. */
+  replace_in_pages: {
+    input: {
+      /** Every Page of this Area. Give exactly one of area_id, entry_id and page_ids. */
+      area_id?: string | null
+      /** Leave out to list the matches. To replace: the Pages from that listing
+to change, each with its digest. Pages of the listing not named here are
+left as they are. */
+      confirm?: Confirmed[] | null
+      /** This Page or Folder and everything beneath it. */
+      entry_id?: string | null
+      /** The text to look for. It cannot hold a line break. */
+      find: string
+      /** Whether upper and lower case must match as given. */
+      match_case?: boolean
+      /** These Pages, at most 100. Those that do not exist, are in the Trash or
+cannot be read are left out. */
+      page_ids?: string[] | null
+      /** What takes its place, as plain text; empty to delete what is found. It
+cannot hold a line break. */
+      replace_with?: string
+      /** Whether only whole words match, not part of a longer word. */
+      whole_word?: boolean
+    }
+    output: Replaced
+  }
+  /** Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. An Export of a whole Area whose mark an Admin chose holds it in `_area.json` at its top: `format` 1, and the `icon` and `color` chosen. Needs the Read Role. */
   export: {
     input: {
       area_id: string
@@ -2114,7 +2320,7 @@ left out when this is. */
     }
     output: Export
   }
-  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. Needs the Write Role. */
+  /** Imports a ZIP of Markdown files, sent in base64 or uploaded before, into an Area or beneath one of its Pages or Folders: an Export of Turtle's, or any folder of Markdown. Directories become the tree: a Markdown file is a Page, a directory of the same name holds what is beneath it, and a directory without one becomes a Folder. Frontmatter, where a file has it, gives the title, whether it is a page or a folder, the position among its siblings, the Tags, what a Page is a Template for (`template: area` or `template: workspace`; one for the whole Workspace becomes one for its Area unless a Workspace Admin imports it outside a Personal Area) and an ID, which is kept if nothing has it yet; without frontmatter a Page is titled after its file name. Relative links between the files become Page links, and files they refer to, and those in a Page's `_attachments` directory, become its Attachments. A file that cannot be imported is reported with the reason and the rest comes in. When something did not come across (a file that could not be imported, a file no Page links to or holds, a link that leads to no file in the ZIP, or HTML Turtle keeps as text), an Import report is written as a Page beside what was imported, listing it and the Pages to check, and the answer names that Page. An Export's `_area.json` gives the Area the mark it had, where an Admin of the Area imports at its top and no mark is chosen yet; anywhere else it is passed over. Needs the Write Role. */
   import: {
     input: {
       area_id: string
@@ -2624,6 +2830,11 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   get_area: { browser_only: false, changes: false },
   list_areas: { browser_only: false, changes: false },
   rename_area: { browser_only: false, changes: true },
+  set_area_mark: { browser_only: false, changes: true },
+  list_backup_targets: { browser_only: false, changes: false },
+  set_git_backup_target: { browser_only: false, changes: true },
+  remove_backup_target: { browser_only: false, changes: true },
+  back_up_now: { browser_only: false, changes: true },
   list_grants: { browser_only: false, changes: false },
   set_grant: { browser_only: false, changes: true },
   remove_grant: { browser_only: false, changes: true },
@@ -2662,6 +2873,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   list_templates: { browser_only: false, changes: false },
   set_template: { browser_only: false, changes: true },
   set_default_template: { browser_only: false, changes: true },
+  duplicate_page: { browser_only: false, changes: true },
   list_comments: { browser_only: false, changes: false },
   add_comment: { browser_only: false, changes: true },
   resolve_thread: { browser_only: false, changes: true },
@@ -2678,6 +2890,7 @@ export const OPERATIONS: { [N in keyof Operations]: { browser_only: boolean; cha
   replace_page: { browser_only: false, changes: true },
   replace_section: { browser_only: false, changes: true },
   append_to_page: { browser_only: false, changes: true },
+  replace_in_pages: { browser_only: false, changes: true },
   export: { browser_only: false, changes: false },
   import: { browser_only: false, changes: true },
   start_import: { browser_only: false, changes: true },

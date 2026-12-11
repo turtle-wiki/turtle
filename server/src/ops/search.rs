@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue.add(
         "search",
-        "Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; \"an exact phrase\" for words next to each other as written, without typos or other word forms; area:Handbook or area:\"Team notes\" for an Area by its name; -word, -tag:draft, -\"a phrase\" or NOT word to leave out what matches; a OR b for either of two. With only Tags and Areas the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear.",
+        "Searches the titles, the content and the Attachment file names of the Pages the caller can read, in one Area or everywhere. Tolerates typos and English and German word forms, and ranks matches in a title first. Every word must match. The query also takes: tag:runbook or #runbook for Pages that carry a Tag; title:deploy for a word in the title only; \"an exact phrase\" for words next to each other as written, without typos or other word forms; area:Handbook or area:\"Team notes\" for an Area by its name; path:Runbooks or path:\"Engineering/Runbooks\" for the Pages beneath a Folder or Page by its title, after the titles above it; status:done for a Status in the content; by:Grace or by:me for who wrote the newest Version; updated:>2026-01-01, created:2025-06 or created:<2025 for when a Page was last changed or created, by UTC day, month or year; has:attachment, has:comment (an open Thread) and is:template; linksto:\"Release plan\" for the Pages that link to a Page of that title; -word, -tag:draft, -\"a phrase\" or NOT word to leave out what matches; a OR b for either of two. Without words or phrases to rank by, the Pages come in the order of their titles; with only exclusions nothing is found. What does not read as any of these is searched as plain words, never refused. Pages the caller cannot read never appear.",
         search,
     )
     .changes = false;
@@ -39,13 +39,33 @@ pub struct SearchQuery {
     ///   written: no typos, no other word forms.
     /// - `area:Handbook`, `area:"Team notes"`: in an Area of that name,
     ///   whatever its case; an Area the caller cannot read matches nothing.
+    /// - `path:Runbooks`, `path:"Engineering/Runbooks/Database"`: beneath a
+    ///   Folder or Page of that title, or that Page itself, whatever its case.
+    ///   Titles before it, each followed by `/`, are those right above it,
+    ///   and the first may be its Area's name. Only what the caller can read
+    ///   counts, so a Folder above that they cannot read is never matched.
+    /// - `status:done`, `status:"on track"`: the content holds a Status with
+    ///   that text, whatever its case.
+    /// - `by:Grace`, `by:"Grace Hopper"`, `by:me`: the newest Version holds
+    ///   changes of the person or Agent of that name, or one word of it,
+    ///   whatever its case. Never matches for a caller without an account.
+    /// - `updated:2026-01-31`, `created:2026-01`, `updated:2026`: last changed
+    ///   (the newest Version, or when created if nobody has written in it) or
+    ///   created on that day, in that month or in that year, in UTC; after
+    ///   `>`, `>=`, `<` or `<=`, after, from, before or until it.
+    /// - `has:attachment`; `has:comment`, an open Thread, which never matches
+    ///   for a caller without an account; `is:template`.
+    /// - `linksto:"Release plan"`: the content, or an open Thread, links to a
+    ///   Page of that title the caller can read, whatever its case; only the
+    ///   content for a caller without an account.
     /// - `-word`, `-tag:draft`, `-#draft`, `-"a phrase"`, `-title:x`, or
     ///   `NOT word`: leaves out the Pages that match it.
     /// - `a OR b`: either of the two; `OR` and `NOT` only in capitals.
     ///
     /// A field name is English and of any case. Whatever does not read as
-    /// one of these, such as an unknown field or an unclosed quote, is
-    /// searched as plain words; a query is never refused. A query of only
+    /// one of these, such as an unknown field, a value a field does not take
+    /// (`has:foo`, `updated:yesterday`) or an unclosed quote, is searched as
+    /// plain words; a query is never refused. A query of only
     /// exclusions finds nothing.
     pub query: String,
     /// The Area to search in; everything the caller can read if absent.
@@ -107,6 +127,7 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         }
     }
     let areas = areas_by_name(core, principal, &query)?;
+    let answered = super::search_terms::answer(&core.db(), principal, &query)?;
     // The index keeps out what the caller could not read when it last caught
     // up, which is what makes a search fast; the database has the last word
     // on each hit. When it drops some, the index is asked for more, so the
@@ -121,6 +142,7 @@ pub fn search(core: &Core, principal: &Principal, input: SearchQuery) -> OpResul
         let hits = core.search.search(&crate::search::Search {
             query: &query,
             areas: &areas,
+            answered: &answered,
             area_id: input.area_id.as_deref(),
             readable: Some(&readable),
             pages: pages.as_deref(),
@@ -265,9 +287,21 @@ fn document(db: &Connection, page_id: &str) -> anyhow::Result<Option<PageDocumen
     let text = crate::model::plain_text(&blocks);
     let links = crate::model::linked_pages(&blocks);
     let comment_links = super::comments::linked_pages(db, page_id)?;
+    let statuses = crate::model::statuses(&blocks);
     let tags = tags::tags_of(db, page_id)?;
     let attachment_names = attachments::names_of(db, page_id)?;
-    Ok(Some(PageDocument { page_id: page_id.to_string(), area_id, access, title, text, tags, attachment_names, links, comment_links }))
+    Ok(Some(PageDocument {
+        page_id: page_id.to_string(),
+        area_id,
+        access,
+        title,
+        text,
+        tags,
+        attachment_names,
+        statuses,
+        links,
+        comment_links,
+    }))
 }
 
 #[cfg(test)]
@@ -1289,7 +1323,7 @@ mod tests {
         assert_eq!(found(&core, &grace, "foo:bar"), ["Setup"]);
         assert_eq!(found(&core, &grace, r#"deploy "blue gre"#), ["Setup"]);
         assert_eq!(found(&core, &grace, "deploy -"), ["Setup"]);
-        for query in ["title:", "OR", "NOT", "-", r#"""#, r#"title:"""#, "a OR", "NOT OR -", "tag:", "#", "area:"] {
+        for query in ["title:", "OR", "NOT", "-", r#"""#, r#"title:"""#, "a OR", "NOT OR -", "tag:", "#", "area:", "path:/", "has:foo", "is:", "updated:>", "by:", r#"linksto:"""#, "status: x"] {
             core.catch_up_search().unwrap();
             let input = SearchQuery { query: query.into(), area_id: None, limit: None };
             assert!(search(&core, &grace, input).is_ok(), "{query}");

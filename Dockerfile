@@ -27,9 +27,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # volume takes that owner.
 RUN mkdir /data
 
-# Only the C runtime Rust binaries link against: no shell, no package
-# manager, no build tools, and a non-root user.
-FROM gcr.io/distroless/cc-debian12:nonroot
+# Debian with only what Turtle runs: the C runtime, and `git` with the web's
+# root certificates, which a Backup Target's run calls (#229). No build tools,
+# and the user `nonroot` with the uid and gid the distroless image had, so
+# data volumes written by earlier images keep their owner.
+FROM docker.io/library/debian:bookworm-slim
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 65532 nonroot \
+    && useradd --uid 65532 --gid 65532 --no-create-home --home-dir /home/nonroot --shell /usr/sbin/nologin nonroot
 COPY --from=server /turtle /usr/local/bin/turtle
 COPY --from=server --chown=nonroot:nonroot /data /data
 ENV TURTLE_DATA=/data \
@@ -38,7 +45,7 @@ ENV TURTLE_DATA=/data \
 VOLUME /data
 EXPOSE 4100
 USER nonroot
-# The image has no shell or curl, so Turtle asks itself: `turtle health`
+# The image has no curl, so Turtle asks itself: `turtle health`
 # calls /healthz on TURTLE_HOST and TURTLE_PORT (docs/settings.md).
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
     CMD ["/usr/local/bin/turtle", "health"]

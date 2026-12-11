@@ -634,6 +634,33 @@ const MIGRATIONS: &[&str] = &[
     // Comment makes no Thread wait for anyone.
     "ALTER TABLE comments ADD COLUMN author_name TEXT;
      ALTER TABLE comments ADD COLUMN import_id TEXT REFERENCES imports (id) ON DELETE SET NULL;",
+    // An Area's mark (#230): the icon and colour its Admin chose, each a
+    // name from the palettes in `ops::area_marks`; NULL for the first
+    // letter of its name and the colour derived from its ID, which every
+    // Area had before.
+    "ALTER TABLE areas ADD COLUMN icon TEXT;
+     ALTER TABLE areas ADD COLUMN color TEXT;",
+    // Backup Targets (#229): where Turtle writes the Export of every Area
+    // but the Personal Areas by itself, once a day and when asked. For now
+    // one Git repository, reached over HTTPS with an access token, sealed
+    // with TURTLE_SECRET_KEY and given back by no operation (ADR-0021); empty
+    // for none. `kind` lets other places fit later.
+    // A run reads as the Workspace Admin who set the target up. The last
+    // run's outcome is kept for the settings screen: `last_outcome` is
+    // `pushed`, `unchanged` or why it failed, `last_commit` what the branch
+    // then held.
+    "CREATE TABLE backup_targets (
+         id TEXT PRIMARY KEY,
+         kind TEXT NOT NULL CHECK (kind IN ('git')),
+         address TEXT NOT NULL,
+         branch TEXT NOT NULL,
+         sealed_access_token TEXT NOT NULL,
+         set_by TEXT NOT NULL REFERENCES members (id),
+         set_at INTEGER NOT NULL,
+         last_run_at INTEGER,
+         last_outcome TEXT,
+         last_commit TEXT
+     );",
 ];
 
 /// Refuses a database that the running Turtle has not brought up to this
@@ -979,6 +1006,32 @@ mod tests {
         db.execute("DELETE FROM nodes WHERE id = 'p1'", []).unwrap();
         let default: Option<String> = db.query_row("SELECT default_template_id FROM areas WHERE id = 'a1'", [], |row| row.get(0)).unwrap();
         assert_eq!(default, None);
+    }
+
+    #[test]
+    fn areas_that_already_exist_keep_their_letter_and_colour() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let path = database_in(data_dir.path()).unwrap();
+        {
+            // As the database was before an Area had a mark of its own. Found
+            // by what it adds, for a later migration may be added behind it.
+            let old = Connection::open(&path).unwrap();
+            let before = MIGRATIONS
+                .iter()
+                .position(|migration| migration.contains("ADD COLUMN icon "))
+                .expect("the migration that brings an Area's mark");
+            for migration in &MIGRATIONS[..before] {
+                old.execute_batch(migration).unwrap();
+            }
+            old.pragma_update(None, "user_version", before as i64).unwrap();
+            old.execute_batch("INSERT INTO areas (id, name, created_at) VALUES ('a1', 'Engineering', 0);").unwrap();
+        }
+
+        let db = open(&path).unwrap();
+
+        let mark: (String, Option<String>, Option<String>) =
+            db.query_row("SELECT name, icon, color FROM areas WHERE id = 'a1'", [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).unwrap();
+        assert_eq!(mark, ("Engineering".into(), None, None));
     }
 
     /// A database as the Release before this one left it, with a Member in

@@ -2,14 +2,14 @@
   import { session } from '../lib/session.svelte'
   /*
    * The menu of an Entry, shared by the sidebar's tree and the Area screen:
-   * a new Page or Folder beneath it, renaming it, moving it elsewhere, who has access to it,
+   * a new Page or Folder beneath it, renaming it, duplicating a Page, moving it elsewhere, who has access to it,
    * importing Markdown or a Confluence space beneath it, copying its link, sharing it through a Share Link, exporting it as a PDF or as Markdown, and moving it to the Trash. What
    * it offers depends on the Role held on the Area (entryMenuItems). Creating
    * and renaming ask for the name in a dialog, then load the Area's tree
    * again, which both the sidebar and the Area screen show.
    */
   import { tick } from 'svelte'
-  import { createAndShow, markTemplate, renameAndShow, trashAndLeave } from '../lib/entryActions'
+  import { createAndShow, duplicateAndShow, markTemplate, renameAndShow, trashAndLeave } from '../lib/entryActions'
   import { canManageAccess, copyLink, entryMenuItems, makesWorkspaceTemplates, type EntryMenuItem } from '../lib/entryMenu'
   import { mayShare } from '../lib/shareLinks'
   import { t, type MessageKey } from '../lib/i18n.svelte'
@@ -20,7 +20,7 @@
   import type { Area, Entry, Kind } from '../lib/operations.gen'
   import { reportFailure } from '../lib/toasts'
   import { templatesFor } from '../lib/templates'
-  import { collapsed } from '../lib/ui.svelte'
+  import { folding } from '../lib/ui.svelte'
   import AccessDialog from './AccessDialog.svelte'
   import ConfluenceImportDialog from './ConfluenceImportDialog.svelte'
   import MoveDialog from './MoveDialog.svelte'
@@ -33,6 +33,7 @@
     'new-page': 'entry_menu.new_page',
     'new-folder': 'entry_menu.new_folder',
     rename: 'entry_menu.rename',
+    duplicate: 'entry_menu.duplicate',
     move: 'entry_menu.move',
     'make-template': 'templates.make',
     'make-workspace-template': 'templates.make_workspace',
@@ -59,7 +60,7 @@
   let pdfDialog: PdfExportDialog
   let markdownDialog: MarkdownExportDialog
   let confluenceDialog: ConfluenceImportDialog
-  type DialogPurpose = Exclude<EntryMenuItem, 'make-template' | 'make-workspace-template' | 'stop-template' | 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
+  type DialogPurpose = Exclude<EntryMenuItem, 'duplicate' | 'make-template' | 'make-workspace-template' | 'stop-template' | 'move' | 'access' | 'share' | 'import-markdown' | 'import-confluence' | 'copy-link' | 'export-pdf' | 'export-markdown' | 'trash'>
   /** What the dialog asks for (its value is the Entry's title), what its button says, and what it creates. */
   const DIALOGS: Record<DialogPurpose, { label: MessageKey; action: MessageKey; kind?: Kind }> = {
     'new-page': { label: 'entry_menu.new_page_label', action: 'entry_menu.create_page', kind: 'page' },
@@ -125,6 +126,10 @@
       moveDialog.open(target.entry, target.area)
       return
     }
+    if (item === 'duplicate') {
+      void duplicateAndShow(target.entry, target.area)
+      return
+    }
     if (item === 'trash') {
       void trashAndLeave(target.entry, target.area)
       return
@@ -166,7 +171,7 @@
       imported = !!file && (await importFromFile(where, file, entry.title))
     }
     if (!imported) return
-    collapsed.delete(entry.id)
+    folding.unfold(area.id, [entry.id])
     try {
       await navigation.loadTree(area.id)
     } catch (caught) {

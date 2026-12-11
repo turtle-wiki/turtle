@@ -5,6 +5,7 @@
    * stays out of the address.
    */
   import CommandList from '../components/CommandList.svelte'
+  import ReplaceDialog from '../components/ReplaceDialog.svelte'
   import SearchField from '../components/SearchField.svelte'
   import SearchResults from '../components/SearchResults.svelte'
   import { t } from '../lib/i18n.svelte'
@@ -12,7 +13,9 @@
   import { liveSearch } from '../lib/liveSearch.svelte'
   import { commandPalette } from '../lib/palette.svelte'
   import { router } from '../lib/router.svelte'
+  import { findFromQuery } from '../lib/replace'
   import { searchAddress } from '../lib/routes'
+  import { session } from '../lib/session.svelte'
 
   /** The query in the address. */
   const { query }: { query: string } = $props()
@@ -53,6 +56,8 @@
 
   const search = liveSearch(() => ({ query, limit: MOST }))
 
+  let replaceDialog: ReturnType<typeof ReplaceDialog>
+
   $effect(() => {
     document.title = t('document.title', { screen: t('search_screen.title') })
   })
@@ -92,18 +97,31 @@
     <p class="count" role="alert">{search.error}</p>
   {:else if query.trim() && search.results}
     {@const results = search.results}
-    <p class="count" role="status">
-      {#if results.length === 0}
-        {t('search_screen.nothing_matches', { query: search.answered })}
-      {:else if search.more}
-        {t('search_screen.best_results', { count: results.length, query: search.answered })}
-      {:else}
-        {t('search_screen.result_count', { count: results.length, query: search.answered })}
+    <div class="above">
+      <p class="count" role="status">
+        {#if results.length === 0}
+          {t('search_screen.nothing_matches', { query: search.answered })}
+        {:else if search.more}
+          {t('search_screen.best_results', { count: results.length, query: search.answered })}
+        {:else}
+          {t('search_screen.result_count', { count: results.length, query: search.answered })}
+        {/if}
+      </p>
+      {#if session.member}
+        <button
+          type="button"
+          class="btn"
+          onclick={() => replaceDialog.open(findFromQuery(search.answered), results.map(result => result.page_id))}
+        >
+          {t('search_screen.replace')}
+        </button>
       {/if}
-    </p>
+    </div>
     <SearchResults {results} />
   {/if}
 </main>
+
+<ReplaceDialog bind:this={replaceDialog} />
 
 <style>
   main {
@@ -116,8 +134,16 @@
     margin-top: var(--space-4);
   }
 
-  .count {
+  .above {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
     margin: var(--space-6) var(--space-3) var(--space-2);
+  }
+
+  .count {
+    flex: 1;
+    margin: 0;
     color: var(--color-muted);
     font-size: var(--text-s);
   }

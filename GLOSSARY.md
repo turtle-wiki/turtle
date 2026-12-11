@@ -25,6 +25,7 @@ _German_: Öffentliches Turtle
 
 **Area**:
 A top-level container in the Workspace that holds one tree of Pages and Folders and is the unit permissions are granted on.
+Beside its name it shows its mark: the first letter of the name in a colour Turtle derives from the Area, unless an Admin of the Area chose an icon and a colour from Turtle's palettes; a Personal Area shows a person.
 _Avoid_: Space, Bereich, project, wiki
 _German_: Bereich
 
@@ -34,7 +35,7 @@ _Avoid_: Private space, inbox, drafts, home
 _German_: Persönlicher Bereich
 
 **Area settings**:
-The one screen where an Admin of an Area sees and changes how it is set up: its name, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
+The one screen where an Admin of an Area sees and changes how it is set up: its name and mark, the Template its new Pages start from, who has access, its Share Links, its imports with their undo, and, set apart at the end, deleting it. It is reached from the Area's menu and from the command palette. A Personal Area's holds only the Template and the imports; whoever is not Admin of the Area has none and finds its imports in the Area's menu.
 _Avoid_: Area options, Area preferences, Area properties
 _German_: Bereichseinstellungen
 
@@ -157,6 +158,11 @@ _German_: Release
 Everything an installation keeps, as of one moment, written by `turtle backup` as a data directory of its own; starting Turtle on a copy of it restores it. An Export is not one: it holds only what the person exporting may read, without Versions, Members or Tokens.
 _Avoid_: Snapshot, dump
 _German_: Backup
+
+**Backup Target**:
+A place outside Turtle where it writes the Export of every Area but the Personal Areas by itself, once a day and when a Workspace Admin asks; for now one Git repository per Workspace, reached over HTTPS with an access token. Each run replaces what the branch holds with one directory per Area and commits only when something changed, so the repository's history stands in for Versions. Unlike a Backup it holds no Versions, Comments, Members or Tokens, and it is read back by importing an Area's directory.
+_Avoid_: Backup destination, Git sync
+_German_: Backup-Ziel
 
 **Trash**:
 Where deleted Pages, Folders and Areas are kept for 30 days so they can be brought back. Every Area has its own Trash for its Pages and Folders; a deleted Area is out of reach of its own Admins, so only a Workspace Admin brings it back.
@@ -285,7 +291,7 @@ _Avoid_: Excerpt, preview, summary
 _German_: Textausschnitt
 
 **Search syntax**:
-What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
+What a search query can say besides plain words, all of which must match: `tag:` or `#` for a Tag, `title:` for the title alone, `area:` for an Area by its name, `path:` for the Pages beneath a Folder or Page by its title, `status:` for a Status in the content, `by:` for who wrote the newest Version, `updated:` and `created:` for a day, month or year or before or after one, `has:attachment`, `has:comment` for an open Thread, `is:template`, `linksto:` for the Pages that link to a Page by its title, `"…"` for an exact phrase, `-` or `NOT` to leave out what matches, and `OR` between alternatives. What does not read as any of these is searched as plain words, never refused. The web app shows it only on request, behind a "?" in the search field.
 _Avoid_: Query language, search operators, advanced search
 _German_: Suchsyntax
 

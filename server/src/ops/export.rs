@@ -18,7 +18,7 @@ pub(super) fn register(catalogue: &mut Catalogue) {
     catalogue
         .add(
             "export",
-            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. Needs the Read Role.",
+            "Exports an Area, or the Subtree of one of its Pages or Folders, as a ZIP of Markdown files, returned in base64, or with `as_download` written to a file to fetch from `download_url`. Directories mirror the tree: every Page and Folder is a Markdown file named after its title, and a directory of the same name holds what is beneath it, a Page's Attachments in `_attachments`. Each file starts with frontmatter holding the ID, whether it is a page or a folder, the title, the position among its siblings, a Page's Tags, and for a Template a line `template: area` or `template: workspace`, saying what it is a Template for. Links to Pages in the export are relative paths; links to other Pages keep their `turtle:` address. Pages the caller cannot read are left out. Comments are not content and are left out unless asked for; then each Page that has Comments holds them in `_comments.json` in its directory, which an import brings back. An Export of a whole Area whose mark an Admin chose holds it in `_area.json` at its top: `format` 1, and the `icon` and `color` chosen. Needs the Read Role.",
             export,
         )
         .changes = false;
@@ -63,23 +63,51 @@ pub fn export(core: &Core, principal: &Principal, input: ToExport) -> OpResult<E
     areas::signed_in(principal)?;
     // What goes where is decided under one lock, so the tree is seen as it
     // was at one moment; the content is read afterwards, as each Page is now.
-    let (name, placed) = {
+    let (name, placed, area_file) = {
         let db = core.db();
         let (name, readable) = readable_subtree(&db, principal, &input.area_id, input.entry_id.as_deref())?;
+        // The Area's mark goes with the whole Area, in a file at the top a Page there makes way for.
+        let area_file = match input.entry_id {
+            None => super::area_marks::exported(&db, &input.area_id)?,
+            Some(_) => None,
+        };
+        let mut names = Names::default();
+        if area_file.is_some() {
+            names.claim(super::area_marks::FILE_NAME, &[""]);
+        }
         let mut placed = Vec::new();
-        place(&db, &readable, &[], &mut Names::default(), input.comments, &mut placed)?;
-        (name, placed)
+        place(&db, &readable, &[], &mut names, input.comments, &mut placed)?;
+        (name, placed, area_file)
     };
     let addresses = Addresses::of(&placed);
     let file_name = format!("{}.zip", file_name_of(&name));
     if input.as_download {
         let mut download = super::downloads::make(core, principal)?;
-        write_zip(core, principal, &placed, &addresses, download.file())?;
+        write_zip(core, principal, &placed, area_file.as_deref(), &addresses, download.file())?;
         let download_url = download.keep(core, file_name.clone(), "application/zip")?;
         return Ok(Export { file_name, content: None, download_url: Some(download_url) }.into());
     }
-    let zip = write_zip(core, principal, &placed, &addresses, std::io::Cursor::new(Vec::new()))?.into_inner();
+    let zip = write_zip(core, principal, &placed, area_file.as_deref(), &addresses, std::io::Cursor::new(Vec::new()))?.into_inner();
     Ok(Export { file_name, content: Some(base64::engine::general_purpose::STANDARD.encode(zip)), download_url: None }.into())
+}
+
+/// The Export of a whole Area, as `export` makes it without Comments,
+/// written as a ZIP to `to`: what a Backup Target holds of each Area.
+pub(super) fn write_area<W: Write + std::io::Seek>(core: &Core, principal: &Principal, area_id: &str, to: W) -> Result<W, OpError> {
+    let (placed, area_file) = {
+        let db = core.db();
+        let (_, readable) = readable_subtree(&db, principal, area_id, None)?;
+        // The Area's mark goes with it, as in `export` of a whole Area.
+        let area_file = super::area_marks::exported(&db, area_id)?;
+        let mut names = Names::default();
+        if area_file.is_some() {
+            names.claim(super::area_marks::FILE_NAME, &[""]);
+        }
+        let mut placed = Vec::new();
+        place(&db, &readable, &[], &mut names, false, &mut placed)?;
+        (placed, area_file)
+    };
+    write_zip(core, principal, &placed, area_file.as_deref(), &Addresses::of(&placed), to)
 }
 
 /// Writes the ZIP of what is placed to `to`, and hands `to` back.
@@ -87,11 +115,16 @@ fn write_zip<W: Write + std::io::Seek>(
     core: &Core,
     principal: &Principal,
     placed: &[Placed],
+    area_file: Option<&str>,
     addresses: &Addresses,
     to: W,
 ) -> Result<W, OpError> {
     let mut zip = zip::ZipWriter::new(to);
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    if let Some(content) = area_file {
+        zip.start_file(super::area_marks::FILE_NAME, options).context("adding a file")?;
+        zip.write_all(content.as_bytes()).context("writing a file")?;
+    }
     for entry in placed {
         zip.start_file(entry.file(), options).context("adding a file")?;
         zip.write_all(entry_file(core, principal, entry, addresses)?.as_bytes()).context("writing a file")?;
@@ -364,12 +397,12 @@ pub(super) fn for_each_inline(blocks: &mut [Block], change: &mut impl FnMut(&mut
 /// The names taken in one directory. File systems that ignore case would
 /// take two names differing only in case for one.
 #[derive(Default)]
-struct Names(HashSet<String>);
+pub(super) struct Names(HashSet<String>);
 
 impl Names {
     /// The first of `stem`, `stem (2)`, `stem (3)`… that is free with every
     /// suffix, all of which it then takes.
-    fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
+    pub(super) fn claim(&mut self, stem: &str, suffixes: &[&str]) -> String {
         let candidates = std::iter::once(stem.to_string()).chain((2..).map(|n| format!("{stem} ({n})")));
         for candidate in candidates {
             let taken: Vec<String> = suffixes.iter().map(|suffix| format!("{candidate}{suffix}").to_lowercase()).collect();
@@ -571,6 +604,62 @@ mod tests {
             files["Runbook/Deploy.md"],
             format!("---\nid: \"{deploy}\"\nkind: page\ntitle: \"Deploy\"\nposition: 1\ntags: []\n---\n")
         );
+    }
+
+    #[test]
+    fn what_a_backup_holds_of_an_area_is_its_export_with_its_mark() {
+        use crate::ops::area_marks::{set_area_mark, AreaColor, AreaIcon, NewAreaMark};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        page(&core, &grace, &area_id, None, "Runbook", "Restart the *server*.");
+        set_area_mark(&core, &grace, NewAreaMark { area_id: area_id.clone(), icon: Some(AreaIcon::Rocket), color: Some(AreaColor::Blue) }).unwrap();
+
+        let written = write_area(&core, &grace, &area_id, std::io::Cursor::new(Vec::new())).unwrap().into_inner();
+
+        let files = files_of(written);
+        assert_eq!(files, export_area(&core, &grace, &area_id));
+        assert!(files.contains_key("_area.json"));
+    }
+
+    #[test]
+    fn an_export_of_a_whole_area_holds_its_chosen_mark_at_its_top() {
+        use crate::ops::area_marks::{set_area_mark, AreaColor, AreaIcon, NewAreaMark};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let runbook = page(&core, &grace, &area_id, None, "Runbook", "");
+        // Nothing chosen: the Export is what it was before Areas had marks.
+        assert_eq!(export_area(&core, &grace, &area_id).keys().collect::<Vec<_>>(), ["Runbook.md"]);
+
+        let mark = |icon, color| NewAreaMark { area_id: area_id.clone(), icon, color };
+        set_area_mark(&core, &grace, mark(Some(AreaIcon::Rocket), Some(AreaColor::Blue))).unwrap();
+        let files = export_area(&core, &grace, &area_id);
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["Runbook.md", "_area.json"]);
+        assert_eq!(files["_area.json"], "{\n  \"format\": 1,\n  \"icon\": \"rocket\",\n  \"color\": \"blue\"\n}\n");
+
+        // Only what is chosen.
+        set_area_mark(&core, &grace, mark(None, Some(AreaColor::Teal))).unwrap();
+        assert_eq!(export_area(&core, &grace, &area_id)["_area.json"], "{\n  \"format\": 1,\n  \"color\": \"teal\"\n}\n");
+
+        // An Export of a Subtree is no Export of the Area.
+        let subtree = ToExport { area_id: area_id.clone(), entry_id: Some(runbook), comments: false, as_download: false };
+        assert_eq!(unzip(&export(&core, &grace, subtree).unwrap().output).keys().collect::<Vec<_>>(), ["Runbook.md"]);
+    }
+
+    #[test]
+    fn a_page_at_the_top_named_like_the_file_of_the_mark_makes_way() {
+        use crate::ops::area_marks::{set_area_mark, AreaColor, NewAreaMark};
+        let core = fresh();
+        let grace = member(&core, "Grace", false);
+        let area_id = area(&core, &grace, "Engineering");
+        let named = page(&core, &grace, &area_id, None, "_area.json", "");
+        set_area_mark(&core, &grace, NewAreaMark { area_id: area_id.clone(), icon: None, color: Some(AreaColor::Red) }).unwrap();
+
+        let files = export_area(&core, &grace, &area_id);
+
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["_area.json", "_area.json (2).md"]);
+        assert!(files["_area.json (2).md"].starts_with(&format!("---\nid: \"{named}\"\nkind: page\ntitle: \"_area.json\"\n")));
     }
 
     #[test]

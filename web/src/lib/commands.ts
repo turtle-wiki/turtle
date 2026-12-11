@@ -16,6 +16,7 @@ export type CommandId =
   | 'new-page-from-template'
   | 'new-folder'
   | 'rename'
+  | 'duplicate'
   | 'move'
   | 'make-template'
   | 'make-workspace-template'
@@ -63,6 +64,7 @@ export const COMMANDS: readonly Command[] = [
   { id: 'new-page-from-template', scope: 'page', operation: 'create_page', name: 'command_palette.new_page_from_template' },
   { id: 'new-folder', scope: 'page', operation: 'create_folder', name: 'entry_menu.new_folder' },
   { id: 'rename', scope: 'page', operation: 'rename_page', name: 'entry_menu.rename' },
+  { id: 'duplicate', scope: 'page', operation: 'duplicate_page', name: 'entry_menu.duplicate' },
   { id: 'move', scope: 'page', operation: 'move_entry', name: 'entry_menu.move' },
   { id: 'make-template', scope: 'page', operation: 'set_template', name: 'templates.make' },
   { id: 'make-workspace-template', scope: 'page', operation: 'set_template', name: 'templates.make_workspace' },
@@ -127,6 +129,7 @@ function offered(id: CommandId, member: NonNullable<Here['member']>, { area, pag
     case 'new-page-from-template':
     case 'new-folder':
     case 'rename':
+    case 'duplicate':
     case 'move':
     case 'add-tag':
     case 'trash':
