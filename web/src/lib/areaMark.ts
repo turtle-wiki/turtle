@@ -48,6 +48,7 @@ export const AREA_ICONS = [
   'wallet', 'receipt', 'shopping-cart', 'package', 'truck', 'megaphone', 'mail', 'message-circle',
   'calendar', 'clock', 'graduation-cap', 'flask-conical', 'stethoscope', 'palette', 'pen-tool', 'camera',
   'music', 'globe', 'map', 'compass', 'leaf', 'sun', 'coffee', 'puzzle',
+  'car', 'shirt', 'ham', 'fence', 'snowflake', 'turtle',
 ] as const satisfies readonly AreaIcon[]
 
 // Every icon the server offers is in the picker: a new one fails the type check until it is.
