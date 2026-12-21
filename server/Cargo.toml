@@ -31,7 +31,7 @@ pulldown-cmark = "0.13.6"
 # Target's access token, with ChaCha20-Poly1305 (ADR-0021). Already built
 # for rustls, so it adds no crate.
 ring = "0.17.14"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 schemars = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
