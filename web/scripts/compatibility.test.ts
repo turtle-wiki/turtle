@@ -144,6 +144,17 @@ describe('what a field holds', () => {
     expect(output(entry('title'), entry('name'))).toEqual(['create_page: output.title is gone'])
   })
 
+  test('a type that contains itself is compared once, also when it may be null or is a list', () => {
+    const node = (name: string): Schema => ({
+      $ref: '#/$defs/Node',
+      $defs: { Node: { type: ['object', 'null'], properties: { [name]: text, children: { type: 'array', items: { $ref: '#/$defs/Node' } } } } },
+    })
+    expect(output(node('title'), node('title'))).toEqual([])
+    expect(output(node('title'), node('name'))).toEqual(['create_page: output.title is gone'])
+    const tree: Schema = { $ref: '#/$defs/Tree', $defs: { Tree: { type: 'array', items: { $ref: '#/$defs/Tree' } } } }
+    expect(input(tree, structuredClone(tree))).toEqual([])
+  })
+
   test('a schema the check does not understand stops it', () => {
     const pattern = field({ type: 'string', pattern: '^a' } as Schema)
     expect(() => input(pattern, pattern)).toThrow(/uses "pattern"/)

@@ -31,6 +31,7 @@ type Shape =
   | { is: 'array'; items: Schema | boolean; root: Schema }
 
 type ObjectShape = Extract<Shape, { is: 'object' }>
+type ArrayShape = Extract<Shape, { is: 'array' }>
 
 /** What the comparison understands. Another keyword stops it, so that nothing is passed over in silence. */
 const KEYWORDS = new Set([
@@ -55,6 +56,16 @@ const RANGES: Record<string, [number, number]> = {
 
 type Numeric = Schema & { format?: string; minimum?: number; maximum?: number; default?: unknown }
 
+// A schema of several types is split into one per type, and the same one each
+// time, so that a type that contains itself is recognised when it comes round again.
+const split = new WeakMap<Schema, Map<string, Schema>>()
+function single(schema: Schema, type: string): Schema {
+  const byType = split.get(schema) ?? new Map<string, Schema>()
+  split.set(schema, byType)
+  if (!byType.has(type)) byType.set(type, { ...schema, type })
+  return byType.get(type)!
+}
+
 /** The forms a value of this schema may take, references followed. */
 function shapes(schema: Schema | boolean, root: Schema): Shape[] {
   if (schema === true) return [{ is: 'any' }]
@@ -72,7 +83,7 @@ function shapes(schema: Schema | boolean, root: Schema): Shape[] {
   if (alternatives) return alternatives.flatMap(part => shapes(part, root))
   if ('const' in schema) return [{ is: 'value', value: schema.const }]
   if (schema.enum) return schema.enum.map(value => ({ is: 'value', value }))
-  if (Array.isArray(schema.type)) return schema.type.flatMap(type => shapes({ ...schema, type }, root))
+  if (Array.isArray(schema.type)) return schema.type.flatMap(type => shapes(single(schema, type), root))
   switch (schema.type) {
     case undefined:
       return [{ is: 'any' }]
@@ -148,7 +159,7 @@ function tagsOf(shape: ObjectShape): [string, unknown][] {
 /** Compares one operation's input or output, collecting what breaks. */
 class Comparison {
   // Types that contain themselves, such as a tree's Entries, are compared once on each way down.
-  private readonly under: [Schema, Schema][] = []
+  private readonly under: [Schema | boolean, Schema | boolean][] = []
   private readonly direction: Direction
 
   constructor(direction: Direction) {
@@ -198,9 +209,7 @@ class Comparison {
   /** What breaks between an object or array and the one it has become, if there is one. */
   private withPartner(shape: Shape, before: Shape[], after: Shape[], place: string): string[] | undefined {
     if (shape.is === 'array') {
-      const outcomes = after.flatMap(other =>
-        other.is === 'array' ? [this.schemas(shape.items, shape.root, other.items, other.root, `${place}[]`)] : [],
-      )
+      const outcomes = after.flatMap(other => (other.is === 'array' ? [this.arrays(shape, other, `${place}[]`)] : []))
       return fewest(outcomes)
     }
     if (shape.is !== 'object') return undefined
@@ -215,8 +224,20 @@ class Comparison {
     return fewest(candidates.map(other => this.objects(shape, other, within)))
   }
 
+  private arrays(before: ArrayShape, after: ArrayShape, place: string): string[] {
+    if (this.isUnder(before.items, after.items)) return []
+    this.under.push([before.items, after.items])
+    const changes = this.schemas(before.items, before.root, after.items, after.root, place)
+    this.under.pop()
+    return changes
+  }
+
+  private isUnder(before: Schema | boolean, after: Schema | boolean): boolean {
+    return typeof before === 'object' && this.under.some(([was, is]) => was === before && is === after)
+  }
+
   private objects(before: ObjectShape, after: ObjectShape, place: string): string[] {
-    if (this.under.some(([was, is]) => was === before.schema && is === after.schema)) return []
+    if (this.isUnder(before.schema, after.schema)) return []
     this.under.push([before.schema, after.schema])
     const was = before.schema.properties ?? {}
     const is = after.schema.properties ?? {}
