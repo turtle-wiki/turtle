@@ -116,8 +116,14 @@ function shapes(schema: Schema | boolean, root: Schema): Shape[] {
 function fits(narrow: Shape, wide: Shape): boolean {
   if (wide.is === 'any') return true
   if (narrow.is === 'value') {
-    if (wide.is === 'value') return narrow.value === wide.value
-    return narrow.value === null ? wide.is === 'null' : wide.is === typeof narrow.value
+    const { value } = narrow
+    if (wide.is === 'value') return value === wide.value
+    if (wide.is === 'number') {
+      return typeof value === 'number' && (!wide.integer || Number.isInteger(value)) && value >= wide.low && value <= wide.high
+    }
+    if (value === null) return wide.is === 'null'
+    if (Array.isArray(value)) return wide.is === 'array'
+    return wide.is === typeof value
   }
   if (narrow.is === 'number' && wide.is === 'number') {
     return (narrow.integer || !wide.integer) && narrow.low >= wide.low && narrow.high <= wide.high

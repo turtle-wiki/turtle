@@ -114,6 +114,17 @@ describe('what a field holds', () => {
     expect(output(small, large)).toEqual(['create_page: output.field may now be an integer from 0 to 4294967295'])
   })
 
+  test('a value of a list that a range of numbers does not hold breaks', () => {
+    const byte = field({ type: 'integer', format: 'uint8' } as Schema)
+    expect(input(field({ enum: [300] }), byte)).toEqual(['create_page: input.field no longer takes 300'])
+    expect(input(field({ enum: [1.5] }), byte)).toEqual(['create_page: input.field no longer takes 1.5'])
+    expect(input(field({ enum: [200] }), byte)).toEqual([])
+    expect(output(field({ enum: [-1] }), field({ type: 'integer', format: 'uint32' } as Schema))).toEqual([
+      'create_page: output.field no longer gives -1',
+      'create_page: output.field may now be an integer from 0 to 4294967295',
+    ])
+  })
+
   test('a map that takes less breaks an input', () => {
     const map = (values?: Schema) => field({ type: 'object', ...(values && { additionalProperties: values }) })
     expect(input(map(), map(text))).toEqual(['create_page: input.field.* no longer takes any value'])
