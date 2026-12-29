@@ -1,7 +1,7 @@
 {
   "name": "turtle-web",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.10.1",
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -13,25 +13,25 @@
     "compatibility": "node scripts/compatibility.ts"
   },
   "dependencies": {
-    "@tiptap/core": "^3.35.2",
-    "@tiptap/extension-collaboration": "^3.35.2",
-    "@tiptap/extension-collaboration-caret": "^3.35.2",
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-collaboration": "^3.35.3",
+    "@tiptap/extension-collaboration-caret": "^3.35.3",
     "@tiptap/extension-list": "^3.35.0",
-    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.3",
     "@tiptap/extensions": "^3.35.0",
-    "@tiptap/pm": "^3.35.2",
-    "@tiptap/starter-kit": "^3.35.2",
-    "@tiptap/y-tiptap": "^3.3.2",
-    "svelte": "^5.60.2",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@tiptap/y-tiptap": "^3.3.3",
+    "svelte": "^5.63.0",
     "svelte-sonner": "^1.2.3",
     "y-protocols": "^1.0.7",
     "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "svelte-check": "^4.7.9",
+    "svelte-check": "^4.8.1",
     "typescript": "^6.0.3",
-    "vite": "^8.4.1",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
   }
 }
