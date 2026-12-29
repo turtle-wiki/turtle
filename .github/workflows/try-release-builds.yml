@@ -1,0 +1,60 @@
+name: Try the Release builds
+
+# Not for main. Builds the two Release targets that release.yml has not built
+# with AWS-LC yet, the way release.yml does, before v0.10.1 is tagged. It
+# publishes nothing and keeps nothing.
+on:
+  push:
+    branches: [claude/inspiring-planck-x4o908]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    env:
+      TURTLE_RELEASE_BUILD: "true"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: contains(matrix.target, 'musl')
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          target=${{ matrix.target }}
+          echo "CC_${target//-/_}=musl-gcc" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npx vite build --logLevel warn
+      - name: Build the server, which embeds the web app
+        run: cargo build --release --locked --manifest-path server/Cargo.toml --target ${{ matrix.target }}
+      - name: Check the binary's version and how it is linked
+        run: |
+          binary=server/target/${{ matrix.target }}/release/turtle
+          printed=$("$binary" --version)
+          echo "$printed"
+          file "$binary"
+          [ "$printed" = "turtle 0.10.1" ]
+      - name: Start it and ask for its health
+        run: |
+          binary=$PWD/server/target/${{ matrix.target }}/release/turtle
+          export TURTLE_DATA=$(mktemp -d)
+          "$binary" & pid=$!
+          for _ in $(seq 30); do curl -fsS http://127.0.0.1:4100/healthz && break; sleep 1; done
+          "$binary" health
+          kill $pid
