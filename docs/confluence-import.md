@@ -15,7 +15,17 @@ When the import is done, an **Import report** lies beside what it created, as a 
 
 To undo an import, an Admin of the Area chooses **Area settings** in the menu of the Area, anyone else **Imports**, and then **Undo** beside the import. Everything the import created moves to the Trash, from where each Page can be restored.
 
-To see the report without importing anything, call the operation `check_confluence_import` with the ZIP, through the HTTP API or as an Agent through MCP. Give it the same `confluence_url` as the import, so it reports each link as the import would make it.
+## Check a space first
+
+To see how much of a space would come across before anything is created, check its export:
+
+1. Open **Import from Confluence** as above, choose the ZIP and, if the space links to pages you are not importing, enter the address of your Confluence: the check reports each link as the import would make it.
+2. Choose **Check only**. Turtle uploads the ZIP, reads the space and shows what it found: how many pages, folders and attachments would come across, how much of the content exactly, what only approximately, as a placeholder or not at all, with up to five pages that hold it, which attachments are too large, and what an import leaves in Confluence.
+3. Choose **Import into …** to import the same ZIP from there, or **Close** to leave it.
+
+A check creates nothing: no Pages, no Import report and no entry under Imports. Its result is shown once and kept nowhere. The ZIP stays on the server until you import it, for an hour at most, so going on to the import does not upload it again; if it is gone by then, the web app uploads it once more. Where Turtle is a demo, everyone signs in as the same Member and can read what is imported, so do not choose the export of a real space there.
+
+Through the HTTP API, or as an Agent through MCP, the operation `check_confluence_import` gives the same report. Give it the same `confluence_url` as the import.
 
 ## What comes across
 

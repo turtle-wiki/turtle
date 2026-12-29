@@ -6,7 +6,9 @@
  * on the server while a toast tells how far the upload and then the import
  * have got; at the end,
  * the toast tells what did not come across, and leads to the report Page
- * when the import left one.
+ * when the import left one. A Confluence space can be checked first: its ZIP
+ * is uploaded the same way and only looked at, and an import then takes the
+ * same upload.
  */
 import { toast } from 'svelte-sonner'
 import { fileSize } from './attachments'
@@ -64,8 +66,36 @@ export async function importFromFile(input: Where, file: File, into: string): Pr
   return true
 }
 
-/** What an import from Confluence reads: the ZIP of the exported space, and the address of its Confluence, empty if the person gave none. */
-export type ConfluenceSource = { file: File; confluenceUrl: string }
+/**
+ * What an import from Confluence reads: the ZIP of the exported space, and the address of its Confluence, empty if the
+ * person gave none. `uploadId` is the upload of the ZIP that a check left, if it was checked first.
+ */
+export type ConfluenceSource = { file: File; confluenceUrl: string; uploadId?: string }
+
+/** What a check of a Confluence export found, and the upload it left, to import. */
+export type Checked = { coverage: Coverage; uploadId: string }
+
+/** The address of a Confluence as an operation takes it; nothing if the person gave none. */
+function addressInput(confluenceUrl: string): { confluence_url?: string } {
+  const address = confluenceUrl.trim()
+  return address ? { confluence_url: address } : {}
+}
+
+/**
+ * Uploads a Confluence export and tells how much of it would come across,
+ * without importing anything. `told` is given how far it has got, as a
+ * sentence, and `stop` ends the upload. Fails with an OperationError saying
+ * why, or with the reason `stop` was given.
+ */
+export async function checkConfluenceExport({ file, confluenceUrl }: ConfluenceSource, told: (stage: string) => void, stop: AbortSignal): Promise<Checked> {
+  const refused = whyNotSent(file, 'importing.still_uploading_check')
+  if (refused) throw new OperationError('invalid_input', refused)
+  told(sent(file, 0))
+  const uploadId = await send(file, told, stop)
+  stop.throwIfAborted()
+  told(t('importing.checking'))
+  return { coverage: await call('check_confluence_import', { upload_id: uploadId, ...addressInput(confluenceUrl) }), uploadId }
+}
 
 /** What is wrong with an address given for a Confluence, as a sentence; null if nothing is, or none was given. */
 export function confluenceAddressProblem(address: string): string | null {
@@ -79,12 +109,11 @@ export function confluenceAddressProblem(address: string): string | null {
  * naming that place. With `confluenceUrl`, the address of the Confluence it
  * was exported from, links to pages that are not imported lead there. The
  * report on it is a Page beside the import; the toast tells how much came
- * across and leads there.
+ * across and leads there. `uploadId` is the upload a check of the file left.
  * Returns whether anything was imported, so the tree is loaded again.
  */
-export async function importConfluenceFromFile(input: Where, file: File, into: string, confluenceUrl = ''): Promise<boolean> {
-  const address = confluenceUrl.trim()
-  const ended = await run(file, upload_id => call('start_import_confluence', { ...input, upload_id, ...(address ? { confluence_url: address } : {}) }))
+export async function importConfluenceFromFile(input: Where, file: File, into: string, confluenceUrl = '', uploadId?: string): Promise<boolean> {
+  const ended = await run(file, upload_id => call('start_import_confluence', { ...input, upload_id, ...addressInput(confluenceUrl) }), uploadId)
   if (!ended?.coverage) return false
   const { coverage, imported } = ended
   const toCheck = coverage.pages - coverage.exact_pages
@@ -120,6 +149,35 @@ function tooLargeLine(coverage: Coverage): string {
 /** The name of the ZIP being uploaded right now, if one is. */
 let uploading: string | null = null
 
+/**
+ * Why a ZIP cannot be sent now, as a sentence; null if it can. Turtle takes
+ * one ZIP of a person at a time, and refusing a second one while it is being
+ * sent would show as a broken connection. `busy` is what to say then.
+ */
+function whyNotSent(file: File, busy: 'importing.still_uploading' | 'importing.still_uploading_check'): string | null {
+  if (uploading) return t(busy, { uploading, file: file.name })
+  const limit = session.limits?.import_bytes
+  if (limit !== undefined && file.size > limit) {
+    return t('importing.zip_too_large', { file: file.name, size: fileSize(file.size), limit: fileSize(limit) })
+  }
+  return null
+}
+
+/** How much of a ZIP is sent, `share` from 0 to 1, as a person reads it. */
+function sent(file: File, share: number): string {
+  return t('importing.uploading', { percent: Math.floor(share * 100), size: fileSize(file.size) })
+}
+
+/** Uploads a ZIP, giving `told` how much of it is sent, and returns the ID of the upload. */
+async function send(file: File, told: (stage: string) => void, stop?: AbortSignal): Promise<string> {
+  uploading = file.name
+  try {
+    return (await upload(file, share => told(sent(file, share)), stop)).upload_id
+  } finally {
+    uploading = null
+  }
+}
+
 /** An import that is done, with the toast that followed it, to tell the outcome in. */
 type Ended = { toast: string | number; imported: Imported; coverage: Coverage | null }
 
@@ -127,30 +185,21 @@ type Ended = { toast: string | number; imported: Imported; coverage: Coverage | 
  * Uploads `file`, telling what share of it is sent, starts the import of
  * the upload with `start`, and follows it until it ends, telling how far it
  * has got in a toast. A ZIP larger than this Turtle imports is not sent. A
- * failure is told in the toast, and then there is nothing.
+ * failure is told in the toast, and then there is nothing. With `uploadId`,
+ * an upload a check left, the ZIP is sent only if that upload is gone.
  */
-async function run(file: File, start: (upload_id: string) => Promise<ImportProgress>): Promise<Ended | null> {
-  // Turtle takes one ZIP of a person at a time, and refusing a second one
-  // while it is being sent would show as a broken connection.
-  if (uploading) {
-    toast.error(t('importing.still_uploading', { uploading, file: file.name }))
-    return null
-  }
-  const limit = session.limits?.import_bytes
-  if (limit !== undefined && file.size > limit) {
-    toast.error(t('importing.zip_too_large', { file: file.name, size: fileSize(file.size), limit: fileSize(limit) }))
+async function run(file: File, start: (upload_id: string) => Promise<ImportProgress>, uploadId?: string): Promise<Ended | null> {
+  const refused = uploadId ? null : whyNotSent(file, 'importing.still_uploading')
+  if (refused) {
+    toast.error(refused)
     return null
   }
   const title = t('importing.importing', { file: file.name })
-  const id = toast.loading(title, { description: t('importing.uploading', { percent: 0, size: fileSize(file.size) }) })
+  const id = toast.loading(title, { description: uploadId ? t('importing.reading') : sent(file, 0) })
+  const tell = (description: string) => toast.loading(title, { id, description })
   let progress: ImportProgress
   try {
-    uploading = file.name
-    const uploaded = await upload(file, share => {
-      toast.loading(title, { id, description: t('importing.uploading', { percent: Math.floor(share * 100), size: fileSize(file.size) }) })
-    }).finally(() => (uploading = null))
-    toast.loading(title, { id, description: t('importing.reading') })
-    progress = await start(uploaded.upload_id)
+    progress = (uploadId && (await startLeft(uploadId, start))) || (await sendAndStart(file, start, tell))
   } catch (caught) {
     toast.error(caught instanceof OperationError ? caught.message : t('importing.not_imported', { file: file.name }), { id })
     return null
@@ -159,7 +208,7 @@ async function run(file: File, start: (upload_id: string) => Promise<ImportProgr
   let creating = false
   while (progress.stage !== 'done' && progress.stage !== 'failed') {
     creating ||= progress.stage === 'creating' || progress.stage === 'writing' || progress.stage === 'linking'
-    toast.loading(title, { id, description: stageOf(progress) })
+    tell(stageOf(progress))
     await new Promise(resolve => setTimeout(resolve, ASKED_EVERY))
     try {
       progress = await call('get_import_progress', { import_id: progress.import_id })
@@ -176,6 +225,30 @@ async function run(file: File, start: (upload_id: string) => Promise<ImportProgr
     return null
   }
   return { toast: id, imported: progress.imported, coverage: progress.coverage ?? null }
+}
+
+/** Uploads a ZIP and starts the import of it, giving `tell` how far that is. */
+async function sendAndStart(file: File, start: (upload_id: string) => Promise<ImportProgress>, tell: (stage: string) => void): Promise<ImportProgress> {
+  // Asked again: another ZIP may have begun to upload since a check left its own.
+  const refused = whyNotSent(file, 'importing.still_uploading')
+  if (refused) throw new OperationError('conflict', refused)
+  const uploadId = await send(file, tell)
+  tell(t('importing.reading'))
+  return start(uploadId)
+}
+
+/**
+ * Starts the import of an upload that a check left. Null if there is nothing
+ * to start it from: an upload is kept for an hour, and gives way to a newer
+ * one of the same person.
+ */
+async function startLeft(uploadId: string, start: (upload_id: string) => Promise<ImportProgress>): Promise<ImportProgress | null> {
+  try {
+    return await start(uploadId)
+  } catch (caught) {
+    if (caught instanceof OperationError && caught.kind === 'not_found') return null
+    throw caught
+  }
 }
 
 /** How far a running import has got, as the toast tells it. */

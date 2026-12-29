@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { confluenceAddressProblem, importConfluenceFromFile, importFromFile, stageOf } from './importing'
+import { checkConfluenceExport, confluenceAddressProblem, importConfluenceFromFile, importFromFile, stageOf } from './importing'
 import type { Coverage, ImportProgress } from './operations.gen'
 import { OperationError } from './ops'
 
@@ -71,7 +71,7 @@ test('a Confluence export is uploaded, its import started where asked and follow
   const done = await ended(importConfluenceFromFile({ area_id: 'a1', parent_id: 'f1' }, zip, 'Archive'))
 
   expect(done).toBe(true)
-  expect(upload).toHaveBeenCalledWith(zip, expect.any(Function))
+  expect(upload).toHaveBeenCalledWith(zip, expect.any(Function), undefined)
   expect(call).toHaveBeenCalledWith('start_import_confluence', { area_id: 'a1', parent_id: 'f1', upload_id: 'u1' })
   expect(call).toHaveBeenCalledWith('get_import_progress', { import_id: 'i1' })
   const [title, options] = toast.success.mock.calls[0] as [string, { id: string; description: string; duration: number; action: { label: string; onClick: () => void } }]
@@ -249,4 +249,65 @@ test('when an import from Markdown leaves a report, the toast leads to it instea
 
 test('while an import from Confluence links earlier imports to itself, the toast tells how many of their Pages it has looked through', () => {
   expect(stageOf(progress({ stage: 'linking', done: 3, total: 40 }))).toBe('Linking Pages imported earlier: 3 of 40')
+})
+
+test('a check uploads the ZIP, tells how far it is and answers with what would come across, without starting an import or a toast', async () => {
+  upload.mockImplementation(async (_file, uploaded: (share: number) => void) => {
+    uploaded(0.456)
+    return { upload_id: 'u1', bytes: 4 }
+  })
+  call.mockResolvedValueOnce(coverage())
+  const told: string[] = []
+
+  const checked = await checkConfluenceExport({ file: zip, confluenceUrl: ' https://example.atlassian.net/wiki ' }, stage => told.push(stage), new AbortController().signal)
+
+  expect(checked).toEqual({ coverage: coverage(), uploadId: 'u1' })
+  expect(call.mock.calls).toEqual([['check_confluence_import', { upload_id: 'u1', confluence_url: 'https://example.atlassian.net/wiki' }]])
+  expect(told).toEqual(['Uploading: 0 % of 4 bytes', 'Uploading: 45 % of 4 bytes', 'Reading the space and looking at each page…'])
+  expect(toast.loading).not.toHaveBeenCalled()
+})
+
+test('a check that fails says why, as a sentence', async () => {
+  const check = (file = zip) => checkConfluenceExport({ file, confluenceUrl: '' }, () => {}, new AbortController().signal)
+
+  call.mockRejectedValueOnce(new OperationError('invalid_input', 'This ZIP is not a Confluence space export.'))
+  await expect(check()).rejects.toThrow('This ZIP is not a Confluence space export.')
+  session.limits.import_bytes = 3
+  await expect(check()).rejects.toThrow('KB.zip is 4 bytes, larger than 3 bytes, the most this Turtle imports at once.')
+  expect(upload).toHaveBeenCalledTimes(1)
+})
+
+test('a check stopped while its ZIP is uploading stops the upload, reads nothing and leaves room for the next ZIP', async () => {
+  upload.mockImplementationOnce((_file, _uploaded, signal: AbortSignal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))))
+  const stop = new AbortController()
+  const check = checkConfluenceExport({ file: zip, confluenceUrl: '' }, () => {}, stop.signal)
+
+  stop.abort()
+
+  await expect(check).rejects.toBe(stop.signal.reason)
+  expect(call).not.toHaveBeenCalled()
+  call.mockResolvedValueOnce(coverage())
+  await expect(checkConfluenceExport({ file: zip, confluenceUrl: '' }, () => {}, new AbortController().signal)).resolves.toMatchObject({ uploadId: 'u1' })
+})
+
+test('a ZIP that was checked is imported from its upload, without being uploaded again', async () => {
+  const imported = { import_id: 'i1', entries: [], problems: [], report_page_id: 'r1' }
+  call.mockResolvedValueOnce(progress({ stage: 'done', coverage: coverage(), imported }))
+
+  expect(await ended(importConfluenceFromFile({ area_id: 'a1' }, zip, 'Wiki', '', 'checked'))).toBe(true)
+
+  expect(upload).not.toHaveBeenCalled()
+  expect(call).toHaveBeenCalledWith('start_import_confluence', { area_id: 'a1', upload_id: 'checked' })
+  expect(toast.loading.mock.calls.map(([, options]) => options?.description)).toEqual(['Reading the ZIP…'])
+})
+
+test('a ZIP that was checked is uploaded again when its upload is gone, as after an hour', async () => {
+  const imported = { import_id: 'i1', entries: [], problems: [], report_page_id: 'r1' }
+  call.mockRejectedValueOnce(new OperationError('not_found', 'There is no such upload.')).mockResolvedValueOnce(progress({ stage: 'done', coverage: coverage(), imported }))
+
+  expect(await ended(importConfluenceFromFile({ area_id: 'a1' }, zip, 'Wiki', '', 'checked'))).toBe(true)
+
+  expect(upload).toHaveBeenCalledTimes(1)
+  expect(call).toHaveBeenLastCalledWith('start_import_confluence', { area_id: 'a1', upload_id: 'u1' })
+  expect(toast.error).not.toHaveBeenCalled()
 })

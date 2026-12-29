@@ -47,10 +47,15 @@ export type Uploaded = { upload_id: string; bytes: number }
  * file goes as it is, not in base64, so the browser never holds it whole;
  * the answer's `upload_id` is given to the import in place of the content.
  * fetch does not tell how much is sent, so it goes by XMLHttpRequest.
+ * `stop` ends it before all is sent, and it then fails with the reason given.
  */
-export function upload(file: Blob, uploaded: (share: number) => void): Promise<Uploaded> {
+export function upload(file: Blob, uploaded: (share: number) => void, stop?: AbortSignal): Promise<Uploaded> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
+    stop?.addEventListener('abort', () => {
+      reject(stop.reason)
+      request.abort()
+    })
     request.open('POST', '/api/uploads')
     request.setRequestHeader('content-type', 'application/zip')
     request.setRequestHeader('accept-language', language.current)

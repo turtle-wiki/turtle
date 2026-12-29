@@ -194,6 +194,8 @@
   --height-quick-note-max: 320px;
   /* The list of places in the Move dialog, before it scrolls. */
   --height-places-max: 320px;
+  /* What a check of a Confluence export found, before it scrolls. */
+  --height-check-result: min(480px, 50vh);
   --height-row: 28px;
   /* A row on the Area screen: roomier than the sidebar's. */
   --height-row-l: 40px;

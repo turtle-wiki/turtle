@@ -86,3 +86,24 @@ test('an upload asks for its refusals in the language shown', async () => {
 
   expect(sent.headers['accept-language']).toBe('de')
 })
+
+test('an upload that is stopped sends no more and fails with why it was stopped', async () => {
+  const aborted = vi.fn()
+  vi.stubGlobal(
+    'XMLHttpRequest',
+    class extends EventTarget {
+      upload = new EventTarget()
+      open() {}
+      setRequestHeader() {}
+      send() {}
+      abort = aborted
+    },
+  )
+  const stop = new AbortController()
+  const uploading = upload(zip, () => {}, stop.signal)
+
+  stop.abort()
+
+  await expect(uploading).rejects.toBe(stop.signal.reason)
+  expect(aborted).toHaveBeenCalledOnce()
+})
