@@ -165,7 +165,7 @@
     let imported: boolean
     if (from === 'confluence') {
       const source = await confluenceDialog.ask(entry.title)
-      imported = !!source && (await importConfluenceFromFile(where, source.file, entry.title, source.confluenceUrl))
+      imported = !!source && (await importConfluenceFromFile(where, source.file, entry.title, source.confluenceUrl, source.uploadId))
     } else {
       const file = await chooseZip()
       imported = !!file && (await importFromFile(where, file, entry.title))

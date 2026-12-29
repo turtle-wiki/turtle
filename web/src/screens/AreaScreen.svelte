@@ -148,7 +148,7 @@
   async function importConfluenceIntoArea() {
     if (!area) return
     const source = await confluenceDialog?.ask(areaName(area))
-    if (source && (await importConfluenceFromFile({ area_id: id }, source.file, areaName(area), source.confluenceUrl))) await reload()
+    if (source && (await importConfluenceFromFile({ area_id: id }, source.file, areaName(area), source.confluenceUrl, source.uploadId))) await reload()
   }
 
   /** A Folder has no screen of its own: it opens in the sidebar's tree. */
