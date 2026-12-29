@@ -69,8 +69,13 @@ To take a copy from an older backup, check out that commit first: `git checkout 
 
 ## Not yet
 
+Planned for 1.1, as the [roadmap](../ROADMAP.md) says:
+
+- A mail to the Workspace Admins when a backup fails (#335).
+
+Later, when someone needs it; if you do, say so on the issue:
+
 - SSH deploy keys instead of an access token (#332).
 - A Member backing up their Personal Area to a repository of their own (#333).
 - Leaving the Attachments out, or keeping them in Git LFS (#334).
-- A mail to the Workspace Admins when a backup fails (#335).
 - More than one Backup Target, other kinds such as S3 or WebDAV, and choosing the time of day (#336).
