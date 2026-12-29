@@ -114,6 +114,13 @@ describe('what a field holds', () => {
     expect(output(small, large)).toEqual(['create_page: output.field may now be an integer from 0 to 4294967295'])
   })
 
+  test('a map that takes less breaks an input', () => {
+    const map = (values?: Schema) => field({ type: 'object', ...(values && { additionalProperties: values }) })
+    expect(input(map(), map(text))).toEqual(['create_page: input.field.* no longer takes any value'])
+    expect(input(map(text), map())).toEqual([])
+    expect(output(map(), map(text))).toEqual([])
+  })
+
   test('another default changes what leaving an input out means', () => {
     const comments = (value: boolean) => object({ comments: { type: 'boolean', default: value } as Schema }, [])
     expect(input(comments(false), comments(true))).toEqual(['create_page: input.comments, when left out, is now true and was false'])

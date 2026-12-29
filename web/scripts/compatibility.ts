@@ -274,8 +274,10 @@ class Comparison {
         changes.push(`${place} now refuses fields it does not know`)
       }
     }
-    const [mapped, maps] = [before.schema.additionalProperties, after.schema.additionalProperties]
-    if (typeof mapped === 'object') changes.push(...this.schemas(mapped, before.root, maps ?? true, after.root, `${place}.*`))
+    // Fields beyond the named ones: any value when nothing is said.
+    const [mapped, maps] = [before.schema.additionalProperties ?? true, after.schema.additionalProperties ?? true]
+    const narrowed = this.direction === 'input' && typeof maps === 'object'
+    if (typeof mapped === 'object' || narrowed) changes.push(...this.schemas(mapped, before.root, maps, after.root, `${place}.*`))
     this.under.pop()
     return changes
   }
