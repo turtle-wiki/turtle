@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Every check CI runs, in one command: lints, the types generated from the
-# operation catalogue, the web app's type check and tests, the tests of the
+# operation catalogue, the comparison of the catalogue with the last Release's
+# (docs/compatibility.md), the web app's type check and tests, the tests of the
 # sign-off and release tag checks, and the server's tests. Run it from
 # anywhere in the repository before committing.
 set -euo pipefail
@@ -23,6 +24,9 @@ if [ "$before" != "$(shasum "$generated")" ]; then
   echo "$generated was out of date and has been regenerated. Run the checks again, and commit it." >&2
   exit 1
 fi
+
+step "No unaccepted breaking change to the operations"
+npm --prefix web run --silent compatibility
 
 step "Web app type check"
 npm --prefix web run --silent check

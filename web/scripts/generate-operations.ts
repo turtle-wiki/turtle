@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
-type Schema = {
+export type Schema = {
   type?: string | string[]
   $ref?: string
   anyOf?: Schema[]
@@ -26,7 +26,7 @@ type Schema = {
   $defs?: Record<string, Schema>
 }
 
-type Operation = {
+export type Operation = {
   name: string
   description: string
   browser_only: boolean
@@ -155,15 +155,20 @@ export function generate(operations: Operation[]): string {
   return out.join('\n')
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+/** The catalogue of the Turtle in this repository, as `turtle catalogue` prints it. */
+export function readCatalogue(): Operation[] {
   const manifest = fileURLToPath(new URL('../../server/Cargo.toml', import.meta.url))
   const cargo = process.env.CARGO ?? fileURLToPath(new URL('../../scripts/cargo', import.meta.url))
   const printed = execFileSync(
     cargo,
     ['run', '--quiet', '--manifest-path', manifest, '--', 'catalogue'],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] },
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 },
   )
+  return JSON.parse(printed).operations
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const target = fileURLToPath(new URL('../src/lib/operations.gen.ts', import.meta.url))
-  writeFileSync(target, generate(JSON.parse(printed).operations))
+  writeFileSync(target, generate(readCatalogue()))
   console.log(`wrote ${target}`)
 }

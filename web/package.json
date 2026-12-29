@@ -9,7 +9,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "build": "npm run generate && npm run check && vite build",
-    "generate": "node scripts/generate-operations.ts"
+    "generate": "node scripts/generate-operations.ts",
+    "compatibility": "node scripts/compatibility.ts"
   },
   "dependencies": {
     "@tiptap/core": "^3.35.3",
