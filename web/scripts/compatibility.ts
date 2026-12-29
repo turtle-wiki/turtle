@@ -195,15 +195,23 @@ class Comparison {
       const mayGo = !isNested(shape) && (shape.is !== 'value' || after.some(other => fits(shape, other)))
       return mayGo ? [] : [`${place} no longer gives ${named(shape)}`]
     })
-    const tagged = before.filter(shape => shape.is === 'object').length > 1
+    // Only objects that each carry a tag, such as `kind`, can be told apart by
+    // a client, and so passed over when the tag is one it does not know.
+    const objects = before.filter(shape => shape.is === 'object')
+    const tags = new Set(objects.flatMap(shape => tagsOf(shape).map(([name]) => name)))
+    const tagged = objects.length > 1 && objects.every(shape => tagsOf(shape).length > 0)
     const gained = after.flatMap(shape => {
-      const known = isNested(shape)
-        ? before.some(other => other.is === shape.is) && (shape.is === 'array' || tagged || count(after, 'object') === 1)
-        : before.some(other => fits(shape, other)) ||
-          (shape.is === 'value' && before.some(other => other.is === 'value' && typeof other.value === typeof shape.value))
+      const known =
+        shape.is === 'object'
+          ? objects.length > 0 &&
+            ((tagged && tagsOf(shape).some(([name]) => tags.has(name))) || count(after, 'object') <= objects.length)
+          : shape.is === 'array'
+            ? before.some(other => other.is === 'array')
+            : before.some(other => fits(shape, other)) ||
+              (shape.is === 'value' && before.some(other => other.is === 'value' && typeof other.value === typeof shape.value))
       return known ? [] : [`${place} may now be ${named(shape)}`]
     })
-    return [...lost, ...gained]
+    return [...lost, ...new Set(gained)]
   }
 
   /** What breaks between an object or array and the one it has become, if there is one. */

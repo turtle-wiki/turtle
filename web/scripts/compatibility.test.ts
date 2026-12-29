@@ -131,6 +131,14 @@ describe('what a field holds', () => {
     expect(output(holder(member, agent), holder(member, renamed))).toEqual(['create_page: output.field(agent).agent_id is gone'])
   })
 
+  test('an object without a tag added to several breaks an output, since a client cannot tell it apart', () => {
+    const [a, b, c] = ['a', 'b', 'c'].map(name => object({ [name]: text }))
+    expect(output(field({ anyOf: [a, b] }), field({ anyOf: [a, b, c] }))).toEqual(['create_page: output.field may now be an object'])
+    const member = object({ kind: { type: 'string', const: 'member' }, member_id: text })
+    const agent = object({ kind: { type: 'string', const: 'agent' }, agent_id: text })
+    expect(output(field({ oneOf: [member, agent] }), field({ oneOf: [member, agent, c] }))).toEqual(['create_page: output.field may now be an object'])
+  })
+
   test('a field of any value, beside a tag, is compared like the rest', () => {
     const data = (kind: string) => object({ kind: { type: 'string', const: kind }, data: true as unknown as Schema })
     const holder = field({ oneOf: [data('a'), data('b')] })
