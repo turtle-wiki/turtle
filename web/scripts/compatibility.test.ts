@@ -207,6 +207,11 @@ describe('accepting', () => {
     expect(problems(last('1.0.0'), [], '1.1.0-rc.1', [createPage, listTags])).toEqual([])
   })
 
+  test('the operations of a Release are kept once, so an acceptance is not lost without a bump', () => {
+    expect(refusal(last('0.10.0'), [{ reason: 'Merged into search.', changes: [gone] }], '0.10.0')).toContain('bump the version first')
+    expect(refusal(last('1.1.0'), [], '1.1.0')).toContain('from the commit before the bump')
+  })
+
   test('from 1.0 on only a major Release holds breaking changes, or one that closes a security hole', () => {
     const accepted = [{ reason: 'Merged into search.', changes: [gone] }]
     expect(refusal(last('0.10.0'), accepted, '0.11.0')).toBeUndefined()

@@ -354,6 +354,13 @@ function sorted(last: Snapshot, accepted: Accepted[], now: KeptOperation[]) {
 /** Why `version` cannot become a Release with the breaking changes accepted for it, or none. */
 export function refusal(last: Snapshot, accepted: Accepted[], version: string): string | undefined {
   if (version.includes('-')) return `${version} is a pre-release. Operations are compared with the last full Release, so there is nothing to keep.`
+  // Comparing with itself would lose what was accepted, and hold what is new in this Release as if clients had it.
+  if (last.release === version) {
+    return (
+      `server/compatibility/operations.json holds the operations of ${version} already. For the next Release, bump the version first. ` +
+      `If an operation changed after the bump to ${version}, restore server/compatibility from the commit before the bump, and run this again.`
+    )
+  }
   const broken = accepted.filter(entry => !entry.security).flatMap(entry => entry.changes)
   if (promised(last.release) && major(version) === major(last.release) && broken.length > 0) {
     return `${version} cannot break clients of ${last.release}; only ${Number(major(last.release)) + 1}.0.0 can:\n${broken.map(change => `  - ${change}`).join('\n')}`
