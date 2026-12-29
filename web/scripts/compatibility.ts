@@ -138,8 +138,10 @@ function named(shape: Shape): string {
 
 /** The fields with one fixed value that tell an object from its alternatives, such as `kind`. */
 function tagsOf(shape: ObjectShape): [string, unknown][] {
-  return Object.entries(shape.schema.properties ?? {}).flatMap(([name, property]) =>
-    'const' in property ? [[name, property.const] as [string, unknown]] : [],
+  // A field of any value, such as a serde_json::Value, has the schema `true`.
+  const properties: Record<string, Schema | boolean> = shape.schema.properties ?? {}
+  return Object.entries(properties).flatMap(([name, property]) =>
+    typeof property === 'object' && 'const' in property ? [[name, property.const] as [string, unknown]] : [],
   )
 }
 

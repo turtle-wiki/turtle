@@ -131,6 +131,13 @@ describe('what a field holds', () => {
     expect(output(holder(member, agent), holder(member, renamed))).toEqual(['create_page: output.field(agent).agent_id is gone'])
   })
 
+  test('a field of any value, beside a tag, is compared like the rest', () => {
+    const data = (kind: string) => object({ kind: { type: 'string', const: kind }, data: true as unknown as Schema })
+    const holder = field({ oneOf: [data('a'), data('b')] })
+    expect(output(holder, holder)).toEqual([])
+    expect(input(holder, holder)).toEqual([])
+  })
+
   test('a type that contains itself is compared once', () => {
     const entry = (name: string): Schema => ({ ...object({ [name]: text, children: { type: 'array', items: { $ref: '#' } } }) })
     expect(output(entry('title'), entry('title'))).toEqual([])
