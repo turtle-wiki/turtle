@@ -19,17 +19,28 @@ The MVP is complete: Areas, Pages and Folders, live editing, Versions and the Tr
 
 ## Next: one milestone per Release
 
-Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts. After 0.8, which made Turtle steady and easy to run, 0.9, which put its settings in order, and 0.10, which smoothed everyday use, one more Release brings no new features: 1.0 promises what has been tried. Features return with 1.1.
+Each milestone below is one Release. Until 1.0, the data format and the API may change between them; Turtle brings an existing data directory up to date when it starts. What Turtle needs most now is not more features but people outside the project who try it, in the setups under [Help wanted](#help-wanted). So 0.11 brings one feature, which helps people decide whether to move to Turtle, and 1.0 brings none: it promises what has been tried, and comes only once Turtle has been tried in those setups.
 
-- **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises.
+- **[0.11](https://github.com/turtle-wiki/turtle/milestone/12): See before you move.** One feature, for people who are thinking about leaving Confluence.
+  - Check a Confluence export in the web app before importing it, and see what would come across ([#351](https://github.com/turtle-wiki/turtle/issues/351))
+- **[1.0](https://github.com/turtle-wiki/turtle/milestone/2): Something to rely on.** No new features, but promises, made once Turtle has been tried outside the project.
   - The data format and the API stay compatible within 1.x ([#141](https://github.com/turtle-wiki/turtle/issues/141))
   - A security review of our own, checked against OWASP ASVS level 1, is done ([#258](https://github.com/turtle-wiki/turtle/issues/258))
-- **[1.1](https://github.com/turtle-wiki/turtle/milestone/10): Making it yours, further.** The features 0.10 brought forward came in a first version each; 1.1 takes them further.
-  - Undo a whole Replace across Pages at once ([#327](https://github.com/turtle-wiki/turtle/issues/327))
+- **[1.1](https://github.com/turtle-wiki/turtle/milestone/10): Making it yours, further.** Two of the features 0.10 brought in a first version go further.
+  - A mail to the Workspace Admins when a backup to Git fails ([#335](https://github.com/turtle-wiki/turtle/issues/335))
   - An Area's icon and colour also in search results, the command palette, Share Link pages and the PDF ([#330](https://github.com/turtle-wiki/turtle/issues/330))
-  - Backup to Git with an SSH deploy key ([#332](https://github.com/turtle-wiki/turtle/issues/332)), a Personal Area to its Member's own repository ([#333](https://github.com/turtle-wiki/turtle/issues/333)), a choice about Attachments and Git LFS ([#334](https://github.com/turtle-wiki/turtle/issues/334)), a mail when it fails ([#335](https://github.com/turtle-wiki/turtle/issues/335)), and more than one Backup Target, other kinds than Git and a time of day ([#336](https://github.com/turtle-wiki/turtle/issues/336))
 
 An outside security review ([#144](https://github.com/turtle-wiki/turtle/issues/144)) follows once it is funded. It blocks no Release.
+
+## Later, when someone needs it
+
+These are in no milestone. If you need one, say so in a comment on its issue; that is what brings it back into one.
+
+- Undo a whole Replace across Pages at once ([#327](https://github.com/turtle-wiki/turtle/issues/327))
+- Backup to Git with an SSH deploy key ([#332](https://github.com/turtle-wiki/turtle/issues/332))
+- Backup of a Personal Area to its Member's own Git repository ([#333](https://github.com/turtle-wiki/turtle/issues/333))
+- A choice whether a backup to Git holds the Attachments, or uses Git LFS ([#334](https://github.com/turtle-wiki/turtle/issues/334))
+- More than one Backup Target, other kinds than Git and a chosen time of day ([#336](https://github.com/turtle-wiki/turtle/issues/336))
 
 ## Help wanted
 
