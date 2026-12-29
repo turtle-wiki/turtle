@@ -20,7 +20,7 @@ What takes effect outside the repository or cannot be taken back once out:
 
 - **Deployments and Releases**: a tag, Release notes, anything that publishes. Merging a change under `site/` publishes the website.
 - **Data migrations**: a new entry in `MIGRATIONS` in `server/src/store.rs`, or anything else that changes or removes data existing installations hold. A released migration is never edited.
-- **What others depend on after a Release**: removing or renaming an operation, an API or MCP field, or an export or import format.
+- **What others depend on after a Release**: removing or renaming an operation, an API or MCP field, or an export or import format. `scripts/check.sh` finds such a change to an operation; [compatibility.md](../compatibility.md#the-check) says how to accept one, and an accepted one makes the pull request `needs-decision`.
 - **Anything outside the repository**: hosting, DNS, accounts, money, licence and contribution terms.
 
 Merging into `main` stays with the maintainer, and with it the Release: the pull request of a release branch, and any pull request against `main`. A pull request that is ready carries `ready-for-human`.

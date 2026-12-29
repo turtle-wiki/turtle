@@ -47,7 +47,7 @@ Without Docker, each [release](https://github.com/turtle-wiki/turtle/releases) h
 
 The [documentation](https://docs.turtle-wiki.app) explains how to use Turtle and how to run it: with [compose.yml](compose.yml) or the ready-built binary, behind a reverse proxy, with mail, and how to connect AI. Every setting is listed in [docs/settings.md](docs/settings.md).
 
-Turtle is at an early stage. [ROADMAP.md](ROADMAP.md) says what is being built now and what comes next, [GLOSSARY.md](GLOSSARY.md) defines its terms, and [docs/adr/](docs/adr/) records the decisions behind it.
+Turtle is at an early stage: until 1.0, a Release may still change the API and the formats. [docs/compatibility.md](docs/compatibility.md) says what will stay compatible from 1.0 on. [ROADMAP.md](ROADMAP.md) says what is being built now and what comes next, [GLOSSARY.md](GLOSSARY.md) defines its terms, and [docs/adr/](docs/adr/) records the decisions behind it.
 
 ## Contributing
 
