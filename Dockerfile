@@ -11,7 +11,7 @@ COPY web/ ./
 # bundle is built without generating them, which would need the server.
 RUN npx vite build --logLevel warn
 
-FROM docker.io/library/rust:1.100-slim-bookworm AS server
+FROM docker.io/library/rust:1.101-slim-bookworm AS server
 # How the build names its Release (see server/build.rs): `image.yml` passes
 # the commit, and `true` for the image of a tag. Without them it is X.Y.Z+dev.
 ARG TURTLE_COMMIT=
